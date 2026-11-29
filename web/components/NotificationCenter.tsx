@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { CompanyName } from "@/components/CompanyName";
 import { ar } from "@/lib/ar";
 import {
   collectLiveAlerts,
@@ -120,10 +121,11 @@ export default function NotificationCenter() {
             ) : (
               notifications.map((item) => (
                 <div key={item.id} className="space-y-1 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`text-xs font-bold ${typeTone(item.type)}`}>{item.title}</span>
-                    <span className="font-mono text-[10px] text-zinc-500">{item.time}</span>
+                  <div className="flex items-start justify-between gap-2">
+                    <CompanyName symbol={item.symbol} name={item.name} align="start" />
+                    <span className="shrink-0 font-mono text-[10px] text-zinc-500">{item.time}</span>
                   </div>
+                  <p className={`text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
                   <p className="text-xs leading-relaxed text-zinc-300">{item.message}</p>
                 </div>
               ))
@@ -145,7 +147,8 @@ export default function NotificationCenter() {
                   ⚡
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h4 className={`text-xs font-bold ${typeTone(latestToast.type)}`}>{latestToast.title}</h4>
+                  <CompanyName symbol={latestToast.symbol} name={latestToast.name} align="start" />
+                  <h4 className={`mt-1 text-xs font-bold ${typeTone(latestToast.type)}`}>{latestToast.title}</h4>
                   <p className="mt-1 text-xs text-zinc-200">{latestToast.message}</p>
                 </div>
                 <button

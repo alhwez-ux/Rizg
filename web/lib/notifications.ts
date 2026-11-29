@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { displayCompanyTitle } from "@/lib/listedCompanies";
 
 export type AlertKind = "trap" | "inflow" | "opportunity";
 export type NoticeType = "success" | "alert" | "info";
@@ -85,12 +86,14 @@ export async function collectLiveAlerts(): Promise<MarketAlert[]> {
   const alerts: MarketAlert[] = [];
   for (const row of payload.data ?? []) {
     const kind = row.kind === "trap" || row.kind === "inflow" || row.kind === "opportunity" ? row.kind : "opportunity";
+    const symbol = String(row.symbol || "");
+    const rawName = String(row.name || "");
     alerts.push(
       alertBase(
-        String(row.id || `${kind}-${row.symbol}`),
+        String(row.id || `${kind}-${symbol}`),
         kind,
-        String(row.symbol || ""),
-        String(row.name || row.symbol || ""),
+        symbol,
+        displayCompanyTitle(symbol, rawName) || rawName || symbol,
         String(row.title || ""),
         String(row.message || ""),
         now,
