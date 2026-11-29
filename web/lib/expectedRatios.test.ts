@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+
+import { parseExpectedRatios } from "./expectedRatios";
+
+const parsed = parseExpectedRatios({
+  success: true,
+  session_phase: "closed",
+  session_label: "السوق مغلق",
+  session_date: "2026-11-26",
+  source: "eod",
+  min_confidence: 75,
+  hint: "تُحدَّث من إغلاق الجلسة",
+  disclaimer: "البيانات المعروضة للاستشراف والتحليل فقط",
+  scanned_at: "2026-11-26T16:00:00+03:00",
+  data: [
+    {
+      symbol: "2222",
+      name: "أرامكو السعودية",
+      confidence: 81,
+      expected_low: 2.4,
+      expected_high: 4.1,
+      expected_label: "+2.4% إلى +4.1%",
+      trigger_price: "26.10",
+      reason: "إغلاق قرب القمة",
+      close_price: 25.7,
+      session_date: "2026-11-26",
+      shariah_status: "MIXED",
+      shariah_label: "مختلط",
+    },
+    {
+      symbol: "1120",
+      name: "مصرف الراجحي",
+      confidence: 92,
+      expected_low: 5.8,
+      expected_high: 9.5,
+      expected_label: "+5.8% إلى +9.5%",
+      trigger_price: "66.40",
+      reason: "إغلاق عند القمة + سيولة تجميعية 2.2x",
+      close_price: 65.2,
+      session_date: "2026-11-26",
+      shariah_status: "PURE",
+      shariah_label: "نقي",
+    },
+    {
+      symbol: "2010",
+      name: "سابك",
+      confidence: 62,
+      expected_low: 1.2,
+      expected_high: 2.4,
+      expected_label: "+1.2% إلى +2.4%",
+      trigger_price: "50.00",
+      reason: "بصمة ما قبل الاختراق",
+      close_price: 49.5,
+    },
+  ],
+});
+
+assert.equal(parsed.data.length, 2);
+assert.equal(parsed.data[0].symbol, "1120");
+assert.equal(parsed.data[0].confidence, 92);
+assert.equal(parsed.data[0].expectedLabel, "+5.8% إلى +9.5%");
+assert.equal(parsed.data[0].triggerPrice, "66.40");
+assert.equal(parsed.data[1].symbol, "2222");
+assert.equal(parsed.sessionDate, "2026-11-26");
+assert.equal(parsed.minConfidence, 75);

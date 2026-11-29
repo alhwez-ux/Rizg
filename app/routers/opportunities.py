@@ -2,8 +2,11 @@ import asyncio
 
 from fastapi import APIRouter, Query, Request
 
-from app.models.schemas import DailyOpportunitiesResponse
+from app.models.schemas import DailyOpportunitiesResponse, ExpectedRatiosResponse, OpeningBreakoutResponse
 from app.services.daily_opportunities import scan_daily_opportunities
+from app.services.expected_ratio_store import save_expected_snapshot
+from app.services.expected_ratios import scan_expected_ratios
+from app.services.opening_breakout import scan_opening_breakout
 from app.services.tasi_clock import now_riyadh, session_phase
 from app.services.tickchart_integration import warm_public_quotes
 
@@ -35,6 +38,35 @@ async def get_daily_opportunities(
         pure_only=pure_only,
     )
     return DailyOpportunitiesResponse.model_validate(payload)
+
+
+@router.get("/expected-ratios", response_model=ExpectedRatiosResponse)
+async def get_expected_ratios(
+    request: Request,
+    pure_only: bool = Query(default=False, description="الأسهم النقية فقط"),
+) -> ExpectedRatiosResponse:
+    """Next-session gain ranking from the last completed close. No live quote fetch."""
+
+    feed = getattr(request.app.state, "tickchart", None)
+    payload = scan_expected_ratios(feed, pure_only=False)
+    if payload.get("data"):
+        save_expected_snapshot(payload)
+    if pure_only:
+        payload["data"] = [row for row in payload["data"] if row.get("shariah_status") == "PURE"]
+        payload["count"] = len(payload["data"])
+    return ExpectedRatiosResponse.model_validate(payload)
+
+
+@router.get("/opening-breakout", response_model=OpeningBreakoutResponse)
+async def get_opening_breakout(
+    request: Request,
+    pure_only: bool = Query(default=False, description="الأسهم النقية فقط"),
+) -> OpeningBreakoutResponse:
+    """Opening-window status for the saved forecast. Reads the tape already in memory."""
+
+    feed = getattr(request.app.state, "tickchart", None)
+    payload = scan_opening_breakout(feed, pure_only=pure_only)
+    return OpeningBreakoutResponse.model_validate(payload)
 
 
 def _cached_recommendations(feed: object) -> list[dict] | None:

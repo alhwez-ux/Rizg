@@ -567,6 +567,67 @@ class DailyOpportunitiesResponse(BaseModel):
     data: list[DailyOpportunityRow] = Field(default_factory=list)
 
 
+class ExpectedRatioRow(BaseModel):
+    symbol: str
+    name: str
+    confidence: int = Field(ge=0, le=100)
+    expected_low: float = Field(ge=0, le=9.5)
+    expected_high: float = Field(ge=0, le=9.5)
+    expected_label: str
+    trigger_price: str
+    reason: str = ""
+    close_price: float
+    session_date: str = ""
+    shariah_status: str | None = None
+    shariah_label: str = ""
+
+
+class ExpectedRatiosResponse(BaseModel):
+    success: bool = True
+    session_phase: str
+    session_label: str
+    session_date: str = ""
+    source: str = "eod"
+    count: int = 0
+    min_confidence: float = 75
+    hint: str = ""
+    disclaimer: str = ""
+    scanned_at: str
+    data: list[ExpectedRatioRow] = Field(default_factory=list)
+
+
+class OpeningBreakoutRow(BaseModel):
+    symbol: str
+    name: str
+    trigger_price: str
+    last_price: float | None = None
+    status: str
+    detail: str = ""
+    opening_rvol: float | None = None
+    volume_label: str = ""
+    liquidity_label: str = ""
+    net_flow: float | None = None
+    confidence: int = 0
+    shariah_status: str | None = None
+    shariah_label: str = ""
+
+
+class OpeningBreakoutResponse(BaseModel):
+    success: bool = True
+    active: bool = False
+    session_phase: str
+    session_label: str
+    session_date: str = ""
+    window_label: str = "09:30–10:00"
+    min_opening_rvol: float = 1.8
+    strong_opening_rvol: float = 2.5
+    count: int = 0
+    confirmed: int = 0
+    hint: str = ""
+    disclaimer: str = ""
+    data: list[OpeningBreakoutRow] = Field(default_factory=list)
+
+
 class AnalystPickRow(BaseModel):
     symbol: str
     name: str

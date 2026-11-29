@@ -24,7 +24,10 @@ data/tasi_daily_tape.json
 data/entry_snapshots.json
 data/under_watch.json
 data/followed.json
+data/session_epoch.json
 data/eod_recommendations.json
+data/expected_ratio_snapshot.json
+data/opening_breakout_samples.json
 data/logs/
 .pytest_cache/
 *.tsbuildinfo

@@ -8,6 +8,8 @@ import { PinDock } from "@/components/PinDock";
 import { AnalystConsensusCard } from "@/components/AnalystConsensusCard";
 import { DailyLiquidityCard } from "@/components/DailyLiquidityCard";
 import { DailyOpportunitiesCard } from "@/components/DailyOpportunitiesCard";
+import { ExpectedRatiosCard } from "@/components/ExpectedRatiosCard";
+import { OpeningBreakoutStrip } from "@/components/OpeningBreakoutStrip";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { InstallAppButton } from "@/components/InstallAppButton";
 import { LiquidityRadarCard } from "@/components/LiquidityRadarCard";
@@ -33,6 +35,8 @@ import { DigitalDesk } from "@/components/DigitalDesk";
 import NotificationCenter from "./NotificationCenter";
 import { useAnalystConsensus } from "@/hooks/useAnalystConsensus";
 import { useDailyOpportunities } from "@/hooks/useDailyOpportunities";
+import { useExpectedRatios } from "@/hooks/useExpectedRatios";
+import { useOpeningBreakout } from "@/hooks/useOpeningBreakout";
 import { useMarketRadarList } from "@/hooks/useMarketRadarList";
 import { useUnderWatch } from "@/hooks/useUnderWatch";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
@@ -136,6 +140,17 @@ function DashboardShell() {
     return next.map((item) => item.row);
   }, [shariahFilter, underWatchRows, watchHoldTick]);
   const [watchOpen, setWatchOpen] = useState(false);
+  const showExpectedRatios = visible.expectedRatios && activeTab === "opportunities" && !watchOpen;
+  const {
+    payload: expectedPayload,
+    loading: expectedLoading,
+    error: expectedError,
+  } = useExpectedRatios(shariahFilter === "pure", showExpectedRatios);
+  const {
+    payload: openingPayload,
+    loading: openingLoading,
+    error: openingError,
+  } = useOpeningBreakout(shariahFilter === "pure", visible.openingAlert);
   const [digital, setDigital] = useState(false);
   const [watchSnapshot, setWatchSnapshot] = useState<UnderWatchRow[]>([]);
   const watchSymbols = useMemo(() => (watchOpen ? watchSnapshot.map((row) => row.symbol) : []), [watchOpen, watchSnapshot]);
@@ -393,6 +408,17 @@ function DashboardShell() {
         <UnderWatchBanner count={visibleWatchRows.length} active={watchOpen} onOpen={revealWatch} />
       ) : null}
 
+      {visible.openingAlert ? (
+        <PanelBoundary>
+          <OpeningBreakoutStrip
+            payload={openingPayload}
+            loading={openingLoading}
+            error={openingError}
+            shariahFilter={shariahFilter}
+          />
+        </PanelBoundary>
+      ) : null}
+
       <div
         id={`${tablistId}-panel-${activeTab}`}
         role="tabpanel"
@@ -406,6 +432,17 @@ function DashboardShell() {
         {!watchOpen && activeTab === "opportunities" ? (
           <div className="space-y-6">
             <p className="text-center text-xs text-zinc-400">{ar.opportunitiesHint}</p>
+            {visible.expectedRatios ? (
+              <PanelBoundary>
+                <ExpectedRatiosCard
+                  payload={expectedPayload}
+                  loading={expectedLoading}
+                  error={expectedError}
+                  shariahFilter={shariahFilter}
+                  onOpenSymbol={openWatchedCompany}
+                />
+              </PanelBoundary>
+            ) : null}
             {visible.opportunitiesDaily ? (
               <PanelBoundary>
               <DailyOpportunitiesCard

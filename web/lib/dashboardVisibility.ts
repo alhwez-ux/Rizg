@@ -21,6 +21,8 @@ export const VISIBILITY_KEYS = [
   "heatmap",
   "followedRadar",
   "opportunitiesDaily",
+  "expectedRatios",
+  "openingAlert",
   "opportunitiesReco",
   "opportunitiesFlow",
   "toolPreopen",
@@ -90,6 +92,8 @@ export const VISIBILITY_GROUPS: VisibilityGroup[] = [
     title: "الفرص والسيولة",
     items: [
       { key: "opportunitiesDaily", label: "فرص الجلسة" },
+      { key: "expectedRatios", label: "النسب المتوقعة" },
+      { key: "openingAlert", label: "تنبيه افتتاح الجلسة" },
       { key: "opportunitiesReco", label: "توصيات الإغلاق" },
       { key: "opportunitiesFlow", label: "السيولة اليومية" },
     ],
