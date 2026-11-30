@@ -1152,6 +1152,7 @@ class TickChartFeed:
         stored = self._quotes.get(ticker) or {}
         tape_price = live.get("last_price")
         stale = shown is not None and tape_price is not None and not _same_price(tape_price, shown)
+        stored_ratio = stored.get("liquidity_flow")
         try:
             session = self._engine.session_snapshot(ticker)
         except Exception:
@@ -1202,7 +1203,7 @@ class TickChartFeed:
             "session_volume": volume,
             "average_volume": average,
             "avg_volume": average,
-            "volume_ratio": None if stale else live.get("volume_ratio"),
+            "volume_ratio": None if stale else (live.get("volume_ratio") if live.get("volume_ratio") is not None else stored_ratio),
             "net_flow": net,
             "inflow": inflow,
             "outflow": outflow,
@@ -1226,6 +1227,9 @@ class TickChartFeed:
             blocks = int(live.get("block_trades") or 0)
             shown = self._shown_price(ticker)
             stored = self._quotes.get(ticker) or {}
+            # A live tape print wins. Until it arrives, keep the session book price
+            # the rest of the board is already showing — never the other way around.
+            price = shown if shown is not None and shown > 0 else _json_number(stored.get("last_price"))
             if blocks > 0:
                 try:
                     levels = self._engine.levels_snapshot(ticker)
@@ -1237,7 +1241,7 @@ class TickChartFeed:
                         "symbol": ticker,
                         "name": company_name_for(ticker) or stored.get("name") or ticker,
                         "sector": sector_for(ticker),
-                        "last_price": shown,
+                        "last_price": price,
                         "bid": live.get("bid") if live.get("bid") is not None else _json_number(levels.bid),
                         "ask": live.get("ask") if live.get("ask") is not None else _json_number(levels.ask),
                         "atr": _json_number(getattr(levels, "atr", None)),
@@ -1263,9 +1267,9 @@ class TickChartFeed:
                     }
                 )
                 continue
-            if shown is None or shown <= 0:
+            if price is None or price <= 0:
                 continue
-            fields = self._liquidity_fields(ticker, live, shown=shown)
+            fields = self._liquidity_fields(ticker, live, shown=price)
             volume = _json_number(fields.get("volume"))
             baseline = _json_number(fields.get("average_volume"))
             ratio = _json_number(fields.get("volume_ratio"))
@@ -1280,7 +1284,7 @@ class TickChartFeed:
                     "symbol": ticker,
                     "name": company_name_for(ticker) or stored.get("name") or ticker,
                     "sector": sector_for(ticker),
-                    "last_price": shown,
+                    "last_price": price,
                     **fields,
                 }
             )
