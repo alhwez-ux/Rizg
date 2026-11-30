@@ -35,6 +35,21 @@ HINT = (
     "أين تذهب الأموال الكبيرة: أعلى صافي تدفق نقدي مع صفقات كتل خلال الجلسة. "
     "الظهور هنا لا يعني فرصة دخول سريعة."
 )
+ESTIMATE_HINT = (
+    "لا توجد صفقات كتل في تغذية الجلسة. التقدير من قفزة السيولة مقابل الأساس "
+    "(1.3× مراقبة، 1.8× دخول أو خروج، وقناعة أعلى من 2.5×) مع صافٍ اتجاهي لا يقل عن 60% "
+    "ومتوافق مع موقع السعر من متوسط الجلسة."
+)
+
+SPIKE_WATCH_MIN = 1.3
+SPIKE_SIGNAL_MIN = 1.8
+SPIKE_STRONG_MIN = 2.5
+FLOW_SHARE_MIN = 0.60
+
+ESTIMATE_IN = "تقدير: دخول سيولة"
+ESTIMATE_OUT = "تقدير: خروج سيولة"
+ESTIMATE_WATCH = "تقدير: مراقبة سيولة"
+_BLOCK_LIST_KEYS = ("block_records", "institutional_blocks", "block_prints")
 
 
 def _num(value: Any) -> float | None:
@@ -143,6 +158,188 @@ def score_institutional_flow(snapshot: dict[str, Any]) -> dict[str, Any]:
         "near_bid_wall": near_bid,
         "bid_wall_qty": bid_qty,
         "ask_wall_qty": ask_qty,
+    }
+
+
+def explicit_block_count(snapshot: dict[str, Any]) -> int:
+    """How many explicit block prints the feed actually carried.
+
+    Missing, null, blank, and empty lists are not block records. A positive
+    count or a non-empty block list is.
+    """
+
+    for key in _BLOCK_LIST_KEYS:
+        records = snapshot.get(key)
+        if isinstance(records, list) and records:
+            return len(records)
+    if "block_trades" not in snapshot:
+        return 0
+    raw = snapshot.get("block_trades")
+    if raw is None or raw == "":
+        return 0
+    if isinstance(raw, list):
+        return len(raw)
+    parsed = _num(raw)
+    if parsed is None:
+        return 0
+    return max(0, int(parsed))
+
+
+def _spike_multiple(snapshot: dict[str, Any]) -> float | None:
+    """Largest liquidity multiple versus the session baseline or the tape ratio."""
+
+    candidates: list[float] = []
+    for key in ("volume_ratio", "minute_volume_ratio", "liquidity_flow"):
+        value = _num(snapshot.get(key))
+        if value is not None and value > 0:
+            candidates.append(value)
+    volume = _num(snapshot.get("volume") if snapshot.get("volume") not in (None, "") else snapshot.get("session_volume"))
+    baseline = None
+    for key in ("average_volume", "avg_volume", "baseline_volume"):
+        baseline = _num(snapshot.get(key))
+        if baseline is not None and baseline > 0:
+            break
+        baseline = None
+    if volume is not None and volume > 0 and baseline is not None and baseline > 0:
+        candidates.append(volume / baseline)
+    if not candidates:
+        return None
+    return round(max(candidates), 2)
+
+
+def _flow_legs(snapshot: dict[str, Any]) -> tuple[float | None, float | None, float | None]:
+    inflow = _num(snapshot.get("inflow"))
+    outflow = _num(snapshot.get("outflow"))
+    if inflow is None and outflow is None:
+        inst_in = _num(snapshot.get("institutional_inflow"))
+        inst_out = _num(snapshot.get("institutional_outflow"))
+        retail_in = _num(snapshot.get("retail_inflow"))
+        retail_out = _num(snapshot.get("retail_outflow"))
+        parts = (inst_in, inst_out, retail_in, retail_out)
+        if any(part is not None and part > 0 for part in parts):
+            inflow = max(0.0, inst_in or 0.0) + max(0.0, retail_in or 0.0)
+            outflow = max(0.0, inst_out or 0.0) + max(0.0, retail_out or 0.0)
+    net = _num(snapshot.get("net_flow"))
+    if net is None and inflow is not None and outflow is not None:
+        net = inflow - outflow
+    total = max(0.0, inflow or 0.0) + max(0.0, outflow or 0.0)
+    if total <= 0 and net is not None and net != 0:
+        inflow = max(net, 0.0)
+        outflow = max(-net, 0.0)
+    if net is None or net == 0 or (max(0.0, inflow or 0.0) + max(0.0, outflow or 0.0)) <= 0:
+        return None, None, net
+    return max(0.0, inflow or 0.0), max(0.0, outflow or 0.0), net
+
+
+def _session_vwap(snapshot: dict[str, Any]) -> float | None:
+    vwap = _num(snapshot.get("session_vwap") if snapshot.get("session_vwap") not in (None, "") else snapshot.get("vwap"))
+    if vwap is not None and vwap > 0:
+        return vwap
+    value = _num(snapshot.get("session_value") if snapshot.get("session_value") not in (None, "") else snapshot.get("value_traded"))
+    volume = _num(snapshot.get("session_volume") if snapshot.get("session_volume") not in (None, "") else snapshot.get("volume"))
+    if value is None or volume is None or value <= 0 or volume <= 0:
+        return None
+    return value / volume
+
+
+def _estimate_score(spike: float, share: float) -> float:
+    share_pts = _clamp((share - FLOW_SHARE_MIN) / (1.0 - FLOW_SHARE_MIN) * 100.0)
+    if spike >= SPIKE_STRONG_MIN:
+        base = 82.0 + min(10.0, (spike - SPIKE_STRONG_MIN) * 4.0)
+    elif spike >= SPIKE_SIGNAL_MIN:
+        span = SPIKE_STRONG_MIN - SPIKE_SIGNAL_MIN
+        base = 62.0 + min(16.0, (spike - SPIKE_SIGNAL_MIN) / span * 16.0)
+    else:
+        span = SPIKE_SIGNAL_MIN - SPIKE_WATCH_MIN
+        base = 46.0 + min(8.0, (spike - SPIKE_WATCH_MIN) / span * 8.0)
+    return round(_clamp(base * 0.75 + share_pts * 0.25), 1)
+
+
+def estimate_liquidity_flow(snapshot: dict[str, Any]) -> dict[str, Any] | None:
+    """Estimate large-flow direction when the feed has no explicit block prints.
+
+    A name qualifies only when the liquidity multiple, the directional net-flow
+    share, and the price-versus-VWAP side all agree.
+    """
+
+    if explicit_block_count(snapshot) >= 1:
+        return None
+    symbol = str(snapshot.get("symbol") or "").strip().upper()
+    if not is_tasi_main_symbol(symbol) or is_prohibited(symbol):
+        return None
+    spike = _spike_multiple(snapshot)
+    if spike is None or spike < SPIKE_WATCH_MIN:
+        return None
+    inflow, outflow, net = _flow_legs(snapshot)
+    if inflow is None or outflow is None or net is None or net == 0:
+        return None
+    total = inflow + outflow
+    if total <= 0:
+        return None
+    buy_share = inflow / total
+    sell_share = outflow / total
+    if net > 0 and buy_share + 1e-9 >= FLOW_SHARE_MIN:
+        direction = "in"
+        dominant = buy_share
+    elif net < 0 and sell_share + 1e-9 >= FLOW_SHARE_MIN:
+        direction = "out"
+        dominant = sell_share
+    else:
+        return None
+    price = _num(snapshot.get("last_price") or snapshot.get("price") or snapshot.get("close"))
+    vwap = _session_vwap(snapshot)
+    if price is None or price <= 0 or vwap is None or vwap <= 0:
+        return None
+    if direction == "in" and price + 1e-9 < vwap:
+        return None
+    if direction == "out" and price > vwap + 1e-9:
+        return None
+    strong = spike >= SPIKE_STRONG_MIN
+    if spike >= SPIKE_SIGNAL_MIN:
+        label = ESTIMATE_IN if direction == "in" else ESTIMATE_OUT
+        kind = KIND_ACCUMULATION if direction == "in" else KIND_DISTRIBUTION
+    else:
+        label = ESTIMATE_WATCH
+        kind = KIND_WATCH
+    share_pct = round(dominant * 100.0, 1)
+    side = "دخول سيولة" if direction == "in" else "خروج سيولة"
+    reason = f"{label} — قفزة سيولة {spike:.2f}× وصافي اتجاهي {share_pct:.0f}%"
+    if kind == KIND_WATCH:
+        reason = f"{reason} — {side}"
+    elif strong:
+        reason = f"{reason} — قناعة أعلى"
+    score = _estimate_score(spike, dominant)
+    return {
+        "symbol": symbol,
+        "name": snapshot.get("name") or company_name_for(symbol) or symbol,
+        "sector": snapshot.get("sector") or sector_for(symbol) or "",
+        "last_price": price,
+        "net_flow": net,
+        "institutional_flow_score": score,
+        "inst_share_pct": 0.0,
+        "retail_share_pct": 0.0,
+        "institutional_mfi": None,
+        "retail_mfi": None,
+        "block_trades": 0,
+        "last_block_value": None,
+        "clustered": 0,
+        "clustered_buys": 0,
+        "cluster_run": 0,
+        "near_bid_wall": False,
+        "bid_wall": None,
+        "ask_wall": None,
+        "signal": label,
+        "signal_kind": kind,
+        "badge": label,
+        "reason": reason,
+        "entry": None,
+        "target": None,
+        "stop": None,
+        "plan_ok": False,
+        "score": score,
+        "estimated": True,
+        "spike_multiple": spike,
+        "flow_share_pct": share_pct,
     }
 
 
@@ -299,6 +496,9 @@ def classify_smart_money(snapshot: dict[str, Any]) -> dict[str, Any] | None:
         "stop": stop,
         "plan_ok": plan_ok,
         "score": metrics["score"],
+        "estimated": False,
+        "spike_multiple": None,
+        "flow_share_pct": None,
     }
 
 
@@ -344,20 +544,33 @@ def scan_smart_money(
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     for item in raw or []:
-        classified = classify_smart_money(item if isinstance(item, dict) else {})
-        if classified is None:
-            continue
-        if int(classified.get("block_trades") or 0) < 1:
-            continue
-        if abs(float(classified.get("net_flow") or 0)) <= 0:
-            continue
+        snapshot = item if isinstance(item, dict) else {}
+        block_count = explicit_block_count(snapshot)
+        if block_count >= 1:
+            enriched = snapshot
+            if int(_num(snapshot.get("block_trades")) or 0) < 1:
+                enriched = {**snapshot, "block_trades": block_count}
+            classified = classify_smart_money(enriched)
+            if classified is None:
+                continue
+            if int(classified.get("block_trades") or 0) < 1:
+                continue
+            if abs(float(classified.get("net_flow") or 0)) <= 0:
+                continue
+            classified["estimated"] = False
+        else:
+            classified = estimate_liquidity_flow(snapshot)
+            if classified is None:
+                continue
         if classified["symbol"] in seen:
             continue
         seen.add(classified["symbol"])
         rows.append(classified)
     rows.sort(
         key=lambda row: (
+            0 if row.get("estimated") else 1,
             abs(float(row.get("net_flow") or 0)),
+            float(row.get("spike_multiple") or 0),
             int(row.get("block_trades") or 0),
         ),
         reverse=True,
@@ -366,6 +579,13 @@ def scan_smart_money(
     distribution = sum(1 for row in rows if row["signal_kind"] == KIND_DISTRIBUTION)
     watch = sum(1 for row in rows if row["signal_kind"] == KIND_WATCH)
     scanned = current if isinstance(current, datetime) else now_riyadh()
+    estimates = sum(1 for row in rows if row.get("estimated"))
+    if rows and estimates == len(rows):
+        hint = ESTIMATE_HINT
+    elif estimates:
+        hint = f"{HINT} عند غياب الكتل يُقدَّر التدفق من قفزة السيولة والصافي."
+    else:
+        hint = HINT
     return {
         "success": True,
         "session_phase": phase,
@@ -375,7 +595,7 @@ def scan_smart_money(
         "accumulation_count": accumulation,
         "distribution_count": distribution,
         "watch_count": watch,
-        "hint": HINT,
+        "hint": hint,
         "scanned_at": scanned.isoformat(),
         "data": rows,
     }

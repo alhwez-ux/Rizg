@@ -5,10 +5,15 @@ from app.models.schemas import SmartMoneyScanResponse
 from app.routers.smart_money import router as smart_money_router
 from app.services.smart_money import (
     BADGE_PORTFOLIO,
+    ESTIMATE_IN,
+    ESTIMATE_OUT,
+    ESTIMATE_WATCH,
     KIND_ACCUMULATION,
     KIND_DISTRIBUTION,
+    KIND_WATCH,
     SIGNAL_ACCUMULATION,
     classify_smart_money,
+    estimate_liquidity_flow,
     scan_smart_money,
     score_institutional_flow,
 )
@@ -145,6 +150,123 @@ def test_scan_ranks_fund_accumulation_ahead_of_distribution() -> None:
     assert payload["distribution_count"] == 1
     assert payload["data"][0]["symbol"] == "1120"
     assert payload["data"][0]["signal_kind"] == KIND_ACCUMULATION
+
+
+def _spike_snapshot(**overrides):
+    row = {
+        "symbol": "1120",
+        "name": "مصرف الراجحي",
+        "last_price": 91.0,
+        "session_vwap": 90.0,
+        "volume": 1_800_000,
+        "average_volume": 1_000_000,
+        "volume_ratio": 1.8,
+        "inflow": 700_000,
+        "outflow": 300_000,
+        "net_flow": 400_000,
+        "block_trades": 0,
+    }
+    row.update(overrides)
+    return row
+
+
+def test_liquidity_spike_estimates_inflow_at_one_point_eight() -> None:
+    row = estimate_liquidity_flow(_spike_snapshot())
+    assert row is not None
+    assert row["estimated"] is True
+    assert row["signal"] == ESTIMATE_IN
+    assert row["badge"] == ESTIMATE_IN
+    assert row["signal_kind"] == KIND_ACCUMULATION
+    assert row["spike_multiple"] == 1.8
+    assert row["flow_share_pct"] == 70.0
+    assert row["plan_ok"] is False
+    assert "1.80×" in row["reason"]
+    assert "70%" in row["reason"]
+
+
+def test_liquidity_spike_at_two_point_five_keeps_the_inflow_label_with_higher_conviction() -> None:
+    mild = estimate_liquidity_flow(_spike_snapshot(volume_ratio=1.9, volume=1_900_000))
+    strong = estimate_liquidity_flow(_spike_snapshot(volume_ratio=2.5, volume=2_500_000))
+    assert mild is not None and strong is not None
+    assert mild["signal"] == ESTIMATE_IN
+    assert strong["signal"] == ESTIMATE_IN
+    assert strong["spike_multiple"] == 2.5
+    assert strong["institutional_flow_score"] > mild["institutional_flow_score"]
+    assert "قناعة أعلى" in strong["reason"]
+
+
+def test_early_liquidity_spike_is_a_watch_estimate() -> None:
+    row = estimate_liquidity_flow(_spike_snapshot(volume_ratio=1.5, volume=1_500_000))
+    assert row is not None
+    assert row["signal"] == ESTIMATE_WATCH
+    assert row["signal_kind"] == KIND_WATCH
+    assert row["spike_multiple"] == 1.5
+    edge = estimate_liquidity_flow(_spike_snapshot(volume_ratio=1.79, volume=1_790_000))
+    assert edge is not None
+    assert edge["signal"] == ESTIMATE_WATCH
+
+
+def test_liquidity_spike_estimates_outflow_below_vwap() -> None:
+    row = estimate_liquidity_flow(
+        _spike_snapshot(
+            symbol="2010",
+            last_price=63.0,
+            session_vwap=64.0,
+            volume_ratio=2.2,
+            inflow=200_000,
+            outflow=800_000,
+            net_flow=-600_000,
+        )
+    )
+    assert row is not None
+    assert row["signal"] == ESTIMATE_OUT
+    assert row["signal_kind"] == KIND_DISTRIBUTION
+    assert row["flow_share_pct"] == 80.0
+
+
+def test_liquidity_fallback_rejects_weak_spike_mixed_flow_and_vwap_mismatch() -> None:
+    assert estimate_liquidity_flow(_spike_snapshot(volume_ratio=1.2, volume=1_200_000)) is None
+    mixed = _spike_snapshot(inflow=550_000, outflow=450_000, net_flow=100_000)
+    assert estimate_liquidity_flow(mixed) is None
+    below = _spike_snapshot(last_price=89.0, session_vwap=90.0)
+    assert estimate_liquidity_flow(below) is None
+    assert estimate_liquidity_flow(_spike_snapshot(session_vwap=None, value_traded=None, session_value=None)) is None
+
+
+def test_missing_or_empty_block_fields_use_the_liquidity_fallback() -> None:
+    for blocks in (None, "", 0):
+        row = estimate_liquidity_flow(_spike_snapshot(block_trades=blocks))
+        assert row is not None
+        assert row["estimated"] is True
+    missing = _spike_snapshot()
+    missing.pop("block_trades")
+    assert estimate_liquidity_flow(missing)["estimated"] is True
+    empty_list = estimate_liquidity_flow(_spike_snapshot(block_records=[]))
+    assert empty_list is not None and empty_list["estimated"] is True
+
+
+def test_explicit_blocks_stay_unestimated_and_plain_flow_stays_hidden() -> None:
+    payload = scan_smart_money(
+        snapshots=[
+            _accum_snapshot(),
+            _spike_snapshot(symbol="1211", name="معادن", volume_ratio=2.4, volume=2_400_000, net_flow=2_000_000),
+            {
+                "symbol": "1180",
+                "last_price": 40.0,
+                "block_trades": 0,
+                "institutional_inflow": 9_000_000,
+                "institutional_outflow": 100_000,
+                "institutional_mfi": 90,
+            },
+        ]
+    )
+    by_symbol = {row["symbol"]: row for row in payload["data"]}
+    assert by_symbol["1120"]["estimated"] is False
+    assert by_symbol["1120"]["badge"] == BADGE_PORTFOLIO
+    assert by_symbol["1211"]["estimated"] is True
+    assert by_symbol["1211"]["signal"] == ESTIMATE_IN
+    assert "1180" not in by_symbol
+    assert payload["data"][0]["symbol"] == "1120"
 
 
 def test_smart_money_scan_endpoint() -> None:

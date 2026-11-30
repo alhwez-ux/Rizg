@@ -28,6 +28,9 @@ export interface SmartMoneyRow {
   stop: number | null;
   plan_ok: boolean;
   score: number;
+  estimated?: boolean;
+  spike_multiple?: number | null;
+  flow_share_pct?: number | null;
 }
 
 export interface SmartMoneyScanResponse {
@@ -93,6 +96,9 @@ export function parseSmartMoneyRow(raw: unknown): SmartMoneyRow | null {
     stop: toFiniteNumber(row.stop),
     plan_ok: Boolean(row.plan_ok),
     score: toFiniteNumber(row.score) ?? toFiniteNumber(row.institutional_flow_score) ?? 0,
+    estimated: Boolean(row.estimated),
+    spike_multiple: toFiniteNumber(row.spike_multiple),
+    flow_share_pct: toFiniteNumber(row.flow_share_pct),
   };
 }
 

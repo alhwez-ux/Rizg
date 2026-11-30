@@ -392,6 +392,9 @@ class SmartMoneyRow(BaseModel):
     stop: float | None = None
     plan_ok: bool = False
     score: float = 0
+    estimated: bool = False
+    spike_multiple: float | None = None
+    flow_share_pct: float | None = None
 
 
 class SmartMoneyScanResponse(BaseModel):

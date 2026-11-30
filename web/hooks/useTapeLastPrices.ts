@@ -36,7 +36,7 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
   const { isConnected } = useConnectionGuard();
 
   useEffect(() => {
-    if (wanted.size === 0) return;
+    if (!isConnected || wanted.size === 0) return;
     let stopped = false;
     const load = async () => {
       try {
@@ -80,7 +80,7 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
       window.clearTimeout(timer);
       window.removeEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     };
-  }, [wanted]);
+  }, [isConnected, wanted]);
 
   useEffect(() => {
     if (!isConnected || wanted.size === 0) return;

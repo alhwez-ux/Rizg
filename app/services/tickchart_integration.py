@@ -1142,8 +1142,79 @@ class TickChartFeed:
             )
         return rows
 
+    def _liquidity_fields(self, ticker: str, live: dict[str, Any], *, shown: float | None) -> dict[str, Any]:
+        """Session liquidity used only when the tape has no explicit block prints.
+
+        The shown price is never replaced here. A tape whose last print disagrees
+        with that price does not contribute its ratio or VWAP.
+        """
+
+        stored = self._quotes.get(ticker) or {}
+        tape_price = live.get("last_price")
+        stale = shown is not None and tape_price is not None and not _same_price(tape_price, shown)
+        try:
+            session = self._engine.session_snapshot(ticker)
+        except Exception:
+            session = None
+        try:
+            levels = self._engine.levels_snapshot(ticker)
+        except Exception:
+            levels = None
+        volume = None if stale else _json_number(live.get("session_volume"))
+        if volume is None and session is not None and not stale:
+            buy = _json_number(getattr(session, "buy_volume", None)) or 0.0
+            sell = _json_number(getattr(session, "sell_volume", None)) or 0.0
+            if buy + sell > 0:
+                volume = buy + sell
+        if not volume:
+            volume = _json_number(stored.get("volume"))
+        value = None if stale else _json_number(live.get("session_value"))
+        if not value:
+            value = _json_number(stored.get("value_traded"))
+        history = self._quotes.close_history(ticker)
+        prior = [bar.get("volume") for bar in history[:-1]][-10:] if history else []
+        from app.services.institutional_strategy import volume_profile_average
+
+        profile = volume_profile_average(prior)
+        average = float(profile) if profile is not None else None
+        net = None
+        inflow = None
+        outflow = None
+        if session is not None and not stale:
+            net = _json_number(getattr(session, "net_flow", None))
+            inflow = _json_number(getattr(session, "inflow", None))
+            outflow = _json_number(getattr(session, "outflow", None))
+        if net in (None, 0.0):
+            stored_net = _json_number(stored.get("net_flow"))
+            if stored_net not in (None, 0.0):
+                net = stored_net
+        if not inflow:
+            inflow = _json_number(stored.get("inflow"))
+        if not outflow:
+            outflow = _json_number(stored.get("outflow"))
+        vwap = None if stale or levels is None else _json_number(getattr(levels, "vwap", None))
+        if vwap is None and not stale:
+            vwap = _session_vwap(live.get("session_value"), live.get("session_volume"))
+        if vwap is None:
+            vwap = _session_vwap(value, volume)
+        return {
+            "volume": volume,
+            "session_volume": volume,
+            "average_volume": average,
+            "avg_volume": average,
+            "volume_ratio": None if stale else live.get("volume_ratio"),
+            "net_flow": net,
+            "inflow": inflow,
+            "outflow": outflow,
+            "session_vwap": vwap,
+            "vwap": vwap,
+            "session_value": value,
+            "value_traded": value,
+            "block_trades": live.get("block_trades") if "block_trades" in live else None,
+        }
+
     def smart_money_snapshots(self) -> list[dict[str, Any]]:
-        """Tape footprints (blocks, clustered prints, walls) for the funds radar."""
+        """Block footprints, or a liquidity snapshot when block fields are empty."""
 
         rows: list[dict[str, Any]] = []
         for symbol in self._universe_symbols():
@@ -1151,52 +1222,66 @@ class TickChartFeed:
             if not is_tasi_main_symbol(ticker) or is_prohibited(ticker):
                 continue
             tape = self._tapes.get(ticker)
-            if tape is None:
-                continue
-            live = tape.snapshot()
+            live = tape.snapshot() if tape is not None else {}
             blocks = int(live.get("block_trades") or 0)
-            clustered = int(live.get("clustered") or 0)
-            inst_in = float(live.get("institutional_inflow") or 0)
-            inst_out = float(live.get("institutional_outflow") or 0)
-            if blocks <= 0 and clustered <= 0 and inst_in + inst_out <= 0:
-                continue
+            shown = self._shown_price(ticker)
             stored = self._quotes.get(ticker) or {}
-            session = self._engine.session_snapshot(ticker)
-            levels = self._engine.levels_snapshot(ticker)
-            last = (
-                live.get("last_price")
-                or self._quotes.display_price(ticker)
-                or _json_number(session.last_price)
-                or _json_number(levels.last_price)
-            )
+            if blocks > 0:
+                try:
+                    levels = self._engine.levels_snapshot(ticker)
+                except Exception:
+                    continue
+                clustered = int(live.get("clustered") or 0)
+                rows.append(
+                    {
+                        "symbol": ticker,
+                        "name": company_name_for(ticker) or stored.get("name") or ticker,
+                        "sector": sector_for(ticker),
+                        "last_price": shown,
+                        "bid": live.get("bid") if live.get("bid") is not None else _json_number(levels.bid),
+                        "ask": live.get("ask") if live.get("ask") is not None else _json_number(levels.ask),
+                        "atr": _json_number(getattr(levels, "atr", None)),
+                        "session_low": stored.get("low")
+                        or live.get("session_low")
+                        or _json_number(getattr(levels, "session_low", None)),
+                        "block_trades": blocks,
+                        "last_block_value": live.get("last_block_value"),
+                        "institutional_inflow": live.get("institutional_inflow"),
+                        "institutional_outflow": live.get("institutional_outflow"),
+                        "retail_inflow": live.get("retail_inflow"),
+                        "retail_outflow": live.get("retail_outflow"),
+                        "institutional_mfi": live.get("institutional_mfi"),
+                        "retail_mfi": live.get("retail_mfi"),
+                        "clustered": clustered,
+                        "clustered_buys": live.get("clustered_buys") or 0,
+                        "clustered_sells": live.get("clustered_sells") or 0,
+                        "cluster_run": live.get("cluster_run") or 0,
+                        "support": live.get("support"),
+                        "near_bid_wall": bool(live.get("near_bid_wall")),
+                        "bid_wall": live.get("bid_wall"),
+                        "ask_wall": live.get("ask_wall"),
+                    }
+                )
+                continue
+            if shown is None or shown <= 0:
+                continue
+            fields = self._liquidity_fields(ticker, live, shown=shown)
+            volume = _json_number(fields.get("volume"))
+            baseline = _json_number(fields.get("average_volume"))
+            ratio = _json_number(fields.get("volume_ratio"))
+            session_multiple = volume / baseline if volume and baseline and baseline > 0 else None
+            measurable = any(value is not None and value > 0 for value in (ratio, session_multiple))
+            net = _json_number(fields.get("net_flow"))
+            flow = net not in (None, 0.0) or _json_number(fields.get("inflow")) or _json_number(fields.get("outflow"))
+            if not measurable or not flow or not fields.get("session_vwap"):
+                continue
             rows.append(
                 {
                     "symbol": ticker,
                     "name": company_name_for(ticker) or stored.get("name") or ticker,
                     "sector": sector_for(ticker),
-                    "last_price": last,
-                    "bid": live.get("bid") if live.get("bid") is not None else _json_number(levels.bid),
-                    "ask": live.get("ask") if live.get("ask") is not None else _json_number(levels.ask),
-                    "atr": _json_number(getattr(levels, "atr", None)),
-                    "session_low": stored.get("low")
-                    or live.get("session_low")
-                    or _json_number(getattr(levels, "session_low", None)),
-                    "block_trades": blocks,
-                    "last_block_value": live.get("last_block_value"),
-                    "institutional_inflow": live.get("institutional_inflow"),
-                    "institutional_outflow": live.get("institutional_outflow"),
-                    "retail_inflow": live.get("retail_inflow"),
-                    "retail_outflow": live.get("retail_outflow"),
-                    "institutional_mfi": live.get("institutional_mfi"),
-                    "retail_mfi": live.get("retail_mfi"),
-                    "clustered": clustered,
-                    "clustered_buys": live.get("clustered_buys") or 0,
-                    "clustered_sells": live.get("clustered_sells") or 0,
-                    "cluster_run": live.get("cluster_run") or 0,
-                    "support": live.get("support"),
-                    "near_bid_wall": bool(live.get("near_bid_wall")),
-                    "bid_wall": live.get("bid_wall"),
-                    "ask_wall": live.get("ask_wall"),
+                    "last_price": shown,
+                    **fields,
                 }
             )
         return rows

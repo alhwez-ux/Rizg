@@ -1,11 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
 import { FinancialGradeBadge } from "@/components/GradeBadge";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { SmartMoneyIcon } from "@/components/SmartMoneyIcon";
+import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
 import { formatMoney, formatPrice } from "@/lib/liquidity";
 import { type SmartMoneyKind, type SmartMoneyRow, type SmartMoneyScanResponse } from "@/lib/smartMoney";
@@ -18,12 +20,15 @@ const BADGE_TONE: Record<string, string> = {
   "محفظة كبرى": "border-amber-400/50 bg-amber-500/15 text-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.28)]",
   "تصريف مؤسسي": "border-rose-400/40 bg-rose-500/15 text-rose-200",
   مراقبة: "border-zinc-500/40 bg-zinc-800/70 text-zinc-300",
+  "تقدير: دخول سيولة": "border-emerald-400/50 bg-emerald-500/15 text-emerald-100",
+  "تقدير: خروج سيولة": "border-rose-400/40 bg-rose-500/15 text-rose-100",
+  "تقدير: مراقبة سيولة": "border-amber-400/50 bg-amber-500/15 text-amber-100",
 };
 
 function FundBadge({ row }: { row: SmartMoneyRow }) {
   const tone = BADGE_TONE[row.badge] ?? BADGE_TONE.صناديق;
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${tone}`}>
+    <span className={`inline-flex max-w-[16rem] items-center justify-center gap-1.5 whitespace-normal rounded-full border px-2.5 py-1 text-center text-xs font-bold leading-5 ${tone}`}>
       <SmartMoneyIcon className="h-3.5 w-3.5 shrink-0" />
       {row.badge || ar.fundsBadgeFunds}
     </span>
@@ -66,11 +71,65 @@ function PlanCell({ row }: { row: SmartMoneyRow }) {
   );
 }
 
+function shownPrice(row: SmartMoneyRow, live: Map<string, number>): number | null {
+  const tick = live.get(row.symbol.toUpperCase());
+  if (tick != null && Number.isFinite(tick) && tick > 0) return tick;
+  return row.last_price != null && row.last_price > 0 ? row.last_price : null;
+}
+
+function PriceLine({ price }: { price: number | null }) {
+  if (price == null) return null;
+  return (
+    <p className="mt-1 text-[11px] text-zinc-400">
+      {ar.lastPrice}{" "}
+      <span dir="ltr" className="font-mono text-zinc-200">
+        {formatPrice(price)}
+      </span>
+    </p>
+  );
+}
+
+function SpikeReadout({ row }: { row: SmartMoneyRow }) {
+  if (!row.estimated) {
+    return (
+      <>
+        <p className="font-mono text-zinc-100">{row.block_trades}</p>
+        {row.last_block_value ? (
+          <p className="mt-0.5 font-mono text-[11px] text-amber-200/80" dir="ltr">
+            {formatMoney(row.last_block_value)}
+          </p>
+        ) : null}
+        {row.near_bid_wall ? <p className="mt-0.5 text-[11px] text-indigo-300">{ar.fundsNearBidWall}</p> : null}
+      </>
+    );
+  }
+  return (
+    <>
+      {row.spike_multiple != null ? (
+        <p className="font-mono text-zinc-100" dir="ltr">
+          {row.spike_multiple.toFixed(2)}×
+        </p>
+      ) : null}
+      <p className="mt-0.5 text-[11px] text-zinc-400">{ar.fundsSpike}</p>
+      {row.flow_share_pct != null ? (
+        <p className="mt-0.5 text-[11px] text-amber-200/90">
+          {ar.fundsFlowShare}{" "}
+          <span dir="ltr" className="font-mono">
+            {row.flow_share_pct.toFixed(0)}%
+          </span>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function SmartMoneyRowCard({
   row,
+  price,
   onOpen,
 }: {
   row: SmartMoneyRow;
+  price: number | null;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   return (
@@ -83,18 +142,25 @@ function SmartMoneyRowCard({
         <span className="inline-flex flex-col items-center gap-1">
           <CompanyName symbol={row.symbol} name={row.name} />
           <FinancialGradeBadge symbol={row.symbol} />
+          <PriceLine price={price} />
         </span>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
         <FundBadge row={row} />
-        <span className="text-xs text-indigo-200">{row.signal}</span>
+        {row.estimated ? null : <span className="text-xs text-indigo-200">{row.signal}</span>}
       </div>
       <div className="mt-3 flex justify-center">
         <FlowMeter score={row.institutional_flow_score} />
       </div>
-      <p className="mt-2 text-[11px] text-zinc-400">
-        {ar.fundsVsRetail}: {row.inst_share_pct.toFixed(0)}% / {row.retail_share_pct.toFixed(0)}%
-      </p>
+      {row.estimated ? (
+        <div className="mt-2 text-[11px] text-zinc-400">
+          <SpikeReadout row={row} />
+        </div>
+      ) : (
+        <p className="mt-2 text-[11px] text-zinc-400">
+          {ar.fundsVsRetail}: {row.inst_share_pct.toFixed(0)}% / {row.retail_share_pct.toFixed(0)}%
+        </p>
+      )}
       <div className="mt-3">
         <PlanCell row={row} />
       </div>
@@ -117,14 +183,36 @@ export function SmartMoneyCard({
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
   const [filter, setFilter] = useState<FilterKind>("accumulation");
+  const [pickedFilter, setPickedFilter] = useState(false);
   const rows = payload?.data ?? [];
-  const visible = useMemo(
-    () =>
-      rows
-        .filter((row) => (filter === "all" ? true : row.signal_kind === filter))
-        .filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
-    [filter, rows, shariahFilter],
+  const { isConnected } = useConnectionGuard();
+  const symbols = useMemo(() => (isConnected ? rows.map((row) => row.symbol) : []), [isConnected, rows]);
+  const liveLast = useTapeLastPrices(symbols);
+  const shariahRows = useMemo(
+    () => rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
+    [rows, shariahFilter],
   );
+  const visible = useMemo(
+    () => shariahRows.filter((row) => (filter === "all" ? true : row.signal_kind === filter)),
+    [filter, shariahRows],
+  );
+  const accumulationCount = shariahRows.filter((row) => row.signal_kind === "accumulation").length;
+  const watchCount = shariahRows.filter((row) => row.signal_kind === "watch").length;
+  const distributionCount = shariahRows.filter((row) => row.signal_kind === "distribution").length;
+
+  useEffect(() => {
+    if (pickedFilter || shariahRows.length === 0) return;
+    if (shariahRows.some((row) => row.signal_kind === filter)) return;
+    if (shariahRows.some((row) => row.signal_kind === "accumulation")) {
+      setFilter("accumulation");
+      return;
+    }
+    if (shariahRows.some((row) => row.signal_kind === "watch")) {
+      setFilter("watch");
+      return;
+    }
+    setFilter("distribution");
+  }, [filter, pickedFilter, shariahRows]);
 
   return (
     <section className="rounded-2xl border border-indigo-500/25 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
@@ -136,10 +224,10 @@ export function SmartMoneyCard({
           </h2>
           <p className="mt-1 text-xs text-zinc-400">{ar.fundsHint}</p>
         </div>
-        {payload && payload.count > 0 ? (
+        {shariahRows.length > 0 ? (
           <span className="text-xs text-zinc-500">
-            {payload.accumulation_count} {ar.fundsFilterAccum} · {payload.watch_count} {ar.fundsFilterWatch} ·{" "}
-            {payload.distribution_count} {ar.fundsFilterDist}
+            {accumulationCount} {ar.fundsFilterAccum} · {watchCount} {ar.fundsFilterWatch} · {distributionCount}{" "}
+            {ar.fundsFilterDist}
           </span>
         ) : null}
       </div>
@@ -167,7 +255,10 @@ export function SmartMoneyCard({
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setFilter(id)}
+                  onClick={() => {
+                    setPickedFilter(true);
+                    setFilter(id);
+                  }}
                   className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                     selected
                       ? id === "distribution"
@@ -185,12 +276,14 @@ export function SmartMoneyCard({
           </div>
 
           {visible.length === 0 ? (
-            <p className="text-sm text-zinc-500">{ar.shariahFilterEmpty}</p>
+            <p className="text-sm text-zinc-500">
+              {shariahRows.length === 0 ? ar.shariahFilterEmpty : ar.fundsFilterKindEmpty}
+            </p>
           ) : (
             <>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:hidden">
                 {visible.map((row) => (
-                  <SmartMoneyRowCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
+                  <SmartMoneyRowCard key={row.symbol} row={row} price={shownPrice(row, liveLast)} onOpen={onOpenSymbol} />
                 ))}
               </div>
 
@@ -217,34 +310,33 @@ export function SmartMoneyCard({
                           <span className="inline-flex flex-col items-center gap-1">
                             <CompanyName symbol={row.symbol} name={row.name} />
                             <FinancialGradeBadge symbol={row.symbol} />
+                            <PriceLine price={shownPrice(row, liveLast)} />
                           </span>
                           {row.sector ? <p className="text-[11px] text-zinc-500">{row.sector}</p> : null}
                         </td>
                         <td className="p-3 text-center">
                           <FundBadge row={row} />
-                          <p className="mt-1 text-[11px] text-indigo-200/80">{row.signal}</p>
+                          {row.estimated ? null : <p className="mt-1 text-[11px] text-indigo-200/80">{row.signal}</p>}
                         </td>
                         <td className="p-3 text-center">
                           <FlowMeter score={row.institutional_flow_score} />
                         </td>
                         <td className="p-3 text-center">
-                          <p className="font-mono text-xs text-indigo-200" dir="ltr">
-                            {row.inst_share_pct.toFixed(0)}% {ar.fundsInstitutions}
-                          </p>
-                          <p className="font-mono text-[11px] text-zinc-500" dir="ltr">
-                            {row.retail_share_pct.toFixed(0)}% {ar.fundsRetail}
-                          </p>
+                          {row.estimated ? (
+                            <p className="text-[11px] text-zinc-500">{row.reason}</p>
+                          ) : (
+                            <>
+                              <p className="font-mono text-xs text-indigo-200" dir="ltr">
+                                {row.inst_share_pct.toFixed(0)}% {ar.fundsInstitutions}
+                              </p>
+                              <p className="font-mono text-[11px] text-zinc-500" dir="ltr">
+                                {row.retail_share_pct.toFixed(0)}% {ar.fundsRetail}
+                              </p>
+                            </>
+                          )}
                         </td>
                         <td className="p-3 text-center">
-                          <p className="font-mono text-zinc-100">{row.block_trades}</p>
-                          {row.last_block_value ? (
-                            <p className="mt-0.5 font-mono text-[11px] text-amber-200/80" dir="ltr">
-                              {formatMoney(row.last_block_value)}
-                            </p>
-                          ) : null}
-                          {row.near_bid_wall ? (
-                            <p className="mt-0.5 text-[11px] text-indigo-300">{ar.fundsNearBidWall}</p>
-                          ) : null}
+                          <SpikeReadout row={row} />
                         </td>
                         <td className="p-3 text-center">
                           <PlanCell row={row} />
