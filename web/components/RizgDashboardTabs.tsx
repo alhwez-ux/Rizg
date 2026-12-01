@@ -311,14 +311,10 @@ function DashboardShell() {
     }
     if (pending !== ticker) return;
     let timer = 0;
-    let quiet = 0;
     let cancelled = false;
     let nudged = false;
-    let observer: ResizeObserver | null = null;
     const started = Date.now();
     const finish = () => {
-      observer?.disconnect();
-      observer = null;
       try {
         sessionStorage.removeItem("rizg-radar-focus");
       } catch {
@@ -335,40 +331,27 @@ function DashboardShell() {
       }
       return true;
     };
-    const hold = () => {
-      window.clearTimeout(quiet);
-      const wait = Math.max(900, 3500 - (Date.now() - started));
-      quiet = window.setTimeout(finish, wait);
+    const stopForUser = () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      finish();
     };
+    window.addEventListener("wheel", stopForUser, { passive: true });
+    window.addEventListener("touchmove", stopForUser, { passive: true });
     const seek = () => {
-      if (cancelled || Date.now() - started > 6000) {
+      if (cancelled || Date.now() - started > 8000) {
         finish();
         return;
       }
-      if (!center(nudged ? "auto" : "smooth")) {
-        timer = window.setTimeout(seek, 100);
-        return;
-      }
-      if (!nudged) {
-        nudged = true;
-        const root = document.getElementById("radar-card-grid");
-        if (root && typeof ResizeObserver !== "undefined") {
-          observer = new ResizeObserver(() => {
-            if (cancelled || Date.now() - started < 700 || Date.now() - started > 6000) return;
-            center("auto");
-            hold();
-          });
-          observer.observe(root);
-        }
-        timer = window.setTimeout(finish, 6000);
-      }
+      if (center(nudged ? "auto" : "smooth")) nudged = true;
+      timer = window.setTimeout(seek, nudged ? 400 : 100);
     };
     timer = window.setTimeout(seek, 80);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
-      window.clearTimeout(quiet);
-      observer?.disconnect();
+      window.removeEventListener("wheel", stopForUser);
+      window.removeEventListener("touchmove", stopForUser);
     };
   }, [activeTab, radarReady, radarScroll, radarSymbol, visibleRadarCards.length]);
 
@@ -699,7 +682,7 @@ function DashboardShell() {
                     <h3 className="text-lg font-bold text-zinc-100">{ar.marketRadarTitle}</h3>
                     <p className="mt-1 text-xs text-zinc-400">{ar.marketRadarHint}</p>
                   </div>
-                  <div id="radar-card-grid" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                  <div id="radar-card-grid" className="grid grid-cols-1 gap-6 [overflow-anchor:none] lg:grid-cols-2">
                     {radarCards.length === 0 ? (
                       <p className="text-center text-sm text-zinc-500 lg:col-span-2">{ar.marketRadarEmpty}</p>
                     ) : visibleRadarCards.length === 0 ? (
