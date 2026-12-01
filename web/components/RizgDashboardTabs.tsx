@@ -310,37 +310,39 @@ function DashboardShell() {
       pending = radarScroll > 0 ? ticker : "";
     }
     if (pending !== ticker) return;
-    let tries = 0;
     let timer = 0;
     let cancelled = false;
+    let nudged = false;
+    const started = Date.now();
     const center = (node: HTMLElement, behavior: ScrollBehavior) => {
       const rect = node.getBoundingClientRect();
       const delta = (rect.top + rect.bottom) / 2 - window.innerHeight / 2;
-      if (Math.abs(delta) <= 48) return true;
+      if (Math.abs(delta) <= 36) return;
       window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior });
-      return false;
     };
     const seek = () => {
       if (cancelled) return;
       const node = document.getElementById(`radar-card-${ticker}`);
       if (!node) {
-        if (tries++ < 30) timer = window.setTimeout(seek, 100);
+        if (Date.now() - started < 3000) timer = window.setTimeout(seek, 100);
         return;
       }
-      center(node, "smooth");
-      timer = window.setTimeout(() => {
-        if (cancelled) return;
-        const settled = center(node, "smooth");
-        if (settled || tries++ > 6) {
-          try {
-            sessionStorage.removeItem("rizg-radar-focus");
-          } catch {
-            /* the card is already in view */
-          }
-          return;
-        }
+      if (!nudged) {
+        center(node, "smooth");
+        nudged = true;
+        timer = window.setTimeout(seek, 700);
+        return;
+      }
+      center(node, "auto");
+      if (Date.now() - started < 2400) {
         timer = window.setTimeout(seek, 250);
-      }, 650);
+        return;
+      }
+      try {
+        sessionStorage.removeItem("rizg-radar-focus");
+      } catch {
+        /* the card is already in view */
+      }
     };
     timer = window.setTimeout(seek, 80);
     return () => {
