@@ -311,43 +311,64 @@ function DashboardShell() {
     }
     if (pending !== ticker) return;
     let timer = 0;
+    let quiet = 0;
     let cancelled = false;
     let nudged = false;
+    let observer: ResizeObserver | null = null;
     const started = Date.now();
-    const center = (node: HTMLElement, behavior: ScrollBehavior) => {
-      const rect = node.getBoundingClientRect();
-      const delta = (rect.top + rect.bottom) / 2 - window.innerHeight / 2;
-      if (Math.abs(delta) <= 36) return;
-      window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior });
-    };
-    const seek = () => {
-      if (cancelled) return;
-      const node = document.getElementById(`radar-card-${ticker}`);
-      if (!node) {
-        if (Date.now() - started < 3000) timer = window.setTimeout(seek, 100);
-        return;
-      }
-      if (!nudged) {
-        center(node, "smooth");
-        nudged = true;
-        timer = window.setTimeout(seek, 700);
-        return;
-      }
-      center(node, "auto");
-      if (Date.now() - started < 2400) {
-        timer = window.setTimeout(seek, 250);
-        return;
-      }
+    const finish = () => {
+      observer?.disconnect();
+      observer = null;
       try {
         sessionStorage.removeItem("rizg-radar-focus");
       } catch {
         /* the card is already in view */
       }
     };
+    const center = (behavior: ScrollBehavior) => {
+      const node = document.getElementById(`radar-card-${ticker}`);
+      if (!node) return false;
+      const rect = node.getBoundingClientRect();
+      const delta = (rect.top + rect.bottom) / 2 - window.innerHeight / 2;
+      if (Math.abs(delta) > 36) {
+        window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior });
+      }
+      return true;
+    };
+    const hold = () => {
+      window.clearTimeout(quiet);
+      const wait = Math.max(900, 3500 - (Date.now() - started));
+      quiet = window.setTimeout(finish, wait);
+    };
+    const seek = () => {
+      if (cancelled || Date.now() - started > 6000) {
+        finish();
+        return;
+      }
+      if (!center(nudged ? "auto" : "smooth")) {
+        timer = window.setTimeout(seek, 100);
+        return;
+      }
+      if (!nudged) {
+        nudged = true;
+        const root = document.getElementById("radar-card-grid");
+        if (root && typeof ResizeObserver !== "undefined") {
+          observer = new ResizeObserver(() => {
+            if (cancelled || Date.now() - started < 700 || Date.now() - started > 6000) return;
+            center("auto");
+            hold();
+          });
+          observer.observe(root);
+        }
+        timer = window.setTimeout(finish, 6000);
+      }
+    };
     timer = window.setTimeout(seek, 80);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      window.clearTimeout(quiet);
+      observer?.disconnect();
     };
   }, [activeTab, radarReady, radarScroll, radarSymbol, visibleRadarCards.length]);
 
@@ -678,7 +699,7 @@ function DashboardShell() {
                     <h3 className="text-lg font-bold text-zinc-100">{ar.marketRadarTitle}</h3>
                     <p className="mt-1 text-xs text-zinc-400">{ar.marketRadarHint}</p>
                   </div>
-                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                  <div id="radar-card-grid" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                     {radarCards.length === 0 ? (
                       <p className="text-center text-sm text-zinc-500 lg:col-span-2">{ar.marketRadarEmpty}</p>
                     ) : visibleRadarCards.length === 0 ? (
