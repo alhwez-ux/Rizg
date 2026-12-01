@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { isBlockedSymbol } from "@/lib/shariah";
 import { toFiniteNumber } from "@/lib/screener";
 
 export interface DividendRow {
@@ -52,7 +53,7 @@ export function parseDividendRow(raw: unknown): DividendRow | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   const symbol = String(row.symbol ?? "").trim().toUpperCase();
-  if (!/^\d{4}$/.test(symbol)) return null;
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status))) return null;
   const cash = toFiniteNumber(row.cash_dividend);
   if (cash == null || cash <= 0) return null;
   return {

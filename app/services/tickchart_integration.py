@@ -631,11 +631,13 @@ class TickChartFeed:
 
     async def watch(self, symbol: str) -> None:
         ticker = symbol.strip().upper()
-        if ticker:
+        if ticker and not is_prohibited(ticker):
             await self._subscribe_symbol(ticker)
 
     async def ensure_radar(self, symbol: str) -> dict[str, Any]:
         ticker = symbol.strip().upper()
+        if is_prohibited(ticker):
+            return self.radar_report(ticker)
         self.seed_last_closes()
         session = self._engine.session_snapshot(ticker)
         if session.last_price is None:
@@ -647,6 +649,8 @@ class TickChartFeed:
 
     def radar_report(self, symbol: str) -> dict[str, Any]:
         ticker = symbol.strip().upper()
+        if is_prohibited(ticker):
+            return {"symbol": ticker, "name": company_name_for(ticker) or ticker, "last_price": None, "reasons": []}
         levels = self._engine.levels_snapshot(ticker)
         session = self._engine.session_snapshot(ticker)
         tape = self._tape(ticker)
@@ -1033,6 +1037,8 @@ class TickChartFeed:
         rows: list[dict[str, Any]] = []
         in_session = session_phase(now_riyadh()) in {"preopen", "open", "auction"}
         for symbol in self._universe_symbols():
+            if is_prohibited(str(symbol)):
+                continue
             shown = self._shown_price(symbol) if in_session else None
             tape = self._tapes.get(str(symbol).strip().upper())
             live_print = bool(tape is not None and (tape.snapshot() or {}).get("last_price"))
@@ -1453,7 +1459,7 @@ class TickChartFeed:
         with self._reco_lock:
             cached = self._live_reco_cache
             if cached and now - cached[0] < 5:
-                return list(cached[1])
+                return _without_prohibited(list(cached[1]))
         rows = [row for row in self._live_opportunities() if _is_live_scalp(row)]
         from app.services.entry_snapshot_store import apply_locked_entries, live_last_index
         from app.services.signals import keep_long_recommendations
@@ -1465,6 +1471,7 @@ class TickChartFeed:
             scan_mode="live",
             last_prices=live_last_index(self._quotes, self._tapes),
         )
+        rows = _without_prohibited(rows)
         with self._reco_lock:
             self._live_reco_cache = (now, rows)
         return list(rows)
@@ -1480,7 +1487,7 @@ class TickChartFeed:
         with self._reco_lock:
             cached = self._eod_reco_cache
             if cached and cached[0] == key and cached[1]:
-                return list(cached[1])
+                return _without_prohibited(list(cached[1]))
         rows = scan_end_of_day(self._close_snapshots())
         from app.services.entry_snapshot_store import apply_locked_entries, live_last_index
         from app.services.signals import keep_long_recommendations
@@ -1496,6 +1503,7 @@ class TickChartFeed:
             scan_mode="end_of_day",
             last_prices=live_last_index(self._quotes, self._tapes),
         )
+        rows = _without_prohibited(rows)
         with self._reco_lock:
             self._eod_reco_cache = (key, rows)
         self._save_eod_summary(key, rows)
@@ -2196,7 +2204,7 @@ class TickChartFeed:
             sources.append(str(row.get("symbol") or ""))
         for symbol in sources:
             ticker = str(symbol).strip().upper()
-            if not ticker or ticker in seen:
+            if not ticker or ticker in seen or is_prohibited(ticker):
                 continue
             seen.add(ticker)
             ordered.append(ticker)
@@ -2270,7 +2278,7 @@ class TickChartFeed:
                 }
             )
             seen.add(symbol)
-        return items
+        return _without_prohibited(items)
 
     def _tape(self, symbol: str) -> SymbolTape:
         ticker = symbol.strip().upper()
@@ -2303,6 +2311,8 @@ class TickChartFeed:
 
     async def _subscribe_symbol(self, symbol: str) -> None:
         ticker = symbol.strip().upper()
+        if is_prohibited(ticker):
+            return
         if not ticker or ticker in self._subscribed:
             self._subscribed.add(ticker)
             return
@@ -2714,6 +2724,10 @@ def _session_book_mode(quotes: LastQuoteBook, symbol: str) -> str:
     if quotes.price(symbol):
         return "last_close"
     return "waiting"
+
+
+def _without_prohibited(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [row for row in rows if not is_prohibited(str(row.get("symbol") or ""))]
 
 
 def _is_live_scalp(row: dict[str, Any]) -> bool:

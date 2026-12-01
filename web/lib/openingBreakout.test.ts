@@ -27,6 +27,19 @@ const parsed = parseOpeningBreakout({
       shariah_label: "نقي",
     },
     {
+      symbol: "1010",
+      name: "بنك الرياض",
+      trigger_price: "28.00",
+      last_price: 28.4,
+      status: "اختراق مؤكد",
+      detail: "يجب استبعاده",
+      opening_rvol: 3.1,
+      volume_label: "حجم افتتاح قوي 3.1×",
+      liquidity_label: "تدفق داخل موجب",
+      confidence: 99,
+      shariah_status: "PROHIBITED",
+    },
+    {
       symbol: "2222",
       name: "أرامكو السعودية",
       trigger_price: "26.10",
@@ -44,6 +57,8 @@ const parsed = parseOpeningBreakout({
 
 assert.equal(parsed.active, true);
 assert.equal(parsed.confirmed, 1);
+assert.equal(parsed.data.some((row) => row.symbol === "1010"), false);
+assert.equal(parsed.data.length, 2);
 assert.equal(parsed.data[0].lastPrice, 50.55);
 assert.equal(parsed.data[0].triggerPrice, "50.00");
 assert.equal(parsed.data[0].status, "اختراق بضعف سيولة");

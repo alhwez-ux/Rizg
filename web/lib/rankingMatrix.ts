@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { isBlockedSymbol } from "@/lib/shariah";
 
 export interface RankingRow {
   rank: number;
@@ -30,6 +31,8 @@ export async function fetchRankingMatrix(): Promise<RankingMatrixResponse> {
   if (!response.ok || !payload) {
     throw new Error("تعذر جلب مصفوفة التصنيف من تكرتشارت");
   }
+  payload.data = (payload.data ?? []).filter((row) => row?.symbol && !isBlockedSymbol(row.symbol));
+  payload.total_companies = payload.data.length;
   return payload;
 }
 

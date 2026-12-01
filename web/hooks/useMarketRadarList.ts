@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/lib/api";
 import { listedNameFor } from "@/lib/listedCompanies";
+import { isProhibitedStock } from "@/lib/shariah";
 
 export interface RadarCompany {
   symbol: string;
@@ -26,12 +27,22 @@ function normalizeCompany(value: unknown): RadarCompany | null {
   const symbol = String(row.symbol ?? "")
     .trim()
     .toUpperCase();
-  if (!/^\d{4}$/.test(symbol)) return null;
+  if (!/^\d{4}$/.test(symbol) || isProhibitedStock(symbol)) return null;
   const listed = listedNameFor(symbol);
   const rawName = String(row.symbolName ?? row.name ?? "").trim();
   const symbolName =
     listed || (rawName && rawName !== symbol && !/^\d{4}$/.test(rawName) ? rawName : symbol);
   return { symbol, symbolName: listed || symbolName };
+}
+
+function storedCount(raw: string | null): number {
+  if (!raw) return 0;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
 }
 
 function parseList(raw: string | null): RadarCompany[] | null {
@@ -84,8 +95,12 @@ export function useMarketRadarList() {
 
   useEffect(() => {
     let alive = true;
-    const local = parseList(window.localStorage.getItem(STORAGE_KEY));
-    if (local) setCompanies(local);
+    const rawLocal = window.localStorage.getItem(STORAGE_KEY);
+    const local = parseList(rawLocal);
+    if (local) {
+      if (storedCount(rawLocal) > local.length) publish.current = true;
+      setCompanies(local);
+    }
 
     void (async () => {
       try {
@@ -94,8 +109,11 @@ export function useMarketRadarList() {
         if (!alive || dirty.current) return;
         if (!response.ok || !payload) throw new Error("followed");
         if (payload.saved) {
+          const cleaned = parseCompanies(payload.companies);
+          const incoming = Array.isArray(payload.companies) ? payload.companies.length : 0;
+          if (incoming > cleaned.length) publish.current = true;
           fromServer.current = true;
-          setCompanies(parseCompanies(payload.companies));
+          setCompanies(cleaned);
           return;
         }
         if (local && local.length) {

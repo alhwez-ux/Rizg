@@ -24,7 +24,8 @@ class FollowedCompanies:
 
     def snapshot(self) -> dict[str, object]:
         with self._guard:
-            return {"saved": self._saved, "companies": [dict(item) for item in self._companies]}
+            companies = _clean(self._companies, self._max)
+            return {"saved": self._saved, "companies": [dict(item) for item in companies]}
 
     def replace(self, companies: list[dict[str, str]]) -> dict[str, object]:
         cleaned = _clean(companies, self._max)

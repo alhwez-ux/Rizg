@@ -1,3 +1,4 @@
+import { isBlockedSymbol } from "@/lib/shariah";
 import { isValidLongPlan } from "@/lib/tradeGeometry";
 import { toFiniteNumber } from "@/lib/screener";
 
@@ -38,7 +39,8 @@ function parseRow(raw: unknown): DailyOpportunityRow | null {
   const entry = String(row.entry_price ?? "");
   const target = String(row.target_price ?? "");
   const stop = String(row.stop_loss ?? "");
-  if (!/^\d{4}$/.test(symbol) || !isValidLongPlan(entry, target, stop)) return null;
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status))) return null;
+  if (!isValidLongPlan(entry, target, stop)) return null;
   const reward = toFiniteNumber(row.reward_ratio) ?? 0;
   if (reward < 1.5) return null;
   return {

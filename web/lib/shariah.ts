@@ -38,6 +38,13 @@ export function isProhibitedStock(symbol: string): boolean {
   return shariahStatus(symbol) === "PROHIBITED";
 }
 
+export function isBlockedSymbol(symbol: string, status?: string | null): boolean {
+  if (isProhibitedStock(symbol)) return true;
+  const raw = (status ?? "").trim();
+  const upper = raw.toUpperCase();
+  return upper === "PROHIBITED" || upper === "HARAM" || raw === "محرم" || raw === "محرّم";
+}
+
 export function passesShariahFilter(symbol: string, mode: ShariahFilter): boolean {
   if (isProhibitedStock(symbol)) return false;
   if (mode === "pure") return isPureStock(symbol);

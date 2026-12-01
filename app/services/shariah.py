@@ -258,6 +258,8 @@ def search_listed_companies(query: str, *, limit: int = 8) -> list[tuple[str, st
         return []
     ranked: list[tuple[int, str, str]] = []
     for symbol, name in listed_name_map().items():
+        if is_prohibited(symbol):
+            continue
         hay = _norm_query(f"{symbol}{name}")
         if needle == _norm_query(symbol) or needle == _norm_query(name):
             ranked.append((0, symbol, name))
@@ -284,6 +286,8 @@ def resolve_listed_company(query: str) -> tuple[str, str] | None:
         return None
     ticker = raw.translate(_ARABIC_DIGITS).upper()
     if _SYMBOL_RE.fullmatch(ticker):
+        if is_prohibited(ticker):
+            return None
         return ticker, company_name_for(ticker)
     matches = search_listed_companies(raw, limit=8)
     if not matches:

@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { toFiniteNumber } from "@/lib/screener";
+import { isBlockedSymbol } from "@/lib/shariah";
 
 const READ_TIMEOUT_MS = 12_000;
 
@@ -75,7 +76,8 @@ function parseRow(raw: unknown): ExpectedRatioRow | null {
   const expectedHigh = toFiniteNumber(row.expected_high);
   const closePrice = toFiniteNumber(row.close_price);
   const trigger = String(row.trigger_price ?? "").trim();
-  if (!/^\d{4}$/.test(symbol) || confidence == null || confidence < 75) return null;
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status))) return null;
+  if (confidence == null || confidence < 75) return null;
   if (expectedLow == null || expectedHigh == null || expectedHigh < expectedLow || expectedHigh > 9.5) return null;
   if (closePrice == null || !trigger) return null;
   const label = String(row.expected_label ?? "").trim() || `+${expectedLow.toFixed(1)}% إلى +${expectedHigh.toFixed(1)}%`;

@@ -22,3 +22,12 @@ def test_search_listed_companies_returns_symbol_with_name() -> None:
     matches = search_listed_companies("أنعام")
     assert matches
     assert matches[0] == ("4061", "أنعام القابضة")
+
+
+def test_prohibited_names_are_absent_from_search() -> None:
+    assert search_listed_companies("1010") == []
+    assert search_listed_companies("بنك الرياض") == []
+    assert resolve_listed_company("1010") is None
+    assert resolve_listed_company("بنك الرياض") is None
+    kept = resolve_listed_company("1120")
+    assert kept is not None and kept[0] == "1120"

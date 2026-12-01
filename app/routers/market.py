@@ -16,7 +16,7 @@ from app.models.schemas import (
     DividendsResponse,
 )
 from app.services.ranking_store import RankingStore
-from app.services.shariah import company_name_for
+from app.services.shariah import company_name_for, is_prohibited
 from app.services.sector_rotation import SAMPLE_SECTOR_TAPE, SectorRotationEngine, companies_for_sector
 from app.services.signals import keep_long_recommendations
 from app.services.session_history import overlay_session_closes
@@ -203,6 +203,8 @@ async def _live_rankings_response(request: Request) -> RankingMatrixResponse:
     rows: list[dict] = []
     for row in cached:
         symbol = str(row.get("symbol") or "").upper()
+        if not symbol or is_prohibited(symbol):
+            continue
         live = tape.get(symbol) or {}
         merged = dict(row)
         merged["name"] = _listed_company_name(symbol, merged.get("name") or live.get("name"))
@@ -222,6 +224,7 @@ async def _live_rankings_response(request: Request) -> RankingMatrixResponse:
                 "category": "تكرتشارت لحظي",
             }
             for item in tape.values()
+            if not is_prohibited(str(item.get("symbol") or ""))
         ]
     overlay_session_closes(rows, phase=session_phase(now_riyadh()))
     synced_at = datetime.now(timezone.utc).isoformat()

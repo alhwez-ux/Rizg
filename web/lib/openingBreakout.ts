@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { toFiniteNumber } from "@/lib/screener";
+import { isBlockedSymbol } from "@/lib/shariah";
 
 const READ_TIMEOUT_MS = 12_000;
 
@@ -73,7 +74,8 @@ function parseRow(raw: unknown): OpeningBreakoutRow | null {
   const symbol = String(row.symbol ?? "").trim().toUpperCase();
   const trigger = String(row.trigger_price ?? "").trim();
   const status = String(row.status ?? "").trim();
-  if (!/^\d{4}$/.test(symbol) || !trigger || !status) return null;
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status))) return null;
+  if (!trigger || !status) return null;
   return {
     symbol,
     name: String(row.name ?? symbol),

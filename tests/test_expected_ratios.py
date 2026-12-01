@@ -146,5 +146,33 @@ def test_feed_uses_the_completed_session_and_ignores_a_later_print() -> None:
     assert payload["data"][0]["trigger_price"] == "50.00"
 
 
+def test_saved_expected_snapshot_drops_prohibited(tmp_path) -> None:
+    from app.services.expected_ratio_store import load_expected_snapshot, save_expected_snapshot
+
+    path = tmp_path / "expected.json"
+    save_expected_snapshot(
+        {
+            "session_date": "2026-11-26",
+            "scanned_at": "2026-11-26T16:00:00+03:00",
+            "data": [
+                {"symbol": "1120", "trigger_price": "66.40", "confidence": 92, "shariah_status": "PURE"},
+                {"symbol": "1010", "trigger_price": "28.00", "confidence": 99, "shariah_status": "PROHIBITED"},
+            ],
+        },
+        path,
+    )
+    loaded = load_expected_snapshot(path)
+    assert loaded is not None
+    assert [row["symbol"] for row in loaded["rows"]] == ["1120"]
+
+    path.write_text(
+        '{"session_date":"2026-11-26","rows":[{"symbol":"1010","trigger_price":"28.00","shariah_status":"PROHIBITED"},{"symbol":"2222","trigger_price":"26.10","shariah_status":"MIXED"}]}',
+        encoding="utf-8",
+    )
+    reloaded = load_expected_snapshot(path)
+    assert reloaded is not None
+    assert [row["symbol"] for row in reloaded["rows"]] == ["2222"]
+
+
 def _after_close() -> datetime:
     return datetime(2026, 11, 26, 16, 0, tzinfo=TASI_TZ)

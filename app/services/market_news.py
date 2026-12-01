@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.services.shariah import listed_name_map
+from app.services.shariah import is_prohibited, listed_name_map
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +124,7 @@ def _aliases(names: dict[str, str]) -> list[tuple[str, str, str]]:
     for symbol, name in names.items():
         ticker = str(symbol or "").strip().upper()
         label = str(name or "").strip()
-        if len(ticker) != 4 or len(label) < 4 or label == ticker:
+        if len(ticker) != 4 or len(label) < 4 or label == ticker or is_prohibited(ticker):
             continue
         rows.append((ticker, label, label))
     rows.sort(key=lambda row: len(row[1]), reverse=True)

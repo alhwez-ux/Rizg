@@ -19,7 +19,7 @@ def save_expected_snapshot(payload: Mapping[str, Any], path: Path | None = None)
             continue
         symbol = str(item.get("symbol") or "").strip().upper()
         trigger = str(item.get("trigger_price") or "").strip()
-        if not symbol or not trigger:
+        if not symbol or not trigger or _blocked(symbol, item.get("shariah_status")):
             continue
         rows.append(
             {
@@ -52,4 +52,18 @@ def load_expected_snapshot(path: Path | None = None) -> dict[str, Any] | None:
             return None
     if not isinstance(payload, dict) or not isinstance(payload.get("rows"), list):
         return None
+    payload["rows"] = [
+        row
+        for row in payload["rows"]
+        if isinstance(row, dict) and not _blocked(str(row.get("symbol") or ""), row.get("shariah_status"))
+    ]
     return payload
+
+
+def _blocked(symbol: str, status: object) -> bool:
+    from app.services.shariah import is_prohibited
+
+    if is_prohibited(symbol):
+        return True
+    label = str(status or "").strip().upper()
+    return label in {"PROHIBITED", "HARAM", "محرم", "محرّم"}

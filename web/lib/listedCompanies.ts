@@ -1,5 +1,7 @@
 import listedNames from "@/prisma/tasi-listed-names.json";
 
+import { isProhibitedStock } from "@/lib/shariah";
+
 export interface ListedCompany {
   symbol: string;
   name: string;
@@ -44,6 +46,7 @@ export function searchListedCompanies(query: string, limit = 8): ListedCompany[]
   if (!needle || needle.length < 2) return [];
   const ranked: Array<{ score: number; item: ListedCompany }> = [];
   for (const item of LISTED) {
+    if (isProhibitedStock(item.symbol)) continue;
     const nameKey = normQuery(item.name);
     const symbolKey = item.symbol;
     if (needle === symbolKey || needle === nameKey) ranked.push({ score: 0, item });
@@ -67,6 +70,7 @@ export function resolveListedCompany(query: string): ListedCompany | null {
   if (!raw) return null;
   const ticker = latinDigits(raw).toUpperCase();
   if (/^\d{4}$/.test(ticker)) {
+    if (isProhibitedStock(ticker)) return null;
     return { symbol: ticker, name: listedNameFor(ticker) || ticker };
   }
   const matches = searchListedCompanies(raw, 8);

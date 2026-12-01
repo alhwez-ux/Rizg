@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiUrl } from "@/lib/api";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
-import { parseRow, toFiniteNumber, type ScreenerSnapshot } from "@/lib/screener";
+import { parseRow, toFiniteNumber, type ScreenerRow, type ScreenerSnapshot } from "@/lib/screener";
+import { isProhibitedStock } from "@/lib/shariah";
 import { parseUnderWatchRow } from "@/lib/underWatch";
 
 const POLL_MS = 2_000;
@@ -16,6 +17,10 @@ interface UseScreenerState {
   addSymbol: (symbol: string) => Promise<void>;
   removeSymbol: (symbol: string) => Promise<void>;
   refresh: () => Promise<void>;
+}
+
+function keepPermitted(row: ScreenerRow): boolean {
+  return !isProhibitedStock(row.symbol);
 }
 
 export function useScreener(): UseScreenerState {
@@ -35,10 +40,10 @@ export function useScreener(): UseScreenerState {
       if (!alive.current) return;
       setSnapshot({
         watchlist: Array.isArray(payload.watchlist)
-          ? payload.watchlist.map((row) => parseRow(row as Record<string, unknown>))
+          ? payload.watchlist.map((row) => parseRow(row as Record<string, unknown>)).filter(keepPermitted)
           : [],
         radar: Array.isArray(payload.radar)
-          ? payload.radar.map((row) => parseRow(row as Record<string, unknown>))
+          ? payload.radar.map((row) => parseRow(row as Record<string, unknown>)).filter(keepPermitted)
           : [],
         under_watch: Array.isArray(payload.under_watch)
           ? payload.under_watch
@@ -81,6 +86,12 @@ export function useScreener(): UseScreenerState {
 
   const addSymbol = useCallback(
     async (symbol: string) => {
+      const ticker = symbol.trim().toUpperCase();
+      if (isProhibitedStock(ticker)) {
+        const blocked = new Error("هذا السهم محرّم ولا يُعرض");
+        setError(blocked.message);
+        throw blocked;
+      }
       setAdding(true);
       try {
         const response = await fetch(apiUrl("/api/v1/watchlist"), {

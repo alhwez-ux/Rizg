@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
+import { isBlockedSymbol } from "@/lib/shariah";
 
 export type AlertKind = "trap" | "inflow" | "opportunity";
 export type NoticeType = "success" | "alert" | "info";
@@ -86,7 +87,8 @@ export async function collectLiveAlerts(): Promise<MarketAlert[]> {
   const alerts: MarketAlert[] = [];
   for (const row of payload.data ?? []) {
     const kind = row.kind === "trap" || row.kind === "inflow" || row.kind === "opportunity" ? row.kind : "opportunity";
-    const symbol = String(row.symbol || "");
+    const symbol = String(row.symbol || "").trim().toUpperCase();
+    if (isBlockedSymbol(symbol)) continue;
     const rawName = String(row.name || "");
     alerts.push(
       alertBase(

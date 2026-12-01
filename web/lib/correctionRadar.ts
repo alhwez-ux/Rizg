@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { toFiniteNumber } from "@/lib/screener";
+import { isBlockedSymbol } from "@/lib/shariah";
 
 export type CorrectionKind = "approach" | "rebound";
 
@@ -37,7 +38,7 @@ export function parseCorrectionRow(raw: unknown): CorrectionRadarRow | null {
   const row = raw as Record<string, unknown>;
   const symbol = String(row.symbol ?? "").trim().toUpperCase();
   const kind = parseKind(row.signal_kind);
-  if (!/^\d{4}$/.test(symbol) || !kind) return null;
+  if (!/^\d{4}$/.test(symbol) || !kind || isBlockedSymbol(symbol)) return null;
   const reasons = Array.isArray(row.reasons) ? row.reasons.map((item) => String(item)).filter(Boolean) : [];
   return {
     symbol,

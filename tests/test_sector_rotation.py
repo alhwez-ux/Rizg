@@ -126,7 +126,8 @@ def test_sector_companies_endpoint_lists_banks() -> None:
     energy = TestClient(app).get("/api/v1/market/sector-companies/الطاقة")
     assert energy.status_code == 200
     energy_symbols = {row["symbol"] for row in energy.json()["companies"]}
-    assert {"2222", "2380"} <= energy_symbols
+    assert "2222" in energy_symbols
+    assert "2380" not in energy_symbols
 
     unknown = companies_for_sector("قطاع غير موجود")
     assert unknown["success"] is True

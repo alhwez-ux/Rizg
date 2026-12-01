@@ -34,6 +34,7 @@ import {
 } from "@/lib/liquidity";
 import { holdDisplayedRows, nextDisplayWake, type HeldRow } from "@/lib/radarHold";
 import { signalKey, type ScreenerRow } from "@/lib/screener";
+import { isProhibitedStock } from "@/lib/shariah";
 
 const STATUS_COPY: Record<ConnectionStatus, string> = {
   connecting: ar.connecting,
@@ -48,6 +49,10 @@ const REGIME_COPY: Record<TapeRegime, string> = {
   neutral: ar.neutral,
 };
 
+function isHiddenSymbol(symbol: string, prohibited: ReadonlySet<string>): boolean {
+  return isProhibitedStock(symbol) || prohibited.has(symbol);
+}
+
 export function LiquidityDashboard({
   symbol = DEFAULT_SYMBOL,
 }: {
@@ -59,7 +64,6 @@ export function LiquidityDashboard({
     prohibitedSymbols,
     loading: radarTableLoading,
     error: radarError,
-    configured,
     refresh: refreshRadar,
   } = useStockRadar();
   const [selected, setSelected] = useState(symbol);
@@ -86,10 +90,8 @@ export function LiquidityDashboard({
       : null,
   );
   const radarRows = useMemo(() => {
-    const rows = snapshot?.radar ?? [];
-    if (!configured || radarError || radarTableLoading) return rows;
-    return rows.filter((row) => !prohibitedSymbols.has(row.symbol));
-  }, [configured, prohibitedSymbols, radarError, radarTableLoading, snapshot?.radar]);
+    return (snapshot?.radar ?? []).filter((row) => !isHiddenSymbol(row.symbol, prohibitedSymbols));
+  }, [prohibitedSymbols, snapshot?.radar]);
   const heldRadarRef = useRef<HeldRow<ScreenerRow>[]>([]);
   const [holdTick, setHoldTick] = useState(0);
   const displayedRadarRows = useMemo(() => {
@@ -106,10 +108,8 @@ export function LiquidityDashboard({
   }, [displayedRadarRows]);
 
   const watchlistRows = useMemo(() => {
-    const rows = snapshot?.watchlist ?? [];
-    if (!configured || radarError || radarTableLoading) return rows;
-    return rows.filter((row) => !prohibitedSymbols.has(row.symbol));
-  }, [configured, prohibitedSymbols, radarError, radarTableLoading, snapshot?.watchlist]);
+    return (snapshot?.watchlist ?? []).filter((row) => !isHiddenSymbol(row.symbol, prohibitedSymbols));
+  }, [prohibitedSymbols, snapshot?.watchlist]);
 
   const selectedRow =
     watchlistRows.find((row) => row.symbol === selected) ??
@@ -184,7 +184,7 @@ export function LiquidityDashboard({
     const value = draft.trim();
     if (!value) return;
     const normalized = value.replace(/\D/g, "") || value;
-    if (prohibitedSymbols.has(normalized)) {
+    if (isHiddenSymbol(normalized, prohibitedSymbols)) {
       setComplianceError(ar.prohibitedBlocked);
       return;
     }

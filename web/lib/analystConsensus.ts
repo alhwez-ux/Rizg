@@ -1,3 +1,4 @@
+import { isBlockedSymbol } from "@/lib/shariah";
 import { isValidLongPlan } from "@/lib/tradeGeometry";
 import { toFiniteNumber } from "@/lib/screener";
 
@@ -58,7 +59,8 @@ function parseRow(raw: unknown, direction: "buy" | "exit"): AnalystPickRow | nul
   const houses = Array.isArray(row.houses) ? row.houses.map((item) => String(item).trim()).filter(Boolean) : [];
   const note = String(row.note ?? "");
   const priced = entry !== "" || target !== "" || stop !== "";
-  if (!/^\d{4}$/.test(symbol) || houses.length === 0) return null;
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status))) return null;
+  if (houses.length === 0) return null;
   if (direction === "buy" && !isValidLongPlan(entry, target, stop)) return null;
   if (direction === "exit" && priced && !isExitPlan(entry, target, stop)) return null;
   if (direction === "exit" && !priced && !note.trim()) return null;

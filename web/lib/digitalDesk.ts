@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { toFiniteNumber } from "@/lib/screener";
+import { isBlockedSymbol } from "@/lib/shariah";
 
 export type CloudPosition = "above" | "inside" | "below";
 export type IchimokuSignal = "entry" | "exit" | "watch";
@@ -45,7 +46,7 @@ export function parseDigitalRow(raw: unknown): DigitalTapeRow | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   const symbol = String(row.symbol ?? "").trim().toUpperCase();
-  if (!/^\d{4}$/.test(symbol)) return null;
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol)) return null;
   const price = toFiniteNumber(row.last_price ?? row.price);
   const change = toFiniteNumber(row.price_change_pct ?? row.change_percent);
   return {

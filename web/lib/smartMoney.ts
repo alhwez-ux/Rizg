@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { toFiniteNumber } from "@/lib/screener";
+import { isBlockedSymbol } from "@/lib/shariah";
 
 export type SmartMoneyKind = "accumulation" | "distribution" | "watch";
 
@@ -70,7 +71,7 @@ export function parseSmartMoneyRow(raw: unknown): SmartMoneyRow | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   const symbol = String(row.symbol ?? "").trim().toUpperCase();
-  if (!/^\d{4}$/.test(symbol)) return null;
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol)) return null;
   return {
     symbol,
     name: String(row.name ?? symbol),

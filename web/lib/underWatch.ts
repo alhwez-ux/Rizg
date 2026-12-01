@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { isBlockedSymbol } from "@/lib/shariah";
 import { toFiniteNumber } from "@/lib/screener";
 
 export const UNDER_WATCH_FLAG = "تحت المراقبة";
@@ -59,7 +60,7 @@ export function parseUnderWatchRow(raw: unknown): UnderWatchRow | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   const symbol = String(row.symbol ?? "").trim().toUpperCase();
-  if (!/^\d{4}$/.test(symbol)) return null;
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol)) return null;
   const explosive = Boolean(row.explosive);
   const hidden = Boolean(row.hidden_accumulation) || String(row.flag || "") === HIDDEN_ACCUM_FLAG;
   const flag = String(
