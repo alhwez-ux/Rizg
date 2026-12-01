@@ -289,6 +289,11 @@ function DashboardShell() {
       if (!identity.symbol || isProhibitedStock(identity.symbol) || isDebtInstrument(identity.symbol, identity.name)) return;
       closeWatch();
       addCompany(identity, { keepOrder: true });
+      try {
+        sessionStorage.setItem("rizg-radar-focus", identity.symbol);
+      } catch {
+        /* the scroll effect falls back to the in-memory nudge */
+      }
       setRadarScroll((value) => value + 1);
       replaceQuery({ tab: null, section: null, symbol: identity.symbol, name: identity.name, sector: null });
     },
@@ -296,20 +301,52 @@ function DashboardShell() {
   );
 
   useEffect(() => {
-    if (activeTab !== "home" || !radarReady || !radarSymbol || radarScroll === 0) return;
+    if (activeTab !== "home" || !radarReady || !radarSymbol) return;
     const ticker = radarSymbol.trim().toUpperCase();
+    let pending = "";
+    try {
+      pending = sessionStorage.getItem("rizg-radar-focus") || "";
+    } catch {
+      pending = radarScroll > 0 ? ticker : "";
+    }
+    if (pending !== ticker) return;
     let tries = 0;
     let timer = 0;
+    let cancelled = false;
+    const center = (node: HTMLElement, behavior: ScrollBehavior) => {
+      const rect = node.getBoundingClientRect();
+      const delta = (rect.top + rect.bottom) / 2 - window.innerHeight / 2;
+      if (Math.abs(delta) <= 48) return true;
+      window.scrollTo({ top: Math.max(0, window.scrollY + delta), behavior });
+      return false;
+    };
     const seek = () => {
+      if (cancelled) return;
       const node = document.getElementById(`radar-card-${ticker}`);
-      if (node) {
-        node.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (!node) {
+        if (tries++ < 30) timer = window.setTimeout(seek, 100);
         return;
       }
-      if (tries++ < 24) timer = window.setTimeout(seek, 100);
+      center(node, "smooth");
+      timer = window.setTimeout(() => {
+        if (cancelled) return;
+        const settled = center(node, "smooth");
+        if (settled || tries++ > 6) {
+          try {
+            sessionStorage.removeItem("rizg-radar-focus");
+          } catch {
+            /* the card is already in view */
+          }
+          return;
+        }
+        timer = window.setTimeout(seek, 250);
+      }, 650);
     };
-    timer = window.setTimeout(seek, 60);
-    return () => window.clearTimeout(timer);
+    timer = window.setTimeout(seek, 80);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [activeTab, radarReady, radarScroll, radarSymbol, visibleRadarCards.length]);
 
   const onTabKeyDown = useCallback(
@@ -489,14 +526,7 @@ function DashboardShell() {
             {visible.opportunitiesReco ? <PanelBoundary><RecommendationsCard shariahFilter={shariahFilter} /></PanelBoundary> : null}
             {visible.opportunitiesFlow ? (
               <PanelBoundary>
-              <DailyLiquidityCard
-                shariahFilter={shariahFilter}
-                onOpenSymbol={(company) => {
-                  closeWatch();
-                  addCompany(company);
-                  replaceQuery({ tab: null, section: null, symbol: company.symbol, name: company.name, sector: null });
-                }}
-              />
+              <DailyLiquidityCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
               </PanelBoundary>
             ) : null}
           </div>
