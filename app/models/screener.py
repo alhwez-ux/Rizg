@@ -22,7 +22,11 @@ def is_tasi_main_symbol(value: str) -> bool:
     """True for Tadawul main-market equities (1xxx–8xxx), not Nomu/ETF 9xxx."""
 
     ticker = str(value or "").strip().translate(_ARABIC_DIGITS).upper()
-    return bool(_MAIN_MARKET_RE.fullmatch(ticker))
+    if not _MAIN_MARKET_RE.fullmatch(ticker):
+        return False
+    from app.services.shariah import is_debt_instrument
+
+    return not is_debt_instrument(ticker)
 
 
 class WatchlistItemIn(BaseModel):

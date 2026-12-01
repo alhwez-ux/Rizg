@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/lib/api";
 import { listedNameFor } from "@/lib/listedCompanies";
-import { isProhibitedStock } from "@/lib/shariah";
+import { isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
 
 export interface RadarCompany {
   symbol: string;
@@ -27,9 +27,9 @@ function normalizeCompany(value: unknown): RadarCompany | null {
   const symbol = String(row.symbol ?? "")
     .trim()
     .toUpperCase();
-  if (!/^\d{4}$/.test(symbol) || isProhibitedStock(symbol)) return null;
-  const listed = listedNameFor(symbol);
   const rawName = String(row.symbolName ?? row.name ?? "").trim();
+  if (!/^\d{4}$/.test(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol, rawName)) return null;
+  const listed = listedNameFor(symbol);
   const symbolName =
     listed || (rawName && rawName !== symbol && !/^\d{4}$/.test(rawName) ? rawName : symbol);
   return { symbol, symbolName: listed || symbolName };
@@ -147,7 +147,7 @@ export function useMarketRadarList() {
     });
   }, [companies, ready]);
 
-  const addCompany = useCallback((company: { symbol: string; name?: string; symbolName?: string }) => {
+  const addCompany = useCallback((company: { symbol: string; name?: string; symbolName?: string }, options?: { keepOrder?: boolean }) => {
     const next = normalizeCompany({
       symbol: company.symbol,
       symbolName: company.symbolName ?? company.name,
@@ -156,6 +156,12 @@ export function useMarketRadarList() {
     dirty.current = true;
     publish.current = true;
     setCompanies((current) => {
+      const existing = current.find((item) => item.symbol === next.symbol);
+      if (options?.keepOrder) {
+        if (!existing) return [...current, next];
+        if (existing.symbolName === next.symbolName) return current;
+        return current.map((item) => (item.symbol === next.symbol ? next : item));
+      }
       const rest = current.filter((item) => item.symbol !== next.symbol);
       if (current[0]?.symbol === next.symbol && current[0]?.symbolName === next.symbolName) {
         return current;

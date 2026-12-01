@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useScreener } from "@/hooks/useScreener";
+import { radarShownPrice, useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
 import { holdDisplayedRows, nextDisplayWake, RADAR_DISPLAY_MS, type HeldRow } from "@/lib/radarHold";
 import {
@@ -14,7 +15,7 @@ import {
 } from "@/lib/institutionalMatrix";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { formatPrice } from "@/lib/liquidity";
-import { displayCompanyTitle } from "@/lib/listedCompanies";
+import { companyIdentity, displayCompanyTitle } from "@/lib/listedCompanies";
 import type { ShariahFilter } from "@/lib/shariah";
 import type { SmartMoneyRow } from "@/lib/smartMoney";
 
@@ -56,6 +57,11 @@ export function InstitutionalMatrix({
   const distribution = useHeldBoard(showDistribution ? distributionBoard(funds, shariahFilter) : []);
   const waiting = !snapshot && !error;
 
+  const priceSymbols = useMemo(
+    () => [...entry, ...exit, ...accumulation, ...distribution].map((card) => card.symbol),
+    [accumulation, distribution, entry, exit],
+  );
+  const livePrices = useTapeLastPrices(priceSymbols);
   const columns = [
     showEntry
       ? { id: "entry", title: ar.matrixEntry, tone: "emerald", rows: entry, empty: ar.matrixEmptyEntry }
@@ -121,7 +127,7 @@ export function InstitutionalMatrix({
                   <li key={card.symbol}>
                     <button
                       type="button"
-                      onClick={() => onOpen({ symbol: card.symbol, name: card.name })}
+                      onClick={() => onOpen(companyIdentity(card.symbol, card.name))}
                       className="w-full rounded-xl border border-white/5 bg-zinc-950/50 px-3 py-2.5 text-start transition hover:border-white/15 hover:bg-zinc-950/80"
                     >
                       <span className="flex items-baseline justify-between gap-2">
@@ -134,7 +140,7 @@ export function InstitutionalMatrix({
                       </span>
                       <span className="mt-1 flex items-baseline justify-between gap-2 text-xs">
                         <span className="font-mono text-zinc-200" dir="ltr">
-                          {formatPrice(card.price)}
+                          {formatPrice(radarShownPrice(card.symbol) ?? livePrices.get(card.symbol) ?? card.price)}
                         </span>
                         <span className="font-mono text-zinc-400" dir="ltr">
                           {card.metric}

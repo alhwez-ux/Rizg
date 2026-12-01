@@ -13,6 +13,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { useHeldReport } from "@/hooks/useHeldReport";
+import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
 import { useSymbolRegime } from "@/hooks/useSymbolRegime";
 import { type LiveRadarReport, type LiveRadarSignal } from "@/lib/liveRadar";
 import { useLiveRadar } from "@/hooks/useLiveRadar";
@@ -86,6 +87,10 @@ export function LiquidityRadarCard({
   const { data, loading, delayed, settling, refresh } = useLiveRadar(symbol);
   const { status } = useLiquiditySocket(wsUrlFor(symbol));
   const report = useHeldReport(symbol, data?.analysis ?? null);
+  useEffect(() => {
+    publishRadarShownPrice(symbol, report?.last_price);
+  }, [report?.last_price, symbol]);
+  useEffect(() => () => clearRadarShownPrice(symbol), [symbol]);
   const regime = useSymbolRegime(
     symbol,
     report
@@ -153,7 +158,7 @@ export function LiquidityRadarCard({
     : statusLabel;
 
   return (
-    <article className="relative rounded-2xl border border-zinc-800/80 bg-tape-panel/90 p-3 shadow-glow sm:p-4">
+    <article id={`radar-card-${symbol}`} className="relative rounded-2xl border border-zinc-800/80 bg-tape-panel/90 p-3 shadow-glow sm:p-4">
       {onRemove ? (
         <button
           type="button"

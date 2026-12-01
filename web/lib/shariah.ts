@@ -38,15 +38,25 @@ export function isProhibitedStock(symbol: string): boolean {
   return shariahStatus(symbol) === "PROHIBITED";
 }
 
-export function isBlockedSymbol(symbol: string, status?: string | null): boolean {
-  if (isProhibitedStock(symbol)) return true;
+const DEBT_WORDS = /صكوك|سندات|sukuk|bonds?/i;
+
+export function isDebtInstrument(symbol: string, name?: string | null, sector?: string | null): boolean {
+  const ticker = symbol.trim().toUpperCase();
+  if (!ticker) return false;
+  if (DEBT_WORDS.test(`${name ?? ""} ${sector ?? ""}`)) return true;
+  if (!/^5\d{3}$/.test(ticker)) return false;
+  return !BY_SYMBOL.has(ticker);
+}
+
+export function isBlockedSymbol(symbol: string, status?: string | null, name?: string | null): boolean {
+  if (isProhibitedStock(symbol) || isDebtInstrument(symbol, name)) return true;
   const raw = (status ?? "").trim();
   const upper = raw.toUpperCase();
   return upper === "PROHIBITED" || upper === "HARAM" || raw === "محرم" || raw === "محرّم";
 }
 
 export function passesShariahFilter(symbol: string, mode: ShariahFilter): boolean {
-  if (isProhibitedStock(symbol)) return false;
+  if (isProhibitedStock(symbol) || isDebtInstrument(symbol)) return false;
   if (mode === "pure") return isPureStock(symbol);
   return true;
 }

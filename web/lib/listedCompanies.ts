@@ -1,6 +1,6 @@
 import listedNames from "@/prisma/tasi-listed-names.json";
 
-import { isProhibitedStock } from "@/lib/shariah";
+import { isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
 
 export interface ListedCompany {
   symbol: string;
@@ -27,6 +27,14 @@ const LISTED: ListedCompany[] = Object.entries(listedNames as Record<string, str
 
 const BY_SYMBOL = new Map(LISTED.map((item) => [item.symbol, item.name]));
 
+export function companyIdentity(symbol: string, name?: string | null): { symbol: string; name: string } {
+  const ticker = latinDigits(symbol).trim().toUpperCase();
+  const listed = listedNameFor(ticker);
+  const raw = (name || "").trim();
+  const usable = raw && raw !== ticker && !/^\d{4}$/.test(raw) ? raw : "";
+  return { symbol: ticker, name: listed || usable || ticker };
+}
+
 export function listedNameFor(symbol: string): string {
   const ticker = latinDigits(symbol).trim().toUpperCase();
   return BY_SYMBOL.get(ticker) || "";
@@ -46,7 +54,7 @@ export function searchListedCompanies(query: string, limit = 8): ListedCompany[]
   if (!needle || needle.length < 2) return [];
   const ranked: Array<{ score: number; item: ListedCompany }> = [];
   for (const item of LISTED) {
-    if (isProhibitedStock(item.symbol)) continue;
+    if (isProhibitedStock(item.symbol) || isDebtInstrument(item.symbol, item.name)) continue;
     const nameKey = normQuery(item.name);
     const symbolKey = item.symbol;
     if (needle === symbolKey || needle === nameKey) ranked.push({ score: 0, item });
@@ -70,7 +78,7 @@ export function resolveListedCompany(query: string): ListedCompany | null {
   if (!raw) return null;
   const ticker = latinDigits(raw).toUpperCase();
   if (/^\d{4}$/.test(ticker)) {
-    if (isProhibitedStock(ticker)) return null;
+    if (isProhibitedStock(ticker) || isDebtInstrument(ticker)) return null;
     return { symbol: ticker, name: listedNameFor(ticker) || ticker };
   }
   const matches = searchListedCompanies(raw, 8);

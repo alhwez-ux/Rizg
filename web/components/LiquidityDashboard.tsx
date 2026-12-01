@@ -34,7 +34,7 @@ import {
 } from "@/lib/liquidity";
 import { holdDisplayedRows, nextDisplayWake, type HeldRow } from "@/lib/radarHold";
 import { signalKey, type ScreenerRow } from "@/lib/screener";
-import { isProhibitedStock } from "@/lib/shariah";
+import { isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
 
 const STATUS_COPY: Record<ConnectionStatus, string> = {
   connecting: ar.connecting,
@@ -50,7 +50,7 @@ const REGIME_COPY: Record<TapeRegime, string> = {
 };
 
 function isHiddenSymbol(symbol: string, prohibited: ReadonlySet<string>): boolean {
-  return isProhibitedStock(symbol) || prohibited.has(symbol);
+  return isProhibitedStock(symbol) || isDebtInstrument(symbol) || prohibited.has(symbol);
 }
 
 export function LiquidityDashboard({

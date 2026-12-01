@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiUrl } from "@/lib/api";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { parseRow, toFiniteNumber, type ScreenerRow, type ScreenerSnapshot } from "@/lib/screener";
-import { isProhibitedStock } from "@/lib/shariah";
+import { isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
 import { parseUnderWatchRow } from "@/lib/underWatch";
 
 const POLL_MS = 2_000;
@@ -20,7 +20,7 @@ interface UseScreenerState {
 }
 
 function keepPermitted(row: ScreenerRow): boolean {
-  return !isProhibitedStock(row.symbol);
+  return !isProhibitedStock(row.symbol) && !isDebtInstrument(row.symbol, row.name);
 }
 
 export function useScreener(): UseScreenerState {

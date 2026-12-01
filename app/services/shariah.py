@@ -70,6 +70,24 @@ def prohibited_symbols() -> set[str]:
     return blocked
 
 
+_DEBT_WORDS = re.compile(r"صكوك|سندات|sukuk|bonds?", re.IGNORECASE)
+_SUKUK_SYMBOL = re.compile(r"^5\d{3}$")
+
+
+def is_debt_instrument(symbol: str, name: str | None = None, sector: str | None = None) -> bool:
+    """Sukuk and bonds. A 5xxx code stays only when it is a known equity such as 5110."""
+
+    ticker = str(symbol or "").strip().translate(_ARABIC_DIGITS).upper()
+    if not ticker:
+        return False
+    label = " ".join(part for part in (name, sector, listed_name_map().get(ticker, "")) if part)
+    if _DEBT_WORDS.search(label):
+        return True
+    if not _SUKUK_SYMBOL.fullmatch(ticker):
+        return False
+    return all(str(item.get("symbol") or "").strip().upper() != ticker for item in compliance_universe())
+
+
 def is_prohibited(symbol: str) -> bool:
     ticker = (symbol or "").strip().upper()
     if not ticker:

@@ -44,7 +44,8 @@ import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { useDividends } from "@/hooks/useDividends";
 import { usePreOpen } from "@/hooks/usePreOpen";
 import { useSmartMoney } from "@/hooks/useSmartMoney";
-import { listedNameFor } from "@/lib/listedCompanies";
+import { companyIdentity, listedNameFor } from "@/lib/listedCompanies";
+import { isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
 import { holdDisplayedRows, nextDisplayWake, type HeldRow } from "@/lib/radarHold";
 import type { UnderWatchRow } from "@/lib/underWatch";
 import { parseShariahFilter, passesShariahFilter } from "@/lib/shariah";
@@ -136,6 +137,7 @@ function DashboardShell() {
     () => radarCards.filter((item) => passesShariahFilter(item.symbol, shariahFilter)),
     [radarCards, shariahFilter],
   );
+  const [radarScroll, setRadarScroll] = useState(0);
   const visibleWatchRows = useMemo(() => {
     const incoming = underWatchRows.filter((row) => passesShariahFilter(row.symbol, shariahFilter));
     const fresh = new Map(incoming.map((row) => [row.symbol, row]));
@@ -268,7 +270,7 @@ function DashboardShell() {
 
   useEffect(() => {
     if (!radarReady || !radarSymbol) return;
-    addCompany({ symbol: radarSymbol, name: listedNameFor(radarSymbol) || radarName || radarSymbol });
+    addCompany({ symbol: radarSymbol, name: listedNameFor(radarSymbol) || radarName || radarSymbol }, { keepOrder: true });
   }, [addCompany, radarName, radarReady, radarSymbol]);
 
   const removeRadarCompany = useCallback(
@@ -283,12 +285,32 @@ function DashboardShell() {
 
   const openWatchedCompany = useCallback(
     (company: { symbol: string; name: string }) => {
+      const identity = companyIdentity(company.symbol, company.name);
+      if (!identity.symbol || isProhibitedStock(identity.symbol) || isDebtInstrument(identity.symbol, identity.name)) return;
       closeWatch();
-      addCompany(company);
-      replaceQuery({ tab: null, section: null, symbol: company.symbol, name: company.name, sector: null });
+      addCompany(identity, { keepOrder: true });
+      setRadarScroll((value) => value + 1);
+      replaceQuery({ tab: null, section: null, symbol: identity.symbol, name: identity.name, sector: null });
     },
     [addCompany, closeWatch, replaceQuery],
   );
+
+  useEffect(() => {
+    if (activeTab !== "home" || !radarReady || !radarSymbol || radarScroll === 0) return;
+    const ticker = radarSymbol.trim().toUpperCase();
+    let tries = 0;
+    let timer = 0;
+    const seek = () => {
+      const node = document.getElementById(`radar-card-${ticker}`);
+      if (node) {
+        node.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      if (tries++ < 24) timer = window.setTimeout(seek, 100);
+    };
+    timer = window.setTimeout(seek, 60);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, radarReady, radarScroll, radarSymbol, visibleRadarCards.length]);
 
   const onTabKeyDown = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>, index: number) => {

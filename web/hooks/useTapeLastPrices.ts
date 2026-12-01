@@ -2,14 +2,31 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { apiFetch, wsUrlTape } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
-import { parseTick } from "@/lib/liquidity";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 
-const MAX_BACKOFF_MS = 10_000;
-const MAX_ATTEMPTS = 5;
+const radarPrices = new Map<string, number>();
+const radarListeners = new Set<() => void>();
+
+export function publishRadarShownPrice(symbol: string, price: number | null | undefined) {
+  const key = symbol.trim().toUpperCase();
+  if (!key || price == null || !Number.isFinite(price) || price <= 0) return;
+  if (radarPrices.get(key) === price) return;
+  radarPrices.set(key, price);
+  radarListeners.forEach((listener) => listener());
+}
+
+export function radarShownPrice(symbol: string): number | undefined {
+  return radarPrices.get(symbol.trim().toUpperCase());
+}
+
+export function clearRadarShownPrice(symbol: string) {
+  const key = symbol.trim().toUpperCase();
+  if (!radarPrices.delete(key)) return;
+  radarListeners.forEach((listener) => listener());
+}
 
 export function useTapeLastPrices(symbols: string[]): Map<string, number> {
   const wantedKey = useMemo(
@@ -29,8 +46,7 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
     [wantedKey],
   );
   const [live, setLive] = useState<Map<string, number>>(new Map());
-  const pending = useRef(new Map<string, number>());
-  const rafId = useRef<number | null>(null);
+  const [radarTick, setRadarTick] = useState(0);
   const wantedRef = useRef(wanted);
   wantedRef.current = wanted;
   const { isConnected } = useConnectionGuard();
@@ -55,11 +71,13 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
         if (batch.size === 0) return;
         setLive((prev) => {
           const next = new Map(prev);
-          for (const [symbol, price] of batch) next.set(symbol, price);
+          for (const [symbol, price] of batch) {
+            if (!radarPrices.has(symbol)) next.set(symbol, price);
+          }
           return next;
         });
       } catch {
-        // The socket still overlays a live print when the tape endpoint is quiet.
+        // The next tape poll retries. Radar cards publish the same shown price while open.
       }
     };
     void load();
@@ -83,78 +101,19 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
   }, [isConnected, wanted]);
 
   useEffect(() => {
-    if (!isConnected || wanted.size === 0) return;
-    let stopped = false;
-    let retry = 0;
-    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-    let socket: WebSocket | null = null;
-
-    const flush = () => {
-      rafId.current = null;
-      if (pending.current.size === 0) return;
-      const batch = new Map(pending.current);
-      pending.current.clear();
-      setLive((prev) => {
-        const next = new Map(prev);
-        for (const [symbol, price] of batch) {
-          next.set(symbol, price);
-        }
-        return next;
-      });
-    };
-
-    const connect = () => {
-      if (stopped) return;
-      const ws = new WebSocket(wsUrlTape());
-      socket = ws;
-      ws.onopen = () => {
-        if (stopped) {
-          ws.close();
-          return;
-        }
-        retry = 0;
-        ws.send(JSON.stringify({ action: "subscribe", symbols: [...wantedRef.current] }));
-      };
-      ws.onmessage = (event) => {
-        if (stopped) return;
-        let payload: Record<string, unknown>;
-        try {
-          payload = JSON.parse(String(event.data)) as Record<string, unknown>;
-        } catch {
-          return;
-        }
-        const tick = parseTick(payload);
-        const symbol = String(tick?.symbol || payload.symbol || "").toUpperCase();
-        const price = tick?.lastPrice ?? tick?.price ?? Number(payload.last_price ?? payload.price);
-        if (!symbol || !wantedRef.current.has(symbol) || !Number.isFinite(price) || price <= 0) {
-          return;
-        }
-        pending.current.set(symbol, price);
-        if (rafId.current == null) {
-          rafId.current = requestAnimationFrame(flush);
-        }
-      };
-      ws.onclose = () => {
-        if (stopped || socket !== ws) return;
-        retry += 1;
-        if (retry >= MAX_ATTEMPTS) return;
-        const delay = Math.min(MAX_BACKOFF_MS, 400 * 2 ** (retry - 1));
-        reconnectTimer = setTimeout(connect, delay);
-      };
-      ws.onerror = () => {
-        ws.close();
-      };
-    };
-
-    connect();
+    const listener = () => setRadarTick((value) => value + 1);
+    radarListeners.add(listener);
     return () => {
-      stopped = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (rafId.current != null) cancelAnimationFrame(rafId.current);
-      pending.current.clear();
-      socket?.close();
+      radarListeners.delete(listener);
     };
-  }, [isConnected, wanted]);
+  }, []);
 
-  return live;
+  return useMemo(() => {
+    const next = new Map(live);
+    for (const symbol of wanted) {
+      const radar = radarPrices.get(symbol);
+      if (radar != null) next.set(symbol, radar);
+    }
+    return next;
+  }, [live, radarTick, wanted]);
 }

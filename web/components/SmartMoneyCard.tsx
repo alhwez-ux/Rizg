@@ -7,8 +7,9 @@ import { FinancialGradeBadge } from "@/components/GradeBadge";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { SmartMoneyIcon } from "@/components/SmartMoneyIcon";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
-import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { radarShownPrice, useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
+import { companyIdentity } from "@/lib/listedCompanies";
 import { formatMoney, formatPrice } from "@/lib/liquidity";
 import { type SmartMoneyKind, type SmartMoneyRow, type SmartMoneyScanResponse } from "@/lib/smartMoney";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
@@ -72,6 +73,8 @@ function PlanCell({ row }: { row: SmartMoneyRow }) {
 }
 
 function shownPrice(row: SmartMoneyRow, live: Map<string, number>): number | null {
+  const radar = radarShownPrice(row.symbol);
+  if (radar != null && radar > 0) return radar;
   const tick = live.get(row.symbol.toUpperCase());
   if (tick != null && Number.isFinite(tick) && tick > 0) return tick;
   return row.last_price != null && row.last_price > 0 ? row.last_price : null;
@@ -135,7 +138,7 @@ function SmartMoneyRowCard({
   return (
     <button
       type="button"
-      onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
+      onClick={() => onOpen?.(companyIdentity(row.symbol, row.name))}
       className="w-full rounded-2xl border border-indigo-500/20 bg-zinc-950/50 p-4 text-center transition hover:border-indigo-400/40 hover:bg-zinc-950/80"
     >
       <div className="flex flex-wrap items-center justify-center gap-2">
@@ -304,7 +307,7 @@ export function SmartMoneyCard({
                       <tr
                         key={row.symbol}
                         className="cursor-pointer transition-colors hover:bg-zinc-950/40"
-                        onClick={() => onOpenSymbol?.({ symbol: row.symbol, name: row.name })}
+                        onClick={() => onOpenSymbol?.(companyIdentity(row.symbol, row.name))}
                       >
                         <td className="p-3 text-center">
                           <span className="inline-flex flex-col items-center gap-1">
