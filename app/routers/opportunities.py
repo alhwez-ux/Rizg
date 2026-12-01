@@ -2,10 +2,16 @@ import asyncio
 
 from fastapi import APIRouter, Query, Request
 
-from app.models.schemas import DailyOpportunitiesResponse, ExpectedRatiosResponse, OpeningBreakoutResponse
+from app.models.schemas import (
+    DailyOpportunitiesResponse,
+    ExpectedRatiosResponse,
+    IntradayScalpResponse,
+    OpeningBreakoutResponse,
+)
 from app.services.daily_opportunities import scan_daily_opportunities
 from app.services.expected_ratio_store import save_expected_snapshot
 from app.services.expected_ratios import scan_expected_ratios
+from app.services.intraday_scalp import scan_intraday_scalps
 from app.services.opening_breakout import scan_opening_breakout
 from app.services.tasi_clock import now_riyadh, session_phase
 from app.services.tickchart_integration import warm_public_quotes
@@ -67,6 +73,19 @@ async def get_opening_breakout(
     feed = getattr(request.app.state, "tickchart", None)
     payload = scan_opening_breakout(feed, pure_only=pure_only)
     return OpeningBreakoutResponse.model_validate(payload)
+
+
+@router.get("/intraday-scalps", response_model=IntradayScalpResponse)
+async def get_intraday_scalps(
+    request: Request,
+    pure_only: bool = Query(default=False, description="الأسهم النقية فقط"),
+) -> IntradayScalpResponse:
+    """Intraday names with repeatable swings. Prohibited symbols are never scored."""
+
+    feed = getattr(request.app.state, "tickchart", None)
+    await warm_public_quotes(feed)
+    payload = scan_intraday_scalps(feed, pure_only=pure_only)
+    return IntradayScalpResponse.model_validate(payload)
 
 
 def _cached_recommendations(feed: object) -> list[dict] | None:

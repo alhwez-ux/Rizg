@@ -31,6 +31,7 @@ import { PreOpenCard } from "@/components/PreOpenCard";
 import { SmartMoneyCard } from "@/components/SmartMoneyCard";
 import { RecoveryCard } from "@/components/RecoveryCard";
 import { CorrectionRadarCard } from "@/components/CorrectionRadarCard";
+import { IntradayScalpCard } from "@/components/IntradayScalpCard";
 import { DigitalDesk } from "@/components/DigitalDesk";
 import NotificationCenter from "./NotificationCenter";
 import { useAnalystConsensus } from "@/hooks/useAnalystConsensus";
@@ -52,11 +53,18 @@ import { useDashboardVisibility } from "@/hooks/useDashboardVisibility";
 import { ar } from "@/lib/ar";
 
 type PrimaryTab = "home" | "opportunities" | "consensus" | "tools";
-type ToolId = "preopen" | "funds" | "analysts" | "recovery" | "dividends" | "ranking" | "correction";
+type ToolId = "preopen" | "funds" | "analysts" | "recovery" | "dividends" | "ranking" | "correction" | "scalp";
 
 const toolVisibility: Record<
   ToolId,
-  "toolPreopen" | "toolFunds" | "toolAnalysts" | "toolRecovery" | "toolDividends" | "toolRanking" | "toolCorrection"
+  | "toolPreopen"
+  | "toolFunds"
+  | "toolAnalysts"
+  | "toolRecovery"
+  | "toolDividends"
+  | "toolRanking"
+  | "toolCorrection"
+  | "toolScalp"
 > = {
   preopen: "toolPreopen",
   funds: "toolFunds",
@@ -65,6 +73,7 @@ const toolVisibility: Record<
   dividends: "toolDividends",
   ranking: "toolRanking",
   correction: "toolCorrection",
+  scalp: "toolScalp",
 };
 
 function parseTool(value: string | null): ToolId | null {
@@ -75,7 +84,8 @@ function parseTool(value: string | null): ToolId | null {
     value === "recovery" ||
     value === "dividends" ||
     value === "ranking" ||
-    value === "correction"
+    value === "correction" ||
+    value === "scalp"
   ) {
     return value;
   }
@@ -185,6 +195,7 @@ function DashboardShell() {
         { id: "dividends" as const, label: ar.tabsDividends },
         { id: "ranking" as const, label: ar.homeRanking },
         { id: "correction" as const, label: ar.correctionTitle },
+        { id: "scalp" as const, label: ar.scalpTitle },
       ] satisfies { id: ToolId; label: string }[],
     [],
   );
@@ -551,6 +562,11 @@ function DashboardShell() {
             {activeTool === "correction" && visible.toolCorrection ? (
               <PanelBoundary>
                 <CorrectionRadarCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
+              </PanelBoundary>
+            ) : null}
+            {activeTool === "scalp" && visible.toolScalp ? (
+              <PanelBoundary>
+                <IntradayScalpCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
               </PanelBoundary>
             ) : null}
           </div>

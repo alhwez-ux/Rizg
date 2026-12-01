@@ -381,6 +381,7 @@ class TickChartFeed:
                         side=result.side,
                         block_floor=self._block_floor,
                     )
+                    self._note_scalp_print(symbol, price, timestamp)
                     if printed.get("block"):
                         self._engine.record_block(symbol, volume, result.side)
                     self._last_trade_time[symbol] = timestamp.isoformat()
@@ -1370,6 +1371,98 @@ class TickChartFeed:
             "institutional_mfi": live.get("institutional_mfi"),
             "trap": live.get("trap"),
         }
+
+    def _note_scalp_print(self, symbol: str, price: Decimal, timestamp: datetime | None) -> None:
+        try:
+            from app.services.intraday_scalp import record_feed_print
+
+            record_feed_print(self, symbol, price, timestamp)
+        except Exception:
+            return
+
+    def scalp_snapshots(self) -> list[dict[str, Any]]:
+        """Session prints, range, and the swing book for the intraday scalping scan."""
+
+        from statistics import median
+
+        from app.services.intraday_scalp import wave_threshold
+
+        moment = now_riyadh()
+        if session_phase(moment) != "open":
+            return []
+        day = moment.date().isoformat()
+        from app.services.intraday_scalp import SessionSwingBook
+
+        book = getattr(self, "_scalp_swings", None)
+        if not isinstance(book, SessionSwingBook):
+            book = SessionSwingBook()
+            self._scalp_swings = book
+        rows: list[dict[str, Any]] = []
+        for symbol in self._universe_symbols():
+            ticker = str(symbol).strip().upper()
+            if not is_tasi_main_symbol(ticker) or is_prohibited(ticker):
+                continue
+            tape = self._tapes.get(ticker)
+            stored = self._quotes.get(ticker) or {}
+            try:
+                levels = self._engine.levels_snapshot(ticker)
+            except Exception:
+                levels = None
+            atr = _json_number(getattr(levels, "atr", None)) if levels is not None else None
+            history = self._quotes.close_history(ticker)
+            ranges: list[float] = []
+            volumes: list[float] = []
+            for bar in (history[:-1] if history else [])[-10:]:
+                high = _json_number(bar.get("high"))
+                low = _json_number(bar.get("low"))
+                volume = _json_number(bar.get("volume"))
+                if high and low and high > low:
+                    ranges.append(high - low)
+                if volume and volume > 0:
+                    volumes.append(volume)
+            baseline = atr if atr and atr > 0 else (float(median(ranges)) if ranges else None)
+            live = tape.snapshot() if tape is not None else {}
+            shown = self._shown_price(ticker)
+            price = shown if shown is not None and shown > 0 else _json_number(live.get("last_price"))
+            if price is None:
+                price = _json_number(stored.get("last_price"))
+            if price is None or price <= 0:
+                continue
+            if tape is not None and book.snapshot(ticker, day) is None:
+                prints = [float(item) for item in tape.prices if float(item) > 0]
+                if prints:
+                    book.replay(ticker, prints, threshold=wave_threshold(price, baseline), session_date=day)
+            stats = book.snapshot(ticker, day) if book is not None else None
+            high = _json_number(stored.get("high")) or _json_number(getattr(levels, "session_high", None)) or price
+            low = _json_number(stored.get("low")) or _json_number(getattr(levels, "session_low", None)) or price
+            if tape is not None and tape.prices:
+                prints = [float(item) for item in tape.prices]
+                high = max(high, max(prints))
+                low = min(low, min(prints))
+            volume = _json_number(live.get("session_volume")) or _json_number(stored.get("volume"))
+            value = _json_number(live.get("session_value")) or _json_number(stored.get("value_traded"))
+            vwap = _json_number(getattr(levels, "vwap", None)) if levels is not None else None
+            if vwap is None:
+                vwap = _session_vwap(value, volume)
+            rows.append(
+                {
+                    "symbol": ticker,
+                    "name": company_name_for(ticker) or stored.get("name") or ticker,
+                    "sector": sector_for(ticker),
+                    "last_price": price,
+                    "high": high,
+                    "low": low,
+                    "atr": baseline,
+                    "volume": volume,
+                    "average_volume": float(median(volumes)) if volumes else None,
+                    "value_traded": value,
+                    "vwap": vwap,
+                    "bid": live.get("bid") if live.get("bid") is not None else _json_number(getattr(levels, "bid", None)),
+                    "ask": live.get("ask") if live.get("ask") is not None else _json_number(getattr(levels, "ask", None)),
+                    **(stats or {}),
+                }
+            )
+        return rows
 
     def _shown_price(self, symbol: str) -> float | None:
         """Price to display now: today's TickChart print while the session is on, otherwise the completed close."""
@@ -2635,6 +2728,7 @@ class TickChartFeed:
                 side=result.side,
                 block_floor=self._block_floor,
             )
+            self._note_scalp_print(symbol, price, timestamp)
             if printed.get("block"):
                 self._engine.record_block(symbol, volume, result.side)
             message = self._engine.stream_message(result)

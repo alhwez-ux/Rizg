@@ -672,6 +672,38 @@ class AnalystConsensusResponse(BaseModel):
     exits: list[AnalystPickRow] = Field(default_factory=list)
 
 
+class IntradayScalpRow(BaseModel):
+    symbol: str
+    name: str
+    sector: str = ""
+    last_price: float
+    score: int
+    range_pct: float
+    rvol: float
+    wave_count: int
+    up_waves: int
+    down_waves: int
+    stage: str
+    stage_label: str
+    entry: float
+    target: float
+    stop: float
+    threshold: float
+    shariah_status: str | None = None
+    shariah_label: str = ""
+
+
+class IntradayScalpResponse(BaseModel):
+    success: bool = True
+    session_phase: str
+    session_label: str
+    source: str = "TickChart"
+    count: int = 0
+    hint: str = ""
+    scanned_at: str
+    data: list[IntradayScalpRow] = Field(default_factory=list)
+
+
 class HealthResponse(BaseModel):
     status: str
     service: str
