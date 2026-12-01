@@ -25,7 +25,7 @@ function price(value: number | string | null | undefined): number | null {
 export function graduatedTargets(
   entry: number | string | null | undefined,
   stop: number | string | null | undefined,
-  resistances: Array<number | null | undefined> = [],
+  resistances: Array<number | string | null | undefined> = [],
 ): GraduatedTargets | null {
   const entryPrice = price(entry);
   const stopPrice = price(stop);
@@ -50,4 +50,103 @@ export function graduatedTargets(
     picked.push(next > prior ? next : at(multiple));
   }
   return { t1: picked[0], t2: picked[1], t3: picked[2] };
+}
+
+export interface RadarTradeLevels {
+  entry: number;
+  stop: number;
+  first: number;
+  second: number;
+}
+
+export interface RadarTradeInput {
+  lastPrice?: number | string | null;
+  vwap?: number | string | null;
+  bid?: number | string | null;
+  atr?: number | string | null;
+  support?: number | string | null;
+  resistance?: number | string | null;
+  suggestedEntry?: number | string | null;
+  targetPrice?: number | string | null;
+  stopLoss?: number | string | null;
+  volumeRatio?: number | string | null;
+  buyRatio?: number | string | null;
+  netFlow?: number | string | null;
+}
+
+function moneyRound(value: number, mode: "up" | "down" | "near"): number {
+  const scaled = Number((value * 100).toFixed(6));
+  const rounded = mode === "up" ? Math.ceil(scaled) : mode === "down" ? Math.floor(scaled) : Math.round(scaled);
+  return rounded / 100;
+}
+
+function nearReference(candidate: number, reference: number | null, band = 0.04): boolean {
+  if (reference == null) return true;
+  return Math.abs(candidate - reference) / reference <= band;
+}
+
+function chooseEntry(input: RadarTradeInput): number | null {
+  const last = price(input.lastPrice);
+  const vwap = price(input.vwap);
+  const bid = price(input.bid);
+  const suggested = price(input.suggestedEntry);
+  const anchor = last ?? vwap;
+
+  if (suggested != null && nearReference(suggested, anchor)) {
+    return moneyRound(suggested, "near");
+  }
+
+  if (last != null && vwap != null && last > vwap && nearReference(vwap, last, 0.08)) {
+    if (bid != null && bid > vwap && bid <= last) return moneyRound(Math.max(bid, vwap), "near");
+    return moneyRound(vwap, "near");
+  }
+
+  if (bid != null && nearReference(bid, last ?? vwap, 0.03) && (last == null || bid <= last * 1.002)) {
+    return moneyRound(bid, "near");
+  }
+  if (last != null) return moneyRound(last, "near");
+  if (vwap != null) return moneyRound(vwap, "near");
+  if (suggested != null) return moneyRound(suggested, "near");
+  return null;
+}
+
+function structuralStop(entry: number, atr: number | null, support: number | null): number | null {
+  const span = atr != null && atr > 0 && atr <= entry * 0.08 ? atr : entry * 0.012;
+  let stop = entry - Math.max(span, entry * 0.008);
+  if (support != null && support > 0 && support < entry) {
+    const structural = support * 0.995;
+    const room = entry - structural;
+    const near = room > 0 && room <= Math.max(span * 2, entry * 0.025);
+    if (near && structural > 0 && structural < entry) stop = Math.min(stop, structural);
+  }
+  if (!(stop > 0) || stop >= entry) stop = entry * 0.985;
+  const rounded = moneyRound(stop, "down");
+  if (rounded > 0 && rounded < entry) return rounded;
+  const nudged = moneyRound(entry - 0.01, "down");
+  return nudged > 0 && nudged < entry ? nudged : null;
+}
+
+/**
+ * Entry, two targets, and a stop for one radar card.
+ * Uses a valid quoted plan when it still sits on the live print.
+ * Otherwise builds the levels from last price, VWAP, bid, ATR, and the session range.
+ * Returns null when no price reference exists.
+ */
+export function buildRadarTradePlan(input: RadarTradeInput | null | undefined): RadarTradeLevels | null {
+  if (!input) return null;
+  const entry = chooseEntry(input);
+  if (entry == null) return null;
+
+  const quotedStop = price(input.stopLoss);
+  let stop: number | null = null;
+  if (quotedStop != null && quotedStop < entry && (entry - quotedStop) / entry <= 0.12) {
+    const rounded = moneyRound(quotedStop, "down");
+    if (rounded > 0 && rounded < entry) stop = rounded;
+  }
+  if (stop == null) stop = structuralStop(entry, price(input.atr), price(input.support));
+  if (stop == null || !(entry > stop)) return null;
+
+  const ladder = graduatedTargets(entry, stop, [input.resistance, input.targetPrice]);
+  if (!ladder || !(ladder.t1 > entry) || !(ladder.t2 > ladder.t1)) return null;
+  return { entry, stop, first: ladder.t1, second: ladder.t2 };
 }

@@ -18,8 +18,8 @@ import { type LiveRadarReport, type LiveRadarSignal } from "@/lib/liveRadar";
 import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { useLiquiditySocket } from "@/hooks/useLiquiditySocket";
 import { PathBadge } from "@/components/PathBadge";
-import { TradePlanLadder } from "@/components/TradePlanLadder";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
+import { resolveRadarSetup, type RadarSetup } from "@/lib/radarSetup";
 import { CompanyStrengthLine } from "@/components/CompanyStrengthLine";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { companyRankFor } from "@/lib/rankingMatrix";
@@ -82,6 +82,7 @@ export function LiquidityRadarCard({
   symbolName?: string;
   onRemove?: () => void;
 }) {
+  const [targetOpen, setTargetOpen] = useState(false);
   const { data, loading, delayed, settling, refresh } = useLiveRadar(symbol);
   const { status } = useLiquiditySocket(wsUrlFor(symbol));
   const report = useHeldReport(symbol, data?.analysis ?? null);
@@ -112,6 +113,36 @@ export function LiquidityRadarCard({
       : quoteMode === "last_close"
         ? ar.liveRadarLastClose
         : ar.liveRadarWaiting;
+
+  const [tradePlan, setTradePlan] = useState<RadarSetup | null>(null);
+  const [planSymbol, setPlanSymbol] = useState(symbol);
+  if (planSymbol !== symbol) {
+    setPlanSymbol(symbol);
+    setTradePlan(null);
+  }
+  useEffect(() => {
+    setTradePlan(
+      resolveRadarSetup(
+        symbol,
+        report
+          ? {
+              lastPrice: report.last_price,
+              vwap: report.session_vwap ?? report.vwap,
+              bid: report.bid,
+              atr: report.atr,
+              support: report.session_low,
+              resistance: report.session_high,
+              suggestedEntry: report.suggested_entry,
+              targetPrice: report.target_price,
+              stopLoss: report.stop_loss,
+              volumeRatio: report.volume_ratio,
+              buyRatio: report.buy_ratio,
+              netFlow: report.net_flow,
+            }
+          : null,
+      ),
+    );
+  }, [report, symbol]);
 
   const retry = () => {
     void refresh();
@@ -159,6 +190,28 @@ export function LiquidityRadarCard({
                 }}
               />
             ) : null}
+            <button
+              id={`radar-target-btn-${symbol}`}
+              type="button"
+              aria-expanded={targetOpen}
+              aria-controls={`radar-target-${symbol}`}
+              onClick={() => setTargetOpen((open) => !open)}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                targetOpen
+                  ? "border-emerald-400/70 bg-emerald-500/20 text-emerald-100"
+                  : "border-emerald-400/40 bg-emerald-500/10 text-emerald-200 hover:border-emerald-300/70 hover:bg-emerald-500/15"
+              }`}
+            >
+              {ar.target}
+              <svg
+                aria-hidden
+                viewBox="0 0 16 16"
+                className={`h-3 w-3 transition-transform ${targetOpen ? "rotate-180" : ""}`}
+                fill="none"
+              >
+                <path d="M4 6.25 8 10.25 12 6.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
             <CompanyStrengthLine symbol={symbol} />
           </div>
         </div>
@@ -178,6 +231,8 @@ export function LiquidityRadarCard({
           <RetryButton onRetry={retry} className="mt-1" />
         </div>
       </header>
+
+      <RadarTargetPanel id={`radar-target-${symbol}`} open={targetOpen} plan={tradePlan} />
 
       {report ? (
         <SessionPathStrip
@@ -259,6 +314,78 @@ function anchorLabel(source: "vwap" | "range" | "close" | null): string {
   return ar.sessionVwap;
 }
 
+function RadarTargetPanel({
+  id,
+  open,
+  plan,
+}: {
+  id: string;
+  open: boolean;
+  plan: RadarSetup | null;
+}) {
+  const entry = levelText(plan?.entry);
+  const next = levelText(plan?.nextResistance);
+  const second = levelText(plan?.second);
+  const stop = levelText(plan?.exit);
+  const status = !plan ? ar.planUnavailable : plan.status === "invalidated" ? ar.planInvalidated : ar.planLocked;
+  const statusTone = plan?.status === "invalidated" ? "text-rose-300" : "text-zinc-500";
+  return (
+    <section
+      id={id}
+      hidden={!open}
+      className="mt-2 rounded-xl border border-zinc-800 bg-zinc-950/50 px-2 py-2"
+    >
+      <p className={`mb-1.5 min-h-4 text-start text-[11px] leading-4 ${statusTone}`}>{status}</p>
+      <div className="grid grid-cols-2 gap-1.5">
+        <PlanCell label={ar.recoColEntry} value={entry.text} missing={entry.missing} tone="text-zinc-100" />
+        <PlanCell label={ar.stopLoss} value={stop.text} missing={stop.missing} tone="text-rose-300" />
+      </div>
+      <p className="mb-1 mt-2 min-h-4 text-start text-[10px] font-medium leading-4 text-zinc-500">{ar.targets}</p>
+      <div className="grid grid-cols-2 gap-1.5">
+        <PlanCell label={ar.targetNext} value={next.text} missing={next.missing} tone="text-emerald-200" />
+        <PlanCell label={ar.targetSecond} value={second.text} missing={second.missing} tone="text-emerald-300" />
+      </div>
+    </section>
+  );
+}
+
+function levelText(value: number | null | undefined): { text: string; missing: boolean } {
+  if (value == null || !Number.isFinite(value) || value <= 0) {
+    return { text: ar.planUnavailable, missing: true };
+  }
+  const text = formatPrice(value);
+  if (!text || text === "—") return { text: ar.planUnavailable, missing: true };
+  return { text, missing: false };
+}
+
+function PlanCell({
+  label,
+  value,
+  missing,
+  tone,
+}: {
+  label: string;
+  value: string;
+  missing: boolean;
+  tone: string;
+}) {
+  return (
+    <div className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-950/70 px-2 py-1.5 text-center">
+      <p className="text-[10px] leading-4 text-zinc-500">{label}</p>
+      <p
+        dir={missing ? "rtl" : "ltr"}
+        className={
+          missing
+            ? "mt-0.5 text-[11px] font-medium leading-4 text-zinc-500"
+            : `mt-0.5 font-mono text-xs font-semibold tabular-nums sm:text-sm ${tone}`
+        }
+      >
+        {value}
+      </p>
+    </div>
+  );
+}
+
 function priceText(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return ar.dossierMissing;
   return formatPrice(value);
@@ -313,13 +440,6 @@ function ReportBody({
 
   return (
     <>
-      <TradePlanLadder
-        className="mt-2"
-        variant="row"
-        entry={report.suggested_entry}
-        stop={report.stop_loss}
-        resistances={[report.session_high]}
-      />
       <DossierStrip dossier={dossier} price={report.last_price} />
 
       <div className="mt-2 space-y-2">
