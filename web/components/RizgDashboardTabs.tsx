@@ -693,6 +693,7 @@ function DashboardShell() {
                         <LiquidityRadarCard
                           symbol={item.symbol}
                           symbolName={item.symbolName}
+                          shariahFilter={shariahFilter}
                           onRemove={() => removeRadarCompany(item.symbol)}
                         />
                         </PanelBoundary>

@@ -423,7 +423,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
             <strong className="mb-1 block text-zinc-200">{ar.recoReason}</strong>
             {selected.reason}
           </div>
-          <LiquidityRadarCard symbol={selected.symbol} symbolName={selected.name} />
+          <LiquidityRadarCard symbol={selected.symbol} symbolName={selected.name} shariahFilter={shariahFilter} />
         </div>
       ) : null}
     </section>

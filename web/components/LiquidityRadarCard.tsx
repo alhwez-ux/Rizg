@@ -10,7 +10,7 @@ import {
   formatRatio,
   type TapeRegime,
 } from "@/lib/liquidity";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useHeldReport } from "@/hooks/useHeldReport";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
@@ -21,6 +21,16 @@ import { useLiquiditySocket } from "@/hooks/useLiquiditySocket";
 import { PathBadge } from "@/components/PathBadge";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { resolveRadarSetup, type RadarSetup } from "@/lib/radarSetup";
+import { type ShariahFilter } from "@/lib/shariah";
+import {
+  buildTechnicalReadout,
+  clearSessionPrints,
+  noteSessionPrint,
+  sessionPrints,
+  technicalAllowed,
+  technicalScenarios,
+  type TechnicalReadout,
+} from "@/lib/technicalEngine";
 import { CompanyStrengthLine } from "@/components/CompanyStrengthLine";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { companyRankFor } from "@/lib/rankingMatrix";
@@ -78,12 +88,15 @@ export function LiquidityRadarCard({
   symbol,
   symbolName,
   onRemove,
+  shariahFilter = "all",
 }: {
   symbol: string;
   symbolName?: string;
   onRemove?: () => void;
+  shariahFilter?: ShariahFilter;
 }) {
   const [targetOpen, setTargetOpen] = useState(false);
+  const [techOpen, setTechOpen] = useState(false);
   const { data, loading, delayed, settling, refresh } = useLiveRadar(symbol);
   const { status } = useLiquiditySocket(wsUrlFor(symbol));
   const report = useHeldReport(symbol, data?.analysis ?? null);
@@ -105,6 +118,36 @@ export function LiquidityRadarCard({
   const fundamentals = useDossierFundamentals(symbol);
   const dossier = buildStockDossier(symbol, report?.last_price ?? null, report, fundamentals);
   const title = displayCompanyTitle(symbol, symbolName);
+  const techAllowed = technicalAllowed(symbol, title || symbolName, shariahFilter);
+  useEffect(() => {
+    if (!techAllowed) {
+      setTechOpen(false);
+      return;
+    }
+    noteSessionPrint(symbol, report?.last_price);
+  }, [report?.last_price, symbol, techAllowed]);
+  useEffect(() => () => clearSessionPrints(symbol), [symbol]);
+  const techReadout = useMemo(() => {
+    if (!techOpen || !techAllowed || !report) return null;
+    return buildTechnicalReadout({
+      symbol,
+      name: title || symbolName,
+      last: report.last_price,
+      vwap: report.session_vwap ?? report.vwap,
+      open: report.session_open ?? null,
+      high: report.session_high ?? null,
+      low: report.session_low ?? null,
+      changePercent: report.change_percent,
+      atr: report.atr,
+      volumeRatio: report.volume_ratio ?? null,
+      buyVolume: report.buy_volume,
+      sellVolume: report.sell_volume,
+      netFlow: report.net_flow,
+      buyRatio: report.buy_ratio,
+      ichimoku: report.ichimoku_trend ?? null,
+      closes: sessionPrints(symbol).map((close) => ({ close })),
+    });
+  }, [report, shariahFilter, symbol, symbolName, techAllowed, techOpen, title]);
   const quoteMode: QuoteMode | undefined =
     toQuoteMode(report?.quote_mode) ??
     (report?.live_quote ? "live" : report?.last_price ? "last_close" : "waiting");
@@ -148,6 +191,10 @@ export function LiquidityRadarCard({
       ),
     );
   }, [report, symbol]);
+  const techScenarios = useMemo(
+    () => (techOpen && techAllowed ? technicalScenarios(tradePlan) : null),
+    [techAllowed, techOpen, tradePlan],
+  );
 
   const retry = () => {
     void refresh();
@@ -217,6 +264,30 @@ export function LiquidityRadarCard({
                 <path d="M4 6.25 8 10.25 12 6.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
+            {techAllowed ? (
+              <button
+                id={`radar-tech-btn-${symbol}`}
+                type="button"
+                aria-expanded={techOpen}
+                aria-controls={`radar-tech-${symbol}`}
+                onClick={() => setTechOpen((open) => !open)}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                  techOpen
+                    ? "border-sky-300/70 bg-sky-500/20 text-sky-100"
+                    : "border-sky-400/40 bg-sky-500/10 text-sky-200 hover:border-sky-300/70 hover:bg-sky-500/15"
+                }`}
+              >
+                {ar.techAi}
+                <svg
+                  aria-hidden
+                  viewBox="0 0 16 16"
+                  className={`h-3 w-3 transition-transform ${techOpen ? "rotate-180" : ""}`}
+                  fill="none"
+                >
+                  <path d="M4 6.25 8 10.25 12 6.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            ) : null}
             <CompanyStrengthLine symbol={symbol} />
           </div>
         </div>
@@ -238,6 +309,14 @@ export function LiquidityRadarCard({
       </header>
 
       <RadarTargetPanel id={`radar-target-${symbol}`} open={targetOpen} plan={tradePlan} />
+      {techAllowed ? (
+        <TechnicalAiPanel
+          id={`radar-tech-${symbol}`}
+          open={techOpen}
+          readout={techReadout}
+          scenarios={techScenarios}
+        />
+      ) : null}
 
       {report ? (
         <SessionPathStrip
@@ -350,6 +429,52 @@ function RadarTargetPanel({
         <PlanCell label={ar.targetNext} value={next.text} missing={next.missing} tone="text-emerald-200" />
         <PlanCell label={ar.targetSecond} value={second.text} missing={second.missing} tone="text-emerald-300" />
       </div>
+    </section>
+  );
+}
+
+function TechnicalAiPanel({
+  id,
+  open,
+  readout,
+  scenarios,
+}: {
+  id: string;
+  open: boolean;
+  readout: TechnicalReadout | null;
+  scenarios: { positive: string; negative: string } | null;
+}) {
+  const confidence =
+    readout?.confidence == null ? ar.techConfidenceUnavailable : `${readout.confidence}%`;
+  const reasons = readout?.reasons ?? [];
+  return (
+    <section
+      id={id}
+      hidden={!open}
+      className="mt-2 space-y-2 rounded-xl border border-sky-900/70 bg-zinc-950/50 px-3 py-2 text-start"
+    >
+      <p className="text-[11px] font-semibold text-sky-200">{ar.techState}</p>
+      <p className="text-sm font-semibold text-zinc-100">
+        {readout?.stateLabel ?? ar.techConfidenceUnavailable}
+        <span className="ms-2 font-mono text-xs text-sky-200" dir="ltr">
+          {confidence}
+        </span>
+      </p>
+      <p className="text-[11px] font-semibold text-zinc-300">{ar.techReasons}</p>
+      {reasons.length ? (
+        <ol className="list-decimal space-y-1 pe-4 text-xs leading-5 text-zinc-200">
+          {reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ol>
+      ) : (
+        <p className="text-xs leading-5 text-zinc-400">{ar.techNoReasons}</p>
+      )}
+      {readout?.unavailable ? <p className="text-[11px] leading-5 text-zinc-500">{readout.unavailable}</p> : null}
+      <p className="text-[11px] font-semibold text-emerald-200">{ar.techPositive}</p>
+      <p className="text-xs leading-5 text-zinc-200">{scenarios?.positive}</p>
+      <p className="text-[11px] font-semibold text-rose-200">{ar.techNegative}</p>
+      <p className="text-xs leading-5 text-zinc-200">{scenarios?.negative}</p>
     </section>
   );
 }

@@ -283,6 +283,7 @@ export function SectorHeatmapCard({
           <LiquidityRadarCard
             symbol={activeSymbolForRadar.symbol}
             symbolName={activeSymbolForRadar.name}
+            shariahFilter={shariahFilter}
           />
         </div>
       ) : (
