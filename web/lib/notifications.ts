@@ -15,6 +15,7 @@ export interface MarketAlert {
   message: string;
   at: string;
   time: string;
+  rank?: number;
 }
 
 const KIND_ORDER: Record<AlertKind, number> = { trap: 0, inflow: 1, opportunity: 2 };
@@ -40,8 +41,9 @@ function alertBase(
   title: string,
   message: string,
   at: string,
+  rank?: number,
 ): MarketAlert {
-  return { id, kind, type: noticeType(kind), symbol, name, title, message, at, time: noticeTime(at) };
+  return { id, kind, type: noticeType(kind), symbol, name, title, message, at, time: noticeTime(at), rank };
 }
 
 export function collectMarketAlerts(): MarketAlert[] {
@@ -80,6 +82,7 @@ export async function collectLiveAlerts(): Promise<MarketAlert[]> {
       name?: string;
       title?: string;
       message?: string;
+      rank?: number;
     }>;
   } | null;
   if (!response.ok || !payload) return [];
@@ -88,20 +91,31 @@ export async function collectLiveAlerts(): Promise<MarketAlert[]> {
   for (const row of payload.data ?? []) {
     const kind = row.kind === "trap" || row.kind === "inflow" || row.kind === "opportunity" ? row.kind : "opportunity";
     const symbol = String(row.symbol || "").trim().toUpperCase();
-    if (isBlockedSymbol(symbol)) continue;
+    if (isBlockedSymbol(symbol, null, String(row.name || ""))) continue;
     const rawName = String(row.name || "");
+    const named = displayCompanyTitle(symbol, rawName);
+    if (kind === "inflow" && !named) continue;
+    const rank = Number(row.rank);
     alerts.push(
       alertBase(
         String(row.id || `${kind}-${symbol}`),
         kind,
         symbol,
-        displayCompanyTitle(symbol, rawName) || rawName || symbol,
+        named || rawName || symbol,
         String(row.title || ""),
         String(row.message || ""),
         now,
+        Number.isFinite(rank) ? rank : undefined,
       ),
     );
   }
-  alerts.sort((left, right) => KIND_ORDER[left.kind] - KIND_ORDER[right.kind] || left.symbol.localeCompare(right.symbol));
+  alerts.sort((left, right) => {
+    const kindDelta = KIND_ORDER[left.kind] - KIND_ORDER[right.kind];
+    if (kindDelta !== 0) return kindDelta;
+    if (left.kind === "inflow" && left.rank != null && right.rank != null && left.rank !== right.rank) {
+      return left.rank - right.rank;
+    }
+    return left.symbol.localeCompare(right.symbol);
+  });
   return alerts;
 }

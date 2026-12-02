@@ -3,15 +3,23 @@ from fastapi.testclient import TestClient
 
 from app.models.schemas import SmartMoneyScanResponse
 from app.routers.smart_money import router as smart_money_router
+from app.models.screener import is_tasi_main_symbol
+from app.services.shariah import is_debt_instrument, is_prohibited, listed_name_map
 from app.services.smart_money import (
     BADGE_PORTFOLIO,
     ESTIMATE_IN,
     ESTIMATE_OUT,
     ESTIMATE_WATCH,
+    GENUINE_BUY_LIMIT,
+    GENUINE_ESTIMATE,
+    GENUINE_ESTIMATE_STRONG,
+    GENUINE_VERIFIED,
     KIND_ACCUMULATION,
     KIND_DISTRIBUTION,
     KIND_WATCH,
     SIGNAL_ACCUMULATION,
+    arabic_company_name,
+    assess_genuine_buy,
     classify_smart_money,
     estimate_liquidity_flow,
     scan_smart_money,
@@ -287,3 +295,140 @@ def test_smart_money_scan_endpoint() -> None:
     assert body.data[0].target is not None
     assert body.data[0].stop is not None
     assert body.data[0].target > body.data[0].entry > body.data[0].stop
+    assert body.data[0].genuine is False
+
+
+def _eligible_names(limit: int) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    for symbol, name in sorted(listed_name_map().items()):
+        if is_prohibited(symbol) or is_debt_instrument(symbol, name) or not is_tasi_main_symbol(symbol):
+            continue
+        if not arabic_company_name(symbol, name):
+            continue
+        found.append((symbol, name))
+        if len(found) >= limit:
+            break
+    return found
+
+
+def test_genuine_buy_verified_tier_needs_blocks_or_inflow_plus_vwap() -> None:
+    held = _accum_snapshot(last_price=91.0, session_vwap=90.0, net_flow=7_600_000)
+    verdict = assess_genuine_buy(held)
+    assert verdict is not None
+    assert verdict["tier"] == "verified"
+    assert verdict["badge"] == GENUINE_VERIFIED
+    assert verdict["name"] == "الراجحي"
+    assert verdict["name"] != "1120"
+    assert assess_genuine_buy(_accum_snapshot(last_price=89.0, session_vwap=90.0)) is None
+    inflow_only = {
+        "symbol": "1211",
+        "name": "1211",
+        "last_price": 48.0,
+        "session_vwap": 47.0,
+        "institutional_inflow": 3_000_000,
+        "institutional_outflow": 100_000,
+        "institutional_mfi": 92,
+        "net_flow": 2_400_000,
+        "block_trades": 0,
+    }
+    verified = assess_genuine_buy(inflow_only)
+    assert verified is not None
+    assert verified["tier"] == "verified"
+    assert verified["name"] == "معادن"
+
+
+def test_genuine_buy_estimate_tiers_and_rejects_outflow() -> None:
+    standard = assess_genuine_buy(_spike_snapshot())
+    assert standard is not None
+    assert standard["tier"] == "estimated"
+    assert standard["badge"] == GENUINE_ESTIMATE
+    assert standard["strength"] == "standard"
+    strong = assess_genuine_buy(_spike_snapshot(volume_ratio=2.5, volume=2_500_000))
+    assert strong is not None
+    assert strong["badge"] == GENUINE_ESTIMATE_STRONG
+    assert strong["strength"] == "strong"
+    assert assess_genuine_buy(_spike_snapshot(volume_ratio=1.5, volume=1_500_000)) is None
+    assert assess_genuine_buy(
+        _spike_snapshot(
+            symbol="2010",
+            name="سابك",
+            last_price=63.0,
+            session_vwap=64.0,
+            inflow=200_000,
+            outflow=800_000,
+            net_flow=-600_000,
+            volume_ratio=2.2,
+        )
+    ) is None
+    blocked = assess_genuine_buy(_spike_snapshot(symbol="1120", name="صكوك الراجحي"))
+    assert blocked is None
+    prohibited = assess_genuine_buy(
+        _spike_snapshot(symbol="1010", name="بنك الرياض", last_price=28, session_vwap=27, volume_ratio=2.2)
+    )
+    assert prohibited is None
+
+
+def test_genuine_buy_ranks_by_value_and_keeps_top_20() -> None:
+    names = _eligible_names(GENUINE_BUY_LIMIT + 1)
+    assert len(names) == GENUINE_BUY_LIMIT + 1
+    snapshots = []
+    for index, (symbol, name) in enumerate(names):
+        value = (index + 1) * 250_000
+        snapshots.append(
+            {
+                "symbol": symbol,
+                "name": name,
+                "last_price": 20.0,
+                "session_vwap": 19.0,
+                "volume": 1_000 + index,
+                "average_volume": 400,
+                "volume_ratio": 2.0,
+                "inflow": value,
+                "outflow": value * 0.2,
+                "net_flow": value * 0.8,
+                "block_trades": 0,
+            }
+        )
+    snapshots.append(
+        _dist_snapshot(
+            symbol="2010",
+            name="سابك",
+            last_price=63.0,
+            session_vwap=64.0,
+            net_flow=-9_000_000,
+            institutional_outflow=9_000_000,
+        )
+    )
+    payload = scan_smart_money(snapshots=snapshots)
+    genuine = sorted((row for row in payload["data"] if row.get("genuine")), key=lambda row: row["genuine_rank"])
+    assert payload["genuine_count"] == GENUINE_BUY_LIMIT
+    assert len(genuine) == GENUINE_BUY_LIMIT
+    values = [row["buy_value"] for row in genuine]
+    assert values == sorted(values, reverse=True)
+    assert genuine[0]["genuine_rank"] == 1
+    assert genuine[-1]["genuine_rank"] == GENUINE_BUY_LIMIT
+    assert names[0][0] not in {row["symbol"] for row in genuine}
+    assert names[-1][0] == genuine[0]["symbol"]
+    assert all(row["name"] and row["name"] != row["symbol"] for row in genuine)
+    assert all(row["signal_kind"] != KIND_DISTRIBUTION and float(row["net_flow"]) > 0 for row in genuine)
+    assert all(not is_prohibited(row["symbol"]) for row in payload["data"])
+    assert all(not is_debt_instrument(row["symbol"], row["name"]) for row in payload["data"])
+
+
+def test_explicit_blocks_outrank_the_estimate_and_keep_the_verified_badge() -> None:
+    payload = scan_smart_money(
+        snapshots=[
+            _spike_snapshot(symbol="1211", name="معادن", volume_ratio=2.4, volume=2_400_000, net_flow=900_000, inflow=1_000_000, outflow=100_000),
+            _accum_snapshot(last_price=91.0, session_vwap=90.0, net_flow=7_600_000),
+        ]
+    )
+    by_symbol = {row["symbol"]: row for row in payload["data"]}
+    assert by_symbol["1120"]["genuine"] is True
+    assert by_symbol["1120"]["genuine_tier"] == "verified"
+    assert by_symbol["1120"]["genuine_badge"] == GENUINE_VERIFIED
+    assert by_symbol["1120"]["estimated"] is False
+    assert by_symbol["1120"]["name"] == "الراجحي"
+    assert by_symbol["1211"]["genuine"] is True
+    assert by_symbol["1211"]["genuine_tier"] == "estimated"
+    assert by_symbol["1120"]["genuine_rank"] < by_symbol["1211"]["genuine_rank"]
+    assert by_symbol["1120"]["buy_value"] > by_symbol["1211"]["buy_value"]

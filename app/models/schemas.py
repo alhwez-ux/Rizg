@@ -392,9 +392,17 @@ class SmartMoneyRow(BaseModel):
     stop: float | None = None
     plan_ok: bool = False
     score: float = 0
+    net_flow: float = 0
     estimated: bool = False
     spike_multiple: float | None = None
     flow_share_pct: float | None = None
+    genuine: bool = False
+    genuine_tier: str = ""
+    genuine_badge: str = ""
+    genuine_strength: str = ""
+    genuine_rank: int | None = None
+    buy_value: float = 0
+    buy_volume: float = 0
 
 
 class SmartMoneyScanResponse(BaseModel):
@@ -406,6 +414,7 @@ class SmartMoneyScanResponse(BaseModel):
     accumulation_count: int = 0
     distribution_count: int = 0
     watch_count: int = 0
+    genuine_count: int = 0
     hint: str = ""
     scanned_at: str
     data: list[SmartMoneyRow] = Field(default_factory=list)

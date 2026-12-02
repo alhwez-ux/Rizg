@@ -1,7 +1,7 @@
 import { formatMoney } from "@/lib/liquidity";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import type { ScreenerRow } from "@/lib/screener";
-import type { SmartMoneyRow } from "@/lib/smartMoney";
+import { rankGenuineBuys, type SmartMoneyRow } from "@/lib/smartMoney";
 
 export interface BoardCard {
   symbol: string;
@@ -10,7 +10,10 @@ export interface BoardCard {
   metric: string;
   reason: string;
   score: number;
+  badge?: string;
 }
+
+export const ACCUMULATION_LIMIT = 20;
 
 const COLUMN_LIMIT = 8;
 
@@ -63,7 +66,23 @@ function moneyCard(row: SmartMoneyRow): BoardCard {
   };
 }
 
+function genuineCard(row: SmartMoneyRow): BoardCard {
+  const value = row.buy_value ?? 0;
+  return {
+    symbol: row.symbol,
+    name: row.name || row.symbol,
+    price: row.last_price,
+    metric: value > 0 ? formatMoney(value) : Math.round(row.institutional_flow_score).toLocaleString("en-US"),
+    reason: row.reason || row.genuine_badge || row.badge,
+    score: value > 0 ? value : row.institutional_flow_score,
+    badge: row.genuine_badge || row.badge,
+  };
+}
+
 export function accumulationBoard(rows: SmartMoneyRow[], filter: ShariahFilter): BoardCard[] {
+  if (rows.some((row) => typeof row.genuine === "boolean")) {
+    return rankGenuineBuys(rows, filter).map(genuineCard);
+  }
   return rows
     .filter((row) => row.signal_kind === "accumulation" && row.plan_ok && allowed(row.symbol, filter))
     .map(moneyCard)

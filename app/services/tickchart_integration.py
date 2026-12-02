@@ -1243,36 +1243,55 @@ class TickChartFeed:
                 except Exception:
                     continue
                 clustered = int(live.get("clustered") or 0)
-                rows.append(
-                    {
-                        "symbol": ticker,
-                        "name": company_name_for(ticker) or stored.get("name") or ticker,
-                        "sector": sector_for(ticker),
-                        "last_price": price,
-                        "bid": live.get("bid") if live.get("bid") is not None else _json_number(levels.bid),
-                        "ask": live.get("ask") if live.get("ask") is not None else _json_number(levels.ask),
-                        "atr": _json_number(getattr(levels, "atr", None)),
-                        "session_low": stored.get("low")
-                        or live.get("session_low")
-                        or _json_number(getattr(levels, "session_low", None)),
-                        "block_trades": blocks,
-                        "last_block_value": live.get("last_block_value"),
-                        "institutional_inflow": live.get("institutional_inflow"),
-                        "institutional_outflow": live.get("institutional_outflow"),
-                        "retail_inflow": live.get("retail_inflow"),
-                        "retail_outflow": live.get("retail_outflow"),
-                        "institutional_mfi": live.get("institutional_mfi"),
-                        "retail_mfi": live.get("retail_mfi"),
-                        "clustered": clustered,
-                        "clustered_buys": live.get("clustered_buys") or 0,
-                        "clustered_sells": live.get("clustered_sells") or 0,
-                        "cluster_run": live.get("cluster_run") or 0,
-                        "support": live.get("support"),
-                        "near_bid_wall": bool(live.get("near_bid_wall")),
-                        "bid_wall": live.get("bid_wall"),
-                        "ask_wall": live.get("ask_wall"),
-                    }
-                )
+                row = {
+                    "symbol": ticker,
+                    "name": company_name_for(ticker) or stored.get("name") or ticker,
+                    "sector": sector_for(ticker),
+                    "last_price": price,
+                    "bid": live.get("bid") if live.get("bid") is not None else _json_number(levels.bid),
+                    "ask": live.get("ask") if live.get("ask") is not None else _json_number(levels.ask),
+                    "atr": _json_number(getattr(levels, "atr", None)),
+                    "session_low": stored.get("low")
+                    or live.get("session_low")
+                    or _json_number(getattr(levels, "session_low", None)),
+                    "block_trades": blocks,
+                    "last_block_value": live.get("last_block_value"),
+                    "institutional_inflow": live.get("institutional_inflow"),
+                    "institutional_outflow": live.get("institutional_outflow"),
+                    "retail_inflow": live.get("retail_inflow"),
+                    "retail_outflow": live.get("retail_outflow"),
+                    "institutional_mfi": live.get("institutional_mfi"),
+                    "retail_mfi": live.get("retail_mfi"),
+                    "clustered": clustered,
+                    "clustered_buys": live.get("clustered_buys") or 0,
+                    "clustered_sells": live.get("clustered_sells") or 0,
+                    "cluster_run": live.get("cluster_run") or 0,
+                    "support": live.get("support"),
+                    "near_bid_wall": bool(live.get("near_bid_wall")),
+                    "bid_wall": live.get("bid_wall"),
+                    "ask_wall": live.get("ask_wall"),
+                }
+                try:
+                    flow = self._liquidity_fields(ticker, live, shown=price)
+                except Exception:
+                    flow = {}
+                for key in (
+                    "session_vwap",
+                    "vwap",
+                    "volume",
+                    "session_volume",
+                    "average_volume",
+                    "avg_volume",
+                    "volume_ratio",
+                    "inflow",
+                    "outflow",
+                    "net_flow",
+                    "session_value",
+                    "value_traded",
+                ):
+                    if isinstance(flow, dict) and flow.get(key) not in (None, ""):
+                        row[key] = flow.get(key)
+                rows.append(row)
                 continue
             if price is None or price <= 0:
                 continue
@@ -2303,9 +2322,59 @@ class TickChartFeed:
             ordered.append(ticker)
         return ordered
 
+    def _genuine_buy_notices(self) -> list[dict[str, Any]]:
+        """Inflow notices for the real-buy ranking, largest accumulation first."""
+
+        try:
+            from app.services.shariah import is_debt_instrument
+            from app.services.smart_money import GENUINE_TITLE, arabic_company_name, scan_smart_money
+        except Exception:
+            return []
+        try:
+            payload = scan_smart_money(snapshots=self.smart_money_snapshots())
+        except Exception:
+            return []
+        notices: list[dict[str, Any]] = []
+        for row in payload.get("data") or []:
+            if not row.get("genuine"):
+                continue
+            symbol = str(row.get("symbol") or "").strip().upper()
+            name = arabic_company_name(symbol, row.get("name"))
+            sector = str(row.get("sector") or "")
+            if not symbol or not name or is_prohibited(symbol) or is_debt_instrument(symbol, name, sector):
+                continue
+            if str(row.get("signal_kind") or "") == "distribution":
+                continue
+            net = row.get("net_flow")
+            try:
+                if net is not None and float(net) < 0:
+                    continue
+            except (TypeError, ValueError):
+                continue
+            badge = str(row.get("genuine_badge") or GENUINE_TITLE)
+            notices.append(
+                {
+                    "id": f"inflow-genuine-{symbol}",
+                    "kind": "inflow",
+                    "symbol": symbol,
+                    "name": name,
+                    "title": badge,
+                    "message": f"{name} ({symbol}) — {GENUINE_TITLE}",
+                    "rank": int(row.get("genuine_rank") or len(notices) + 1),
+                }
+            )
+        notices.sort(key=lambda item: int(item.get("rank") or 999))
+        return notices[:20]
+
     def alerts(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         seen: set[str] = set()
+        for notice in self._genuine_buy_notices():
+            symbol = str(notice.get("symbol") or "")
+            if not symbol or symbol in seen:
+                continue
+            items.append(notice)
+            seen.add(symbol)
         for row in self.market_rows():
             trap = row.get("trap") or {}
             kind = str(trap.get("kind") or "")

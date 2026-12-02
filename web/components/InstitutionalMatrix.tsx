@@ -7,6 +7,7 @@ import { radarShownPrice, useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
 import { holdDisplayedRows, nextDisplayWake, RADAR_DISPLAY_MS, type HeldRow } from "@/lib/radarHold";
 import {
+  ACCUMULATION_LIMIT,
   accumulationBoard,
   distributionBoard,
   entryBoard,
@@ -53,7 +54,7 @@ export function InstitutionalMatrix({
 
   const entry = useHeldBoard(showEntry ? entryBoard(rows, shariahFilter) : []);
   const exit = useHeldBoard(showExit ? exitBoard(rows, shariahFilter) : []);
-  const accumulation = useHeldBoard(showAccumulation ? accumulationBoard(funds, shariahFilter) : []);
+  const accumulation = useHeldBoard(showAccumulation ? accumulationBoard(funds, shariahFilter) : [], ACCUMULATION_LIMIT);
   const distribution = useHeldBoard(showDistribution ? distributionBoard(funds, shariahFilter) : []);
   const waiting = !snapshot && !error;
 
@@ -123,7 +124,12 @@ export function InstitutionalMatrix({
               <p className="px-1 py-2 text-center text-xs text-zinc-500">{column.empty}</p>
             ) : (
               <ul className="max-h-[28rem] space-y-2 overflow-y-auto">
-                {column.rows.map((card) => (
+                {(column.id === "accumulation"
+                  ? [...column.rows]
+                      .filter((card) => displayCompanyTitle(card.symbol, card.name))
+                      .sort((left, right) => right.score - left.score || left.symbol.localeCompare(right.symbol))
+                  : column.rows
+                ).map((card) => (
                   <li key={card.symbol}>
                     <button
                       type="button"
@@ -138,6 +144,11 @@ export function InstitutionalMatrix({
                           {card.symbol}
                         </span>
                       </span>
+                      {card.badge ? (
+                        <span className="mt-1 inline-flex rounded-full border border-white/10 bg-black/20 px-2 py-0.5 text-[10px] font-bold text-zinc-100">
+                          {card.badge}
+                        </span>
+                      ) : null}
                       <span className="mt-1 flex items-baseline justify-between gap-2 text-xs">
                         <span className="font-mono text-zinc-200" dir="ltr">
                           {formatPrice(radarShownPrice(card.symbol) ?? livePrices.get(card.symbol) ?? card.price)}
@@ -159,14 +170,14 @@ export function InstitutionalMatrix({
   );
 }
 
-function useHeldBoard(incoming: BoardCard[]): BoardCard[] {
+function useHeldBoard(incoming: BoardCard[], cap = COLUMN_CAP): BoardCard[] {
   const heldRef = useRef<HeldRow<BoardCard>[]>([]);
   const [tick, setTick] = useState(0);
   const shown = useMemo(() => {
-    const next = holdDisplayedRows(heldRef.current, incoming, Date.now(), RADAR_DISPLAY_MS, COLUMN_CAP);
+    const next = holdDisplayedRows(heldRef.current, incoming, Date.now(), RADAR_DISPLAY_MS, cap);
     heldRef.current = next;
     return next.map((item) => item.row);
-  }, [incoming, tick]);
+  }, [cap, incoming, tick]);
 
   useEffect(() => {
     const wait = nextDisplayWake(heldRef.current, Date.now());

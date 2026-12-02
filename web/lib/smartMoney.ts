@@ -1,8 +1,12 @@
 import { apiFetch } from "@/lib/api";
+import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { toFiniteNumber } from "@/lib/screener";
-import { isBlockedSymbol } from "@/lib/shariah";
+import { isBlockedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 export type SmartMoneyKind = "accumulation" | "distribution" | "watch";
+export type GenuineTier = "verified" | "estimated" | "";
+
+export const GENUINE_BUY_LIMIT = 20;
 
 export interface SmartMoneyRow {
   symbol: string;
@@ -29,9 +33,17 @@ export interface SmartMoneyRow {
   stop: number | null;
   plan_ok: boolean;
   score: number;
+  net_flow?: number | null;
   estimated?: boolean;
   spike_multiple?: number | null;
   flow_share_pct?: number | null;
+  genuine?: boolean;
+  genuine_tier?: GenuineTier;
+  genuine_badge?: string;
+  genuine_strength?: "strong" | "standard" | "";
+  genuine_rank?: number | null;
+  buy_value?: number;
+  buy_volume?: number;
 }
 
 export interface SmartMoneyScanResponse {
@@ -71,10 +83,12 @@ export function parseSmartMoneyRow(raw: unknown): SmartMoneyRow | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   const symbol = String(row.symbol ?? "").trim().toUpperCase();
-  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, null, String(row.name ?? ""))) return null;
+  const rawName = String(row.name ?? "");
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, null, rawName)) return null;
+  const title = displayCompanyTitle(symbol, rawName);
   return {
     symbol,
-    name: String(row.name ?? symbol),
+    name: title || rawName || symbol,
     sector: String(row.sector ?? ""),
     last_price: toFiniteNumber(row.last_price),
     institutional_flow_score: toFiniteNumber(row.institutional_flow_score) ?? toFiniteNumber(row.score) ?? 0,
@@ -97,10 +111,41 @@ export function parseSmartMoneyRow(raw: unknown): SmartMoneyRow | null {
     stop: toFiniteNumber(row.stop),
     plan_ok: Boolean(row.plan_ok),
     score: toFiniteNumber(row.score) ?? toFiniteNumber(row.institutional_flow_score) ?? 0,
+    net_flow: toFiniteNumber(row.net_flow),
     estimated: Boolean(row.estimated),
     spike_multiple: toFiniteNumber(row.spike_multiple),
     flow_share_pct: toFiniteNumber(row.flow_share_pct),
+    genuine: row.genuine === true,
+    genuine_tier: row.genuine_tier === "verified" || row.genuine_tier === "estimated" ? row.genuine_tier : "",
+    genuine_badge: String(row.genuine_badge ?? ""),
+    genuine_strength: row.genuine_strength === "strong" || row.genuine_strength === "standard" ? row.genuine_strength : "",
+    genuine_rank: toFiniteNumber(row.genuine_rank),
+    buy_value: toFiniteNumber(row.buy_value) ?? 0,
+    buy_volume: toFiniteNumber(row.buy_volume) ?? 0,
   };
+}
+
+export function isGenuineBuy(row: SmartMoneyRow): boolean {
+  if (!row.genuine || (row.genuine_tier !== "verified" && row.genuine_tier !== "estimated")) return false;
+  if (row.signal_kind === "distribution") return false;
+  if ((row.net_flow ?? 0) < 0) return false;
+  if (row.genuine_tier === "estimated" && row.spike_multiple != null && row.spike_multiple < 1.8) return false;
+  if (row.genuine_tier === "estimated" && row.flow_share_pct != null && row.flow_share_pct < 60) return false;
+  if (isBlockedSymbol(row.symbol, null, `${row.name} ${row.sector}`)) return false;
+  return Boolean(displayCompanyTitle(row.symbol, row.name));
+}
+
+export function rankGenuineBuys(rows: SmartMoneyRow[], filter: ShariahFilter): SmartMoneyRow[] {
+  return rows
+    .filter((row) => isGenuineBuy(row) && passesShariahFilter(row.symbol, filter))
+    .sort(
+      (left, right) =>
+        (right.buy_value ?? 0) - (left.buy_value ?? 0) ||
+        (right.buy_volume ?? 0) - (left.buy_volume ?? 0) ||
+        (left.genuine_rank ?? 999) - (right.genuine_rank ?? 999) ||
+        left.symbol.localeCompare(right.symbol),
+    )
+    .slice(0, GENUINE_BUY_LIMIT);
 }
 
 export function parseSmartMoneyScan(payload: Record<string, unknown> | null): SmartMoneyScanResponse {

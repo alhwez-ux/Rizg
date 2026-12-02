@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 
 from app.models.screener import is_tasi_main_symbol
 from app.services.fundamental_alignment import align_smart_kind
-from app.services.shariah import company_name_for, is_prohibited, sector_for
+from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, sector_for
 from app.services.signals import is_valid_long_plan, long_trade_levels
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
 
@@ -49,7 +50,15 @@ FLOW_SHARE_MIN = 0.60
 ESTIMATE_IN = "تقدير: دخول سيولة"
 ESTIMATE_OUT = "تقدير: خروج سيولة"
 ESTIMATE_WATCH = "تقدير: مراقبة سيولة"
+
+GENUINE_TITLE = "شراء حقيقي — صناديق البنوك وكبار المستثمرين"
+GENUINE_VERIFIED = "شراء مؤسسي/كتل موثق"
+GENUINE_ESTIMATE = "تقدير شراء كبير مؤكد"
+GENUINE_ESTIMATE_STRONG = "تقدير شراء كبير — قناعة أعلى"
+GENUINE_BUY_LIMIT = 20
 _BLOCK_LIST_KEYS = ("block_records", "institutional_blocks", "block_prints")
+_ARABIC_NAME = re.compile(r"[\u0600-\u06FF]")
+_BARE_CODE = re.compile(r"^\d{4}$")
 
 
 def _num(value: Any) -> float | None:
@@ -265,7 +274,7 @@ def estimate_liquidity_flow(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     if explicit_block_count(snapshot) >= 1:
         return None
     symbol = str(snapshot.get("symbol") or "").strip().upper()
-    if not is_tasi_main_symbol(symbol) or is_prohibited(symbol):
+    if not is_tasi_main_symbol(symbol) or _blocked_name(symbol, snapshot):
         return None
     spike = _spike_multiple(snapshot)
     if spike is None or spike < SPIKE_WATCH_MIN:
@@ -341,6 +350,286 @@ def estimate_liquidity_flow(snapshot: dict[str, Any]) -> dict[str, Any] | None:
         "spike_multiple": spike,
         "flow_share_pct": share_pct,
     }
+
+
+def _is_bare_code(value: str) -> bool:
+    return bool(_BARE_CODE.fullmatch(value.strip()))
+
+
+def arabic_company_name(symbol: str, fallback: Any = None) -> str:
+    """Real Arabic company name. A bare ticker is never a display name."""
+
+    ticker = str(symbol or "").strip().upper()
+    listed = company_name_for(ticker)
+    if listed and not _is_bare_code(listed) and _ARABIC_NAME.search(listed):
+        return listed
+    raw = str(fallback or "").strip()
+    if raw and raw != ticker and not _is_bare_code(raw) and _ARABIC_NAME.search(raw):
+        return raw
+    return ""
+
+
+def _blocked_name(symbol: str, snapshot: dict[str, Any]) -> bool:
+    name = str(snapshot.get("name") or "")
+    sector = str(snapshot.get("sector") or "")
+    listed = company_name_for(symbol)
+    if is_prohibited(symbol):
+        return True
+    if is_debt_instrument(symbol, name, sector):
+        return True
+    return bool(listed) and is_debt_instrument(symbol, listed, sector)
+
+
+def _last_price(snapshot: dict[str, Any]) -> float | None:
+    price = _num(snapshot.get("last_price") or snapshot.get("price") or snapshot.get("close"))
+    if price is None or price <= 0:
+        return None
+    return price
+
+
+def _supports_vwap(snapshot: dict[str, Any]) -> bool:
+    price = _last_price(snapshot)
+    vwap = _session_vwap(snapshot)
+    if price is None or vwap is None or vwap <= 0:
+        return False
+    return price + 1e-9 >= vwap
+
+
+def _verified_institutional_inflow(snapshot: dict[str, Any]) -> bool:
+    inst_in = _num(snapshot.get("institutional_inflow"))
+    inst_out = _num(snapshot.get("institutional_outflow"))
+    if inst_in is None and inst_out is None:
+        return False
+    inflow = max(0.0, inst_in or 0.0)
+    outflow = max(0.0, inst_out or 0.0)
+    if inflow < MIN_INST_VALUE or inflow <= outflow:
+        return False
+    mfi = _num(snapshot.get("institutional_mfi"))
+    if mfi is None and inflow + outflow > 0:
+        mfi = inflow / (inflow + outflow) * 100.0
+    return mfi is None or mfi >= 54.0
+
+
+def _distribution_pressure(snapshot: dict[str, Any], classified: dict[str, Any] | None) -> bool:
+    if classified and classified.get("signal_kind") == KIND_DISTRIBUTION:
+        return True
+    tape = _num(snapshot.get("net_flow"))
+    if tape is not None and tape < 0:
+        return True
+    inst_in = _num(snapshot.get("institutional_inflow"))
+    inst_out = _num(snapshot.get("institutional_outflow"))
+    if inst_in is not None or inst_out is not None:
+        if max(0.0, inst_in or 0.0) - max(0.0, inst_out or 0.0) < 0:
+            return True
+    if classified is not None:
+        class_net = _num(classified.get("net_flow"))
+        if class_net is not None and class_net < 0:
+            return True
+    return False
+
+
+def _positive_net(snapshot: dict[str, Any], classified: dict[str, Any] | None) -> bool:
+    if _distribution_pressure(snapshot, classified):
+        return False
+    found = False
+    tape = _num(snapshot.get("net_flow"))
+    if tape is not None and tape > 0:
+        found = True
+    inst_in = _num(snapshot.get("institutional_inflow"))
+    inst_out = _num(snapshot.get("institutional_outflow"))
+    if inst_in is not None or inst_out is not None:
+        if max(0.0, inst_in or 0.0) - max(0.0, inst_out or 0.0) > 0:
+            found = True
+    if classified is not None:
+        class_net = _num(classified.get("net_flow"))
+        if class_net is not None and class_net > 0:
+            found = True
+    return found
+
+
+def _buy_size(snapshot: dict[str, Any], classified: dict[str, Any] | None) -> tuple[float, float]:
+    inst_in = max(0.0, _num(snapshot.get("institutional_inflow")) or 0.0)
+    inst_out = max(0.0, _num(snapshot.get("institutional_outflow")) or 0.0)
+    inst_net = inst_in - inst_out
+    inflow, _outflow, net = _flow_legs(snapshot)
+    tape_net = net if net is not None and net > 0 else 0.0
+    block_value = _num(snapshot.get("last_block_value")) or 0.0
+    if block_value < 0:
+        block_value = 0.0
+    class_net = _num(classified.get("net_flow")) if classified else None
+    class_pos = class_net if class_net is not None and class_net > 0 else 0.0
+    value = max(inst_net, tape_net, inflow or 0.0, block_value, class_pos, 0.0)
+    volume = _num(snapshot.get("volume"))
+    if volume is None or volume <= 0:
+        volume = _num(snapshot.get("session_volume")) or 0.0
+    return round(max(value, 0.0), 2), round(max(volume or 0.0, 0.0), 2)
+
+
+def assess_genuine_buy(snapshot: dict[str, Any], classified: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Tier a real bank-fund / large-investor buy, or reject it.
+
+    Verified tier: explicit block prints or verified institutional inflow,
+    positive net flow, and price holding the session VWAP.
+    Estimate tier: no explicit blocks, liquidity spike >= 1.8× (stronger at
+    2.5×), at least 60% of the tape on the buy side, and the same VWAP support.
+    Outflow, prohibited names, and sukuk never qualify.
+    """
+
+    symbol = str(snapshot.get("symbol") or "").strip().upper()
+    if not is_tasi_main_symbol(symbol) or _blocked_name(symbol, snapshot):
+        return None
+    name = arabic_company_name(symbol, snapshot.get("name") or (classified or {}).get("name"))
+    if not name:
+        return None
+    if not _positive_net(snapshot, classified) or not _supports_vwap(snapshot):
+        return None
+    buy_value, buy_volume = _buy_size(snapshot, classified)
+    if buy_value <= 0 and buy_volume <= 0:
+        return None
+    blocks = explicit_block_count(snapshot)
+    verified_flow = _verified_institutional_inflow(snapshot)
+    if blocks >= 1 or verified_flow:
+        if buy_value < MIN_INST_VALUE:
+            return None
+        if blocks >= 1 and verified_flow:
+            reason = f"{GENUINE_VERIFIED} — كتل موثّقة وتدفق مؤسسي موجب فوق متوسط الجلسة"
+        elif blocks >= 1:
+            reason = f"{GENUINE_VERIFIED} — {blocks} صفقة كتل وصافي شراء موجب فوق متوسط الجلسة"
+        else:
+            reason = f"{GENUINE_VERIFIED} — تدفق مؤسسي موثّق وصافي شراء موجب فوق متوسط الجلسة"
+        net = _num(snapshot.get("net_flow"))
+        if net is None or net <= 0:
+            net = _num((classified or {}).get("net_flow")) or buy_value
+        return {
+            "symbol": symbol,
+            "name": name,
+            "tier": "verified",
+            "badge": GENUINE_VERIFIED,
+            "strength": "standard",
+            "buy_value": buy_value,
+            "buy_volume": buy_volume,
+            "reason": reason,
+            "net_flow": net,
+            "score": round(max(_num((classified or {}).get("score")) or 0.0, 70.0), 1),
+            "spike": _spike_multiple(snapshot),
+            "share": None,
+        }
+    if blocks >= 1:
+        return None
+    spike = _spike_multiple(snapshot)
+    if spike is None or spike < SPIKE_SIGNAL_MIN:
+        return None
+    inflow, outflow, net = _flow_legs(snapshot)
+    if inflow is None or outflow is None or net is None or net <= 0:
+        return None
+    total = inflow + outflow
+    if total <= 0 or inflow / total + 1e-9 < FLOW_SHARE_MIN:
+        return None
+    strong = spike >= SPIKE_STRONG_MIN
+    badge = GENUINE_ESTIMATE_STRONG if strong else GENUINE_ESTIMATE
+    share = round((inflow / total) * 100.0, 1)
+    reason = f"{badge} — قفزة سيولة {spike:.2f}× وصافي شرائي {share:.0f}% فوق متوسط الجلسة"
+    return {
+        "symbol": symbol,
+        "name": name,
+        "tier": "estimated",
+        "badge": badge,
+        "strength": "strong" if strong else "standard",
+        "buy_value": buy_value,
+        "buy_volume": buy_volume,
+        "reason": reason,
+        "net_flow": net,
+        "score": _estimate_score(spike, inflow / total),
+        "spike": spike,
+        "share": share,
+    }
+
+
+def _apply_verdict(row: dict[str, Any], verdict: dict[str, Any] | None) -> None:
+    row["genuine"] = bool(verdict)
+    row["genuine_tier"] = verdict["tier"] if verdict else ""
+    row["genuine_badge"] = verdict["badge"] if verdict else ""
+    row["genuine_strength"] = verdict["strength"] if verdict else ""
+    row["genuine_rank"] = None
+    row["buy_value"] = float(verdict["buy_value"]) if verdict else 0.0
+    row["buy_volume"] = float(verdict["buy_volume"]) if verdict else 0.0
+    if row.get("net_flow") is None:
+        row["net_flow"] = float(verdict["net_flow"]) if verdict else 0.0
+    if verdict and verdict.get("name"):
+        row["name"] = verdict["name"]
+    if verdict and verdict["tier"] == "verified":
+        row["estimated"] = False
+
+
+def _materialize_genuine_row(snapshot: dict[str, Any], verdict: dict[str, Any]) -> dict[str, Any]:
+    symbol = verdict["symbol"]
+    price = _last_price(snapshot)
+    entry = target = stop = None
+    plan_ok = False
+    if verdict["tier"] == "verified":
+        entry, target, stop, plan_ok = _long_plan(snapshot)
+    blocks = explicit_block_count(snapshot)
+    return {
+        "symbol": symbol,
+        "name": verdict["name"],
+        "sector": snapshot.get("sector") or sector_for(symbol) or "",
+        "last_price": price,
+        "net_flow": verdict["net_flow"],
+        "institutional_flow_score": verdict["score"],
+        "inst_share_pct": 0.0,
+        "retail_share_pct": 0.0,
+        "institutional_mfi": _num(snapshot.get("institutional_mfi")),
+        "retail_mfi": _num(snapshot.get("retail_mfi")),
+        "block_trades": blocks,
+        "last_block_value": _num(snapshot.get("last_block_value")),
+        "clustered": max(0, int(_num(snapshot.get("clustered")) or 0)),
+        "clustered_buys": max(0, int(_num(snapshot.get("clustered_buys")) or 0)),
+        "cluster_run": max(0, int(_num(snapshot.get("cluster_run")) or 0)),
+        "near_bid_wall": bool(snapshot.get("near_bid_wall")),
+        "bid_wall": snapshot.get("bid_wall") if isinstance(snapshot.get("bid_wall"), dict) else None,
+        "ask_wall": snapshot.get("ask_wall") if isinstance(snapshot.get("ask_wall"), dict) else None,
+        "signal": verdict["badge"],
+        "signal_kind": KIND_ACCUMULATION,
+        "badge": verdict["badge"],
+        "reason": verdict["reason"],
+        "entry": entry,
+        "target": target,
+        "stop": stop,
+        "plan_ok": plan_ok,
+        "score": verdict["score"],
+        "estimated": False,
+        "spike_multiple": verdict.get("spike"),
+        "flow_share_pct": verdict.get("share"),
+        "genuine": True,
+        "genuine_tier": verdict["tier"],
+        "genuine_badge": verdict["badge"],
+        "genuine_strength": verdict["strength"],
+        "genuine_rank": None,
+        "buy_value": verdict["buy_value"],
+        "buy_volume": verdict["buy_volume"],
+    }
+
+
+def _rank_genuine(rows: list[dict[str, Any]]) -> None:
+    qualifiers = [row for row in rows if row.get("genuine")]
+    qualifiers.sort(key=lambda row: str(row.get("symbol") or ""))
+    qualifiers.sort(
+        key=lambda row: (float(row.get("buy_value") or 0), float(row.get("buy_volume") or 0)),
+        reverse=True,
+    )
+    kept: set[int] = set()
+    for index, row in enumerate(qualifiers[:GENUINE_BUY_LIMIT], start=1):
+        row["genuine"] = True
+        row["genuine_rank"] = index
+        kept.add(id(row))
+    for row in qualifiers:
+        if id(row) in kept:
+            continue
+        row["genuine"] = False
+        row["genuine_tier"] = ""
+        row["genuine_badge"] = ""
+        row["genuine_strength"] = ""
+        row["genuine_rank"] = None
 
 
 def _has_footprint(metrics: dict[str, Any]) -> bool:
@@ -442,7 +731,7 @@ def classify_smart_money(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     """Turn a tape snapshot into a smart-money radar row, or None if retail-only."""
 
     symbol = str(snapshot.get("symbol") or "").strip().upper()
-    if not is_tasi_main_symbol(symbol) or is_prohibited(symbol):
+    if not is_tasi_main_symbol(symbol) or _blocked_name(symbol, snapshot):
         return None
     metrics = score_institutional_flow(snapshot)
     kind = _kind(metrics)
@@ -546,26 +835,35 @@ def scan_smart_money(
     for item in raw or []:
         snapshot = item if isinstance(item, dict) else {}
         block_count = explicit_block_count(snapshot)
+        classified: dict[str, Any] | None
         if block_count >= 1:
             enriched = snapshot
             if int(_num(snapshot.get("block_trades")) or 0) < 1:
                 enriched = {**snapshot, "block_trades": block_count}
             classified = classify_smart_money(enriched)
-            if classified is None:
-                continue
-            if int(classified.get("block_trades") or 0) < 1:
-                continue
-            if abs(float(classified.get("net_flow") or 0)) <= 0:
-                continue
-            classified["estimated"] = False
+            if classified is not None and (
+                int(classified.get("block_trades") or 0) < 1 or abs(float(classified.get("net_flow") or 0)) <= 0
+            ):
+                classified = None
+            elif classified is not None:
+                classified["estimated"] = False
         else:
             classified = estimate_liquidity_flow(snapshot)
-            if classified is None:
+        verdict = assess_genuine_buy(snapshot, classified)
+        if classified is None:
+            if verdict is None:
                 continue
+            classified = _materialize_genuine_row(snapshot, verdict)
+        else:
+            _apply_verdict(classified, verdict)
+            arabic = arabic_company_name(classified["symbol"], classified.get("name") or snapshot.get("name"))
+            if arabic:
+                classified["name"] = arabic
         if classified["symbol"] in seen:
             continue
         seen.add(classified["symbol"])
         rows.append(classified)
+    _rank_genuine(rows)
     rows.sort(
         key=lambda row: (
             0 if row.get("estimated") else 1,
@@ -595,6 +893,7 @@ def scan_smart_money(
         "accumulation_count": accumulation,
         "distribution_count": distribution,
         "watch_count": watch,
+        "genuine_count": sum(1 for row in rows if row.get("genuine")),
         "hint": hint,
         "scanned_at": scanned.isoformat(),
         "data": rows,
