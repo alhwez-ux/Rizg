@@ -163,7 +163,7 @@ function ConsensusList({
       {rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-sm text-zinc-500">{empty}</p>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {rows.map((row) => (
             <ConsensusCard key={`${row.direction}-${row.symbol}`} row={row} onOpen={onOpen} />
           ))}
@@ -222,7 +222,7 @@ export function AnalystConsensusCard({
       ) : rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.analystEmpty}</p>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {rows.map((row) => (
             <PickCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
           ))}

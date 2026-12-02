@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from app.models.screener import is_tasi_main_symbol
-from app.services.shariah import classified_status, company_name_for, is_prohibited, sector_for, shariah_label
+from app.services.shariah import classified_status, company_name_for, is_debt_instrument, is_prohibited, sector_for, shariah_label
 from app.services.tasi_clock import TASI_TZ, add_tasi_calendar_days, now_riyadh
 
 _DATA_PATH = Path("data/tasi_dividends.json")
@@ -63,7 +63,7 @@ def _active_from_book(
             continue
         if eligibility_has_passed(eligibility, cutoff):
             continue
-        if is_prohibited(ticker):
+        if is_prohibited(ticker) or is_debt_instrument(ticker, str(item.get("name") or "")):
             continue
         status = classified_status(ticker)
         if pure_only and status != "PURE":
@@ -92,9 +92,20 @@ def _active_from_book(
 def load_dividend_book(*, as_of: date | None = None) -> list[dict[str, Any]]:
     cutoff = as_of or now_riyadh().date()
     loaded = _read_json(_DATA_PATH) or _read_json(_BUNDLED_PATH)
-    if loaded:
-        return list(loaded)
-    return [_materialize(item, cutoff) for item in _SAMPLE]
+    rows = list(loaded or [])
+    active = 0
+    for item in rows:
+        eligibility = _as_date(item.get("eligibility_date") or item.get("eligibilityDate"))
+        if eligibility is not None and not eligibility_has_passed(eligibility, cutoff):
+            active += 1
+    if active < 6:
+        present = {str(item.get("symbol") or "").strip().upper() for item in rows}
+        for item in _SAMPLE:
+            ticker = str(item.get("symbol") or "").strip().upper()
+            if ticker and ticker not in present:
+                rows.append(_materialize(item, cutoff))
+                present.add(ticker)
+    return rows or [_materialize(item, cutoff) for item in _SAMPLE]
 
 
 def _materialize(item: dict[str, Any], as_of: date) -> dict[str, Any]:

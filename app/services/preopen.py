@@ -9,12 +9,12 @@ from __future__ import annotations
 import threading
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from app.models.screener import is_tasi_main_symbol
-from app.services.shariah import company_name_for, is_prohibited, sector_for
-from app.services.tasi_clock import is_preopen_window, now_riyadh, phase_label, session_phase
+from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, sector_for
+from app.services.tasi_clock import is_preopen_window, is_tasi_weekday, now_riyadh, phase_label, session_phase
 
 SIGNAL_ACCUMULATION = "تجميع مبكر"
 SIGNAL_DISTRIBUTION = "ضغط بيعي مبكر"
@@ -43,6 +43,11 @@ HINT_LIVE = "مزاد افتتاح تاسي مباشر (09:30–10:00). لا ي�
 HINT_CLOSED = "المزاد مغلق خارج 09:30–10:00 بتوقيت الرياض. لا تُحدَّث قراءة ما قبل الافتتاح خارج هذه النافذة"
 HINT_FROZEN = "المزاد مغلق. هذه آخر قراءة مستقرة من نافذة اليوم 09:30–10:00 ولن تُحدَّث حتى مزاد الجلسة التالية"
 HINT_IDLE = HINT_CLOSED
+HINT_POST = "بعد إغلاق تاسي. الملخص يقيس تغير الإغلاق مقابل متوسط الجلسة، ويفصل الإغلاق القوي عن الضعيف. ليست قراءة مزاد الافتتاح."
+SIGNAL_CLOSE_STRONG = "إغلاق قوي"
+SIGNAL_CLOSE_WEAK = "إغلاق ضعيف"
+SIGNAL_CLOSE_BALANCED = "إغلاق متوازن"
+POST_CLOSE_AT = time(15, 0)
 
 
 def _number(value: Any) -> float | None:
@@ -103,7 +108,8 @@ def classify_preopen(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     """Turn one order-book snapshot into a pre-open momentum row."""
 
     symbol = str(snapshot.get("symbol") or "").strip().upper()
-    if not is_tasi_main_symbol(symbol) or is_prohibited(symbol):
+    name = str(snapshot.get("name") or company_name_for(symbol) or symbol)
+    if not is_tasi_main_symbol(symbol) or is_prohibited(symbol) or is_debt_instrument(symbol, name):
         return None
 
     bid = _number(snapshot.get("bid"))
@@ -178,7 +184,7 @@ def classify_preopen(snapshot: dict[str, Any]) -> dict[str, Any] | None:
 
     return {
         "symbol": symbol,
-        "name": str(snapshot.get("name") or company_name_for(symbol) or symbol),
+        "name": name,
         "sector": str(snapshot.get("sector") or sector_for(symbol) or ""),
         "expected_open": expected,
         "prev_close": prev_close,
@@ -318,6 +324,61 @@ def _roll_day(day: date) -> None:
         _frozen_day = None
 
 
+def _after_close(moment: datetime) -> bool:
+    """True once the cash session has reached the close, including the weekend after it."""
+
+    current = now_riyadh(moment)
+    if not is_tasi_weekday(current):
+        return True
+    clock = current.time().replace(microsecond=0)
+    return clock >= POST_CLOSE_AT
+
+
+def classify_postclose(snapshot: dict[str, Any]) -> dict[str, Any] | None:
+    """Summarize one completed print. A missing close or change stays out."""
+
+    symbol = str(snapshot.get("symbol") or "").strip().upper()
+    name = str(snapshot.get("name") or company_name_for(symbol) or symbol)
+    if not is_tasi_main_symbol(symbol) or is_prohibited(symbol) or is_debt_instrument(symbol, name):
+        return None
+    last = _number(snapshot.get("last_price") or snapshot.get("close") or snapshot.get("close_price"))
+    previous = _number(snapshot.get("prev_close"))
+    change = _number(snapshot.get("change_percent") or snapshot.get("price_change_pct"))
+    if change is None and last and previous and previous > 0:
+        change = ((last - previous) / previous) * 100.0
+    if last is None or last <= 0 or change is None:
+        return None
+    vwap = _number(snapshot.get("session_vwap") or snapshot.get("vwap"))
+    above_value = vwap is None or last >= vwap
+    if change >= 0.8 and above_value:
+        signal, kind, state = SIGNAL_CLOSE_STRONG, KIND_ACCUMULATION, LIQUIDITY_ACCUMULATION
+    elif change <= -0.8:
+        signal, kind, state = SIGNAL_CLOSE_WEAK, KIND_DISTRIBUTION, LIQUIDITY_DISTRIBUTION
+    else:
+        signal, kind, state = SIGNAL_CLOSE_BALANCED, KIND_BALANCED, LIQUIDITY_BALANCED
+    buy = _positive(snapshot.get("institutional_inflow") or snapshot.get("inflow") or snapshot.get("buy_volume"))
+    sell = _positive(snapshot.get("institutional_outflow") or snapshot.get("outflow") or snapshot.get("sell_volume"))
+    return {
+        "symbol": symbol,
+        "name": name,
+        "sector": str(snapshot.get("sector") or sector_for(symbol) or ""),
+        "expected_open": round(last, 4),
+        "prev_close": previous,
+        "open_variation_pct": round(change, 3),
+        "buy_volume": round(buy, 2),
+        "sell_volume": round(sell, 2),
+        "book_imbalance": None,
+        "buy_share": None,
+        "block_trades": int(_positive(snapshot.get("block_trades"))),
+        "last_block_value": _number(snapshot.get("last_block_value")),
+        "large_block_side": None,
+        "signal": signal,
+        "signal_kind": kind,
+        "liquidity_state": state,
+        "score": round(change, 4),
+    }
+
+
 def _pack(
     current: datetime,
     phase: str,
@@ -327,15 +388,19 @@ def _pack(
     hint: str,
     source: str,
     scanned_at: str | None = None,
+    reading: str = "preopen",
+    window_start: str = WINDOW_START,
+    window_end: str = WINDOW_END,
 ) -> dict[str, Any]:
     ordered = sorted(rows, key=lambda row: abs(float(row.get("score") or 0)), reverse=True)
     return {
         "success": True,
         "session_phase": phase,
         "session_label": phase_label(phase),
+        "reading": reading,
         "in_window": in_window,
-        "window_start": WINDOW_START,
-        "window_end": WINDOW_END,
+        "window_start": window_start,
+        "window_end": window_end,
         "timezone": TIMEZONE,
         "source": source,
         "count": len(ordered),
@@ -358,6 +423,28 @@ def _outside_payload(current: datetime, phase: str, source: str) -> dict[str, An
     return _pack(current, phase, [], in_window=False, hint=HINT_CLOSED, source=source)
 
 
+def _postclose_payload(current: datetime, phase: str, raw: list[Any], source: str) -> dict[str, Any]:
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw:
+        classified = classify_postclose(item if isinstance(item, dict) else {})
+        if classified is None or classified["symbol"] in seen:
+            continue
+        seen.add(classified["symbol"])
+        rows.append(classified)
+    return _pack(
+        current,
+        phase,
+        rows,
+        in_window=False,
+        hint=HINT_POST,
+        source=source,
+        reading="postclose",
+        window_start="15:00",
+        window_end="15:30",
+    )
+
+
 def scan_preopen(
     feed: Any = None,
     *,
@@ -371,6 +458,9 @@ def scan_preopen(
     with _LOCK:
         _roll_day(current.date())
         if not in_window:
+            if _after_close(current):
+                raw = snapshots if snapshots is not None else snapshots_from_feed(feed)
+                return _postclose_payload(current, phase, raw or [], source)
             return _outside_payload(current, phase, source)
 
     raw = snapshots if snapshots is not None else snapshots_from_feed(feed)

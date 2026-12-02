@@ -83,7 +83,7 @@ export function DailyOpportunitiesCard({
       ) : rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.dailyEmpty}</p>
       ) : (
-        <div className="grid grid-cols-1 gap-3 text-start md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 text-start md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {error ? <p className="text-center text-xs text-zinc-500 md:col-span-2">{ar.liveTicksUpdating}</p> : null}
           {rows.map((row) => (
             <OpportunityCard key={row.symbol} row={row} onOpen={onOpenSymbol} />

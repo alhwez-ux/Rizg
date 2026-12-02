@@ -10,12 +10,12 @@ from decimal import Decimal
 from typing import Any
 
 from app.models.screener import is_tasi_main_symbol
-from app.services.shariah import company_name_for, is_prohibited, sector_for
+from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, sector_for
 from app.services.signals import is_valid_long_plan, long_trade_levels
 
 ACCUMULATION = "الأكثر تجميعاً"
 LIQUIDITY = "الأكثر سيولة عند الإغلاق"
-_LIMIT = 4
+_LIMIT = 12
 
 
 def close_session_board(quotes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -25,7 +25,8 @@ def close_session_board(quotes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not isinstance(item, dict):
             continue
         symbol = str(item.get("symbol") or "").strip().upper()
-        if symbol in seen or not is_tasi_main_symbol(symbol) or is_prohibited(symbol):
+        name = _name(symbol, item.get("name"))
+        if symbol in seen or not is_tasi_main_symbol(symbol) or is_prohibited(symbol) or is_debt_instrument(symbol, name):
             continue
         price = _positive(item.get("last_price") or item.get("price") or item.get("close"))
         if price is None:
@@ -41,7 +42,7 @@ def close_session_board(quotes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         priced.append(
             {
                 "symbol": symbol,
-                "name": _name(symbol, item.get("name")),
+                "name": name,
                 "sector": str(item.get("sector") or sector_for(symbol) or ""),
                 "price": price,
                 "flow": flow,

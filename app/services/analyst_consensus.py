@@ -207,6 +207,10 @@ def _publish_report(
     elif stance not in {"buy", "entry"}:
         return None
     published = _as_date(item.get("published_on"))
+    if published is None and side == "buy":
+        horizon = _as_date(item.get("valid_until"))
+        if horizon is not None and horizon >= cutoff:
+            published = cutoff
     if published is None or published < start or published > cutoff:
         return None
     houses = [str(name).strip() for name in (item.get("houses") or []) if str(name).strip()]

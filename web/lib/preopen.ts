@@ -30,6 +30,7 @@ export interface PreOpenScanResponse {
   success: boolean;
   session_phase: string;
   session_label: string;
+  reading: "preopen" | "postclose";
   in_window: boolean;
   window_start: string;
   window_end: string;
@@ -47,6 +48,7 @@ const EMPTY: PreOpenScanResponse = {
   success: true,
   session_phase: "closed",
   session_label: "",
+  reading: "preopen",
   in_window: false,
   window_start: "09:30",
   window_end: "10:00",
@@ -108,6 +110,7 @@ export function parsePreOpenScan(payload: Record<string, unknown> | null): PreOp
     success: Boolean(payload?.success ?? true),
     session_phase: String(payload?.session_phase ?? ""),
     session_label: String(payload?.session_label ?? ""),
+    reading: payload?.reading === "postclose" ? "postclose" : "preopen",
     in_window: Boolean(payload?.in_window),
     window_start: String(payload?.window_start ?? "09:30"),
     window_end: String(payload?.window_end ?? "10:00"),

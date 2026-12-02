@@ -352,6 +352,7 @@ class PreOpenScanResponse(BaseModel):
     success: bool = True
     session_phase: str
     session_label: str
+    reading: str = "preopen"
     in_window: bool
     window_start: str = "09:30"
     window_end: str = "10:00"

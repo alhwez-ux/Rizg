@@ -66,7 +66,7 @@ export function ExpectedRatiosCard({
               {surprises.length > 0 ? (
                 <h3 className="mb-3 text-sm font-bold text-sky-100">{ar.expectedRatiosPriorBadge}</h3>
               ) : null}
-              <div className="grid grid-cols-1 gap-3 text-start md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 text-start md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                 {rows.map((row) => (
                   <RatioCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
                 ))}
@@ -76,7 +76,7 @@ export function ExpectedRatiosCard({
           {surprises.length > 0 ? (
             <div>
               <h3 className="mb-3 text-sm font-bold text-amber-100">{ar.expectedRatiosSurpriseTitle}</h3>
-              <div className="grid grid-cols-1 gap-3 text-start md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 text-start md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                 {surprises.map((row) => (
                   <SurpriseCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
                 ))}

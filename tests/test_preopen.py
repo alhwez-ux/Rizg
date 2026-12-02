@@ -301,3 +301,25 @@ def test_preopen_endpoint_uses_feed_snapshots(monkeypatch) -> None:
     assert parsed.data[0].signal == SIGNAL_ACCUMULATION
     assert parsed.window_start == "09:30"
     assert parsed.window_end == "10:00"
+
+
+def test_after_the_close_replaces_the_preopen_reading() -> None:
+    reset_preopen_memory()
+    payload = scan_preopen(
+        snapshots=[
+            {"symbol": "1120", "last_price": 90, "prev_close": 88, "change_percent": 2.2, "session_vwap": 89},
+            {"symbol": "2222", "last_price": 25, "change_percent": -1.4, "session_vwap": 25.4},
+            {"symbol": "1010", "last_price": 20, "change_percent": 3},
+            {"symbol": "5274", "name": "صكوك", "last_price": 100, "change_percent": 2},
+        ],
+        moment=datetime(2026, 9, 22, 15, 40, tzinfo=TASI_TZ),
+    )
+    assert payload["reading"] == "postclose"
+    assert payload["in_window"] is False
+    symbols = {row["symbol"] for row in payload["data"]}
+    assert symbols == {"1120", "2222"}
+    strong = next(row for row in payload["data"] if row["symbol"] == "1120")
+    assert strong["signal"] == "إغلاق قوي"
+    assert strong["expected_open"] == 90
+    weak = next(row for row in payload["data"] if row["symbol"] == "2222")
+    assert weak["signal"] == "إغلاق ضعيف"

@@ -172,6 +172,7 @@ export function PreOpenCard({
     () => rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
     [rows, shariahFilter],
   );
+  const postclose = payload?.reading === "postclose";
   const accumulation = visible.filter((row) => row.signal_kind === "accumulation");
   const distribution = visible.filter((row) => row.signal_kind === "distribution");
   const balanced = visible.filter((row) => row.signal_kind === "balanced");
@@ -180,8 +181,8 @@ export function PreOpenCard({
     <section className="rounded-2xl border border-amber-500/20 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
       <div className="mb-5 flex flex-col items-center gap-3 border-b border-zinc-800 pb-4">
         <div>
-          <h2 className="text-xl font-bold text-zinc-50">{ar.preopenTitle}</h2>
-          <p className="mt-1 text-xs text-zinc-400">{ar.preopenHint}</p>
+          <h2 className="text-xl font-bold text-zinc-50">{postclose ? ar.postcloseTitle : ar.preopenTitle}</h2>
+          <p className="mt-1 text-xs text-zinc-400">{postclose ? ar.postcloseHint : ar.preopenHint}</p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2">
           <span
@@ -197,9 +198,9 @@ export function PreOpenCard({
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-300" />
               </span>
             ) : null}
-            {payload?.in_window ? ar.preopenLive : ar.preopenIdle}
+            {payload?.in_window ? ar.preopenLive : postclose ? ar.postcloseIdle : ar.preopenIdle}
             <span className="font-mono font-medium" dir="ltr">
-              {ar.preopenWindow}
+              {postclose ? ar.postcloseWindow : ar.preopenWindow}
             </span>
           </span>
           {payload && payload.count > 0 ? (
@@ -224,23 +225,27 @@ export function PreOpenCard({
           {visible.length === 0 ? (
             <p className="text-sm text-zinc-500">{ar.shariahFilterEmpty}</p>
           ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+              {accumulation.length > 0 ? (
               <PreOpenBoard
-                title={ar.preopenAccumulation}
+                title={postclose ? ar.postcloseStrong : ar.preopenAccumulation}
                 rows={accumulation}
                 tone="border-emerald-500/30 bg-emerald-500/5"
                 onOpen={onOpenSymbol}
               />
+              ) : null}
+              {distribution.length > 0 ? (
               <PreOpenBoard
-                title={ar.preopenDistribution}
+                title={postclose ? ar.postcloseWeak : ar.preopenDistribution}
                 rows={distribution}
                 tone="border-rose-500/30 bg-rose-500/5"
                 onOpen={onOpenSymbol}
               />
+              ) : null}
               {balanced.length > 0 ? (
-                <div className="lg:col-span-2">
+                <div className="xl:col-span-1">
                   <PreOpenBoard
-                    title={ar.preopenBalanced}
+                    title={postclose ? ar.postcloseBalanced : ar.preopenBalanced}
                     rows={balanced}
                     tone="border-zinc-700 bg-zinc-950/40"
                     onOpen={onOpenSymbol}

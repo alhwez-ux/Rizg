@@ -190,16 +190,16 @@ function DashboardShell() {
   const tools = useMemo(
     () =>
       [
-        { id: "preopen" as const, label: ar.tabsPreopen },
+        { id: "preopen" as const, label: preopenPayload?.reading === "postclose" ? ar.postcloseTitle : ar.tabsPreopen },
         { id: "funds" as const, label: ar.homeFunds },
         { id: "analysts" as const, label: ar.tabsAnalysts },
-        { id: "recovery" as const, label: ar.tabsRecovery },
-        { id: "dividends" as const, label: ar.tabsDividends },
         { id: "ranking" as const, label: ar.homeRanking },
         { id: "correction" as const, label: ar.correctionTitle },
         { id: "scalp" as const, label: ar.scalpTitle },
+        { id: "recovery" as const, label: ar.tabsRecovery },
+        { id: "dividends" as const, label: ar.tabsDividends },
       ] satisfies { id: ToolId; label: string }[],
-    [],
+    [preopenPayload?.reading],
   );
 
   const replaceQuery = useCallback(

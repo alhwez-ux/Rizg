@@ -460,7 +460,7 @@ function CloseBoards({
   const accumulation = rows.filter((row) => row.signal_type === "الأكثر تجميعاً" || row.signal_kind === "bounce");
   const liquidity = rows.filter((row) => !accumulation.includes(row));
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
       <CloseBoard title="الأكثر تجميعاً" rows={accumulation} tone="border-emerald-500/25 bg-emerald-500/5" selected={selected} onSelect={onSelect} />
       <CloseBoard title="الأكثر سيولة عند الإغلاق" rows={liquidity} tone="border-amber-500/25 bg-amber-500/5" selected={selected} onSelect={onSelect} />
     </div>
