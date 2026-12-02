@@ -203,6 +203,27 @@ const synced = buildTechnicalReadout(tape({ last: source.last, closes: source.cl
 assert.equal(source.last, liveLast);
 assert.equal(synced?.rsi, rsi([10, 11, 12, liveLast], 3));
 
+const aboveVwap = buildTechnicalReadout(
+  tape({
+    last: 61.55,
+    vwap: 60.2,
+    open: 60.4,
+    high: 61.55,
+    low: 59.4,
+    changePercent: 0.33,
+    atr: 1.35,
+    volumeRatio: null,
+    buyVolume: null,
+    sellVolume: null,
+    netFlow: null,
+    ichimoku: "down",
+    closes: null,
+  }),
+);
+assert.equal(aboveVwap?.state, "uptrend");
+assert.match(aboveVwap?.reasons.join("\n") ?? "", /متوسط الجلسة/);
+assert.ok((aboveVwap?.reasons.length ?? 0) >= 1 && (aboveVwap?.reasons.length ?? 0) <= 3);
+
 clearSessionPrints();
 noteSessionPrint("1010", 30);
 noteSessionPrint("1120", 25);

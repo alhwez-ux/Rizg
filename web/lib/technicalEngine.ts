@@ -298,7 +298,7 @@ function chooseState(facts: {
   if (nearVwap && flowOk && (facts.rvol == null || facts.rvol < 2.2) && (facts.rsi == null || (facts.rsi >= 40 && facts.rsi <= 62))) {
     return "accumulation";
   }
-  if ((facts.gap ?? 0) > 0.15 && up > down) return "uptrend";
+  if ((facts.gap ?? 0) > 0.15 && up >= down) return "uptrend";
   if ((facts.gap ?? 0) < -0.15 && down >= up) return "downtrend";
   if (down > up) return "downtrend";
   if (up > down && (facts.gap ?? 0) >= 0) return "uptrend";
