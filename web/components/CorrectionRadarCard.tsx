@@ -6,7 +6,12 @@ import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useCorrectionRadar } from "@/hooks/useCorrectionRadar";
 import { ar } from "@/lib/ar";
-import { type CorrectionKind, type CorrectionRadarRow } from "@/lib/correctionRadar";
+import {
+  sortCorrectionRows,
+  type CorrectionAlertSort,
+  type CorrectionKind,
+  type CorrectionRadarRow,
+} from "@/lib/correctionRadar";
 import { formatPrice } from "@/lib/liquidity";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
@@ -35,14 +40,16 @@ export function CorrectionRadarCard({
 }) {
   const { payload, rows, loading, error, late } = useCorrectionRadar();
   const [filter, setFilter] = useState<FilterKind>("all");
+  const [alertSort, setAlertSort] = useState<CorrectionAlertSort>("default");
   const scoped = useMemo(
     () => rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
     [rows, shariahFilter],
   );
-  const visible = useMemo(
+  const filtered = useMemo(
     () => (filter === "all" ? scoped : scoped.filter((row) => row.signal_kind === filter)),
     [filter, scoped],
   );
+  const visible = useMemo(() => sortCorrectionRows(filtered, alertSort), [alertSort, filtered]);
   const approachCount = scoped.filter((row) => row.signal_kind === "approach").length;
   const reboundCount = scoped.filter((row) => row.signal_kind === "rebound").length;
 
@@ -98,7 +105,25 @@ export function CorrectionRadarCard({
                   <tr className="border-b border-zinc-800 text-xs text-zinc-500">
                     <th className="p-3 font-medium">{ar.correctionColCompany}</th>
                     <th className="p-3 font-medium">{ar.correctionColPrice}</th>
-                    <th className="p-3 font-medium">{ar.correctionColAlert}</th>
+                    <th
+                      className="p-3 font-medium"
+                      aria-sort={alertSort === "default" ? "none" : alertSort === "asc" ? "ascending" : "descending"}
+                    >
+                      <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
+                        <span>{ar.correctionColAlert}</span>
+                        <select
+                          id="correction-alert-sort"
+                          aria-label={ar.correctionSortLabel}
+                          value={alertSort}
+                          onChange={(event) => setAlertSort(event.target.value as CorrectionAlertSort)}
+                          className="h-6 max-w-[8.75rem] cursor-pointer rounded-md border border-zinc-700 bg-zinc-950 px-1.5 text-[10px] font-semibold text-zinc-200 outline-none focus:border-orange-400/70"
+                        >
+                          <option value="default">{ar.correctionSortDefault}</option>
+                          <option value="asc">{ar.correctionSortAsc}</option>
+                          <option value="desc">{ar.correctionSortDesc}</option>
+                        </select>
+                      </span>
+                    </th>
                     <th className="p-3 font-medium">{ar.correctionColReasons}</th>
                   </tr>
                 </thead>

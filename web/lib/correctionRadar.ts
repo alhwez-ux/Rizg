@@ -1,8 +1,10 @@
 import { apiFetch } from "@/lib/api";
+import { ar } from "@/lib/ar";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol } from "@/lib/shariah";
 
 export type CorrectionKind = "approach" | "rebound";
+export type CorrectionAlertSort = "default" | "asc" | "desc";
 
 export interface CorrectionRadarRow {
   symbol: string;
@@ -37,12 +39,13 @@ export function parseCorrectionRow(raw: unknown): CorrectionRadarRow | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   const symbol = String(row.symbol ?? "").trim().toUpperCase();
+  const name = String(row.name ?? symbol);
   const kind = parseKind(row.signal_kind);
-  if (!/^\d{4}$/.test(symbol) || !kind || isBlockedSymbol(symbol)) return null;
+  if (!/^\d{4}$/.test(symbol) || !kind || isBlockedSymbol(symbol, null, name)) return null;
   const reasons = Array.isArray(row.reasons) ? row.reasons.map((item) => String(item)).filter(Boolean) : [];
   return {
     symbol,
-    name: String(row.name ?? symbol),
+    name,
     sector: String(row.sector ?? ""),
     last_price: toFiniteNumber(row.last_price),
     signal: String(row.signal ?? ""),
@@ -67,6 +70,28 @@ export function parseCorrectionRadar(payload: Record<string, unknown> | null): C
     scanned_at: payload?.scanned_at == null ? "" : String(payload.scanned_at),
     data,
   };
+}
+
+export function correctionAlertLabel(kind: CorrectionKind): string {
+  return kind === "approach" ? ar.correctionApproach : ar.correctionRebound;
+}
+
+export function sortCorrectionRows(
+  rows: readonly CorrectionRadarRow[],
+  sort: CorrectionAlertSort,
+): CorrectionRadarRow[] {
+  const copy = rows.slice();
+  if (sort === "default") return copy;
+  const direction = sort === "asc" ? 1 : -1;
+  copy.sort((left, right) => {
+    const compared = correctionAlertLabel(left.signal_kind).localeCompare(
+      correctionAlertLabel(right.signal_kind),
+      "ar",
+    );
+    if (compared !== 0) return compared * direction;
+    return left.symbol.localeCompare(right.symbol, "en");
+  });
+  return copy;
 }
 
 export async function fetchCorrectionRadar(): Promise<CorrectionRadarResponse> {
