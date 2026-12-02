@@ -402,6 +402,11 @@ export const ar = {
   expectedRatiosConfidence: "معيار الثقة",
   expectedRatiosGain: "النسبة المتوقعة للغد",
   expectedRatiosTrigger: "سعر الاختراق المحفز للغد",
+  expectedRatiosPriorBadge: "مرشح إغلاق سابق",
+  expectedRatiosSurpriseTitle: "انطلاقة الساعة الأولى / مفاجأة افتتاحية",
+  expectedRatiosLivePrice: "السعر",
+  expectedRatiosSurge: "حركة الافتتاح",
+  expectedRatiosLiquidity: "تسارع السيولة",
   openingAlertTitle: "تنبيه افتتاح الجلسة (أول 30 دقيقة)",
   openingAlertHint:
     "يراقب أسهم النسب المتوقعة من 09:30 إلى 10:00. التأكيد يشترط الثبات فوق سعر الاختراق ومتوسط الجلسة مع حجم افتتاح 1.8× وتدفق داخل موجب.",

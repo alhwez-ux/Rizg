@@ -19,8 +19,9 @@ def save_expected_snapshot(payload: Mapping[str, Any], path: Path | None = None)
             continue
         symbol = str(item.get("symbol") or "").strip().upper()
         trigger = str(item.get("trigger_price") or "").strip()
-        if not symbol or not trigger or _blocked(symbol, item.get("shariah_status")):
+        if not symbol or not trigger or _blocked(symbol, item.get("shariah_status"), item.get("name")):
             continue
+        factors = item.get("factors") if isinstance(item.get("factors"), Mapping) else {}
         rows.append(
             {
                 "symbol": symbol,
@@ -30,6 +31,11 @@ def save_expected_snapshot(payload: Mapping[str, Any], path: Path | None = None)
                 "shariah_status": item.get("shariah_status"),
                 "shariah_label": str(item.get("shariah_label") or ""),
                 "session_date": str(item.get("session_date") or session_date)[:10],
+                "factors": {
+                    key: float(factors[key])
+                    for key in ("clv", "rvol", "vcp", "proximity", "fundamental")
+                    if _finite(factors.get(key))
+                },
             }
         )
     body = {
@@ -55,15 +61,23 @@ def load_expected_snapshot(path: Path | None = None) -> dict[str, Any] | None:
     payload["rows"] = [
         row
         for row in payload["rows"]
-        if isinstance(row, dict) and not _blocked(str(row.get("symbol") or ""), row.get("shariah_status"))
+        if isinstance(row, dict) and not _blocked(str(row.get("symbol") or ""), row.get("shariah_status"), row.get("name"))
     ]
     return payload
 
 
-def _blocked(symbol: str, status: object) -> bool:
-    from app.services.shariah import is_prohibited
+def _blocked(symbol: str, status: object, name: object = None) -> bool:
+    from app.services.shariah import is_debt_instrument, is_prohibited
 
-    if is_prohibited(symbol):
+    if is_prohibited(symbol) or is_debt_instrument(symbol, None if name is None else str(name)):
         return True
     label = str(status or "").strip().upper()
     return label in {"PROHIBITED", "HARAM", "محرم", "محرّم"}
+
+
+def _finite(value: object) -> bool:
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    return number == number and abs(number) != float("inf")

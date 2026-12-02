@@ -7,6 +7,7 @@ import { fetchExpectedRatios, type ExpectedRatiosResponse } from "@/lib/expected
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 
 const REFRESH_MS = 5 * 60_000;
+const FIRST_HOUR_MS = 60_000;
 
 export function useExpectedRatios(pureOnly: boolean, enabled: boolean) {
   const [payload, setPayload] = useState<ExpectedRatiosResponse | null>(null);
@@ -15,6 +16,7 @@ export function useExpectedRatios(pureOnly: boolean, enabled: boolean) {
   const alive = useRef(true);
   const loaded = useRef(false);
   const { isConnected } = useConnectionGuard();
+  const firstHour = payload?.firstHour === true;
 
   const refresh = useCallback(async () => {
     try {
@@ -43,7 +45,7 @@ export function useExpectedRatios(pureOnly: boolean, enabled: boolean) {
     void refresh();
     const timer = window.setInterval(() => {
       void refresh();
-    }, REFRESH_MS);
+    }, firstHour ? FIRST_HOUR_MS : REFRESH_MS);
     const onRefresh = () => {
       void refresh();
     };
@@ -53,7 +55,7 @@ export function useExpectedRatios(pureOnly: boolean, enabled: boolean) {
       window.clearInterval(timer);
       window.removeEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     };
-  }, [enabled, isConnected, refresh]);
+  }, [enabled, firstHour, isConnected, refresh]);
 
   return { payload, loading, error, refresh };
 }

@@ -17,6 +17,21 @@ export interface ExpectedRatioRow {
   sessionDate: string;
   shariahStatus: string | null;
   shariahLabel: string;
+  origin: "prior_close";
+  badge: string;
+}
+
+export interface OpeningSurpriseRow {
+  symbol: string;
+  name: string;
+  lastPrice: number;
+  changePercent: number;
+  liquidityMultiple: number | null;
+  badge: string;
+  origin: "opening_surprise";
+  reason: string;
+  shariahStatus: string | null;
+  shariahLabel: string;
 }
 
 export interface ExpectedRatiosResponse {
@@ -30,7 +45,9 @@ export interface ExpectedRatiosResponse {
   hint: string;
   disclaimer: string;
   scannedAt: string;
+  firstHour: boolean;
   data: ExpectedRatioRow[];
+  surprises: OpeningSurpriseRow[];
 }
 
 export function parseExpectedRatios(payload: unknown): ExpectedRatiosResponse {
@@ -39,6 +56,11 @@ export function parseExpectedRatios(payload: unknown): ExpectedRatiosResponse {
     ? body.data.map(parseRow).filter((row): row is ExpectedRatioRow => row != null)
     : [];
   data.sort((left, right) => right.confidence - left.confidence || right.expectedHigh - left.expectedHigh || left.symbol.localeCompare(right.symbol));
+  const listed = new Set(data.map((row) => row.symbol));
+  const surprises = Array.isArray(body.surprises)
+    ? body.surprises.map(parseSurprise).filter((row): row is OpeningSurpriseRow => row != null && !listed.has(row.symbol))
+    : [];
+  surprises.sort((left, right) => right.changePercent - left.changePercent || left.symbol.localeCompare(right.symbol));
   return {
     success: body.success !== false,
     sessionPhase: String(body.session_phase ?? ""),
@@ -50,7 +72,9 @@ export function parseExpectedRatios(payload: unknown): ExpectedRatiosResponse {
     hint: String(body.hint ?? ""),
     disclaimer: String(body.disclaimer ?? ""),
     scannedAt: String(body.scanned_at ?? ""),
+    firstHour: body.first_hour === true,
     data,
+    surprises,
   };
 }
 
@@ -76,14 +100,15 @@ function parseRow(raw: unknown): ExpectedRatioRow | null {
   const expectedHigh = toFiniteNumber(row.expected_high);
   const closePrice = toFiniteNumber(row.close_price);
   const trigger = String(row.trigger_price ?? "").trim();
-  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status))) return null;
+  const name = String(row.name ?? symbol);
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status), name)) return null;
   if (confidence == null || confidence < 75) return null;
   if (expectedLow == null || expectedHigh == null || expectedHigh < expectedLow || expectedHigh > 9.5) return null;
   if (closePrice == null || !trigger) return null;
   const label = String(row.expected_label ?? "").trim() || `+${expectedLow.toFixed(1)}% إلى +${expectedHigh.toFixed(1)}%`;
   return {
     symbol,
-    name: String(row.name ?? symbol),
+    name,
     confidence: Math.round(confidence),
     expectedLow,
     expectedHigh,
@@ -92,6 +117,32 @@ function parseRow(raw: unknown): ExpectedRatioRow | null {
     reason: String(row.reason ?? ""),
     closePrice,
     sessionDate: String(row.session_date ?? "").slice(0, 10),
+    shariahStatus: row.shariah_status ? String(row.shariah_status) : null,
+    shariahLabel: String(row.shariah_label ?? ""),
+    origin: "prior_close",
+    badge: String(row.badge ?? "").trim() || "مرشح إغلاق سابق",
+  };
+}
+
+function parseSurprise(raw: unknown): OpeningSurpriseRow | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const symbol = String(row.symbol ?? "").trim().toUpperCase();
+  const name = String(row.name ?? symbol);
+  const lastPrice = toFiniteNumber(row.last_price);
+  const changePercent = toFiniteNumber(row.change_percent);
+  const liquidity = toFiniteNumber(row.liquidity_multiple);
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status), name)) return null;
+  if (lastPrice == null || lastPrice <= 0 || changePercent == null || changePercent <= 0) return null;
+  return {
+    symbol,
+    name,
+    lastPrice,
+    changePercent,
+    liquidityMultiple: liquidity != null && liquidity > 0 ? liquidity : null,
+    badge: String(row.badge ?? "").trim() || "انطلاقة الساعة الأولى / مفاجأة افتتاحية",
+    origin: "opening_surprise",
+    reason: String(row.reason ?? ""),
     shariahStatus: row.shariah_status ? String(row.shariah_status) : null,
     shariahLabel: String(row.shariah_label ?? ""),
   };

@@ -3,7 +3,8 @@
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { ar } from "@/lib/ar";
-import type { ExpectedRatioRow, ExpectedRatiosResponse } from "@/lib/expectedRatios";
+import type { ExpectedRatioRow, ExpectedRatiosResponse, OpeningSurpriseRow } from "@/lib/expectedRatios";
+import { formatPrice } from "@/lib/liquidity";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 const MONTHS = [
@@ -35,6 +36,9 @@ export function ExpectedRatiosCard({
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
   const rows = (payload?.data ?? []).filter((row) => passesShariahFilter(row.symbol, shariahFilter));
+  const surprises = (payload?.surprises ?? []).filter(
+    (row) => passesShariahFilter(row.symbol, shariahFilter) && !rows.some((item) => item.symbol === row.symbol),
+  );
   const session = payload?.sessionDate ? arabicSessionDate(payload.sessionDate) : "";
 
   return (
@@ -47,19 +51,38 @@ export function ExpectedRatiosCard({
           {session ? ` · إغلاق ${session}` : ""}
         </p>
       </div>
-      {error && rows.length === 0 ? (
+      {error && rows.length === 0 && surprises.length === 0 ? (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
-      ) : loading && rows.length === 0 ? (
+      ) : loading && rows.length === 0 && surprises.length === 0 ? (
         <DataSkeleton kind="grid" rows={2} />
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 && surprises.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">
           {ar.expectedRatiosEmpty}
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-3 text-start md:grid-cols-2">
-          {rows.map((row) => (
-            <RatioCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
-          ))}
+        <div className="space-y-5">
+          {rows.length > 0 ? (
+            <div>
+              {surprises.length > 0 ? (
+                <h3 className="mb-3 text-sm font-bold text-sky-100">{ar.expectedRatiosPriorBadge}</h3>
+              ) : null}
+              <div className="grid grid-cols-1 gap-3 text-start md:grid-cols-2">
+                {rows.map((row) => (
+                  <RatioCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {surprises.length > 0 ? (
+            <div>
+              <h3 className="mb-3 text-sm font-bold text-amber-100">{ar.expectedRatiosSurpriseTitle}</h3>
+              <div className="grid grid-cols-1 gap-3 text-start md:grid-cols-2">
+                {surprises.map((row) => (
+                  <SurpriseCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
       )}
       <p className="mt-4 text-xs leading-relaxed text-zinc-500">{payload?.hint || ar.expectedRatiosHint}</p>
@@ -77,13 +100,47 @@ function RatioCard({
 }) {
   return (
     <article className="rounded-2xl border border-sky-500/25 bg-zinc-950/50 p-4 text-start">
-      <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 text-start">
-        <CompanyName symbol={row.symbol} name={row.name} align="start" />
-      </button>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 text-start">
+          <CompanyName symbol={row.symbol} name={row.name} align="start" />
+        </button>
+        <span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-100">
+          {row.badge || ar.expectedRatiosPriorBadge}
+        </span>
+      </div>
       <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
         <Metric label={ar.expectedRatiosConfidence} value={`${row.confidence}%`} tone="text-emerald-300" />
         <Metric label={ar.expectedRatiosGain} value={row.expectedLabel} tone="text-sky-200" />
         <Metric label={ar.expectedRatiosTrigger} value={row.triggerPrice} />
+      </dl>
+      {row.reason ? <p className="mt-3 text-xs leading-5 text-zinc-400">{row.reason}</p> : null}
+    </article>
+  );
+}
+
+function SurpriseCard({
+  row,
+  onOpen,
+}: {
+  row: OpeningSurpriseRow;
+  onOpen?: (company: { symbol: string; name: string }) => void;
+}) {
+  const move = `${row.changePercent > 0 ? "+" : ""}${row.changePercent.toFixed(2)}%`;
+  const liquidity = row.liquidityMultiple == null ? "—" : `${row.liquidityMultiple.toFixed(1)}×`;
+  return (
+    <article className="rounded-2xl border border-amber-400/30 bg-amber-500/5 p-4 text-start">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 text-start">
+          <CompanyName symbol={row.symbol} name={row.name} align="start" />
+        </button>
+        <span className="rounded-full border border-amber-300/40 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-100">
+          {row.badge || ar.expectedRatiosSurpriseTitle}
+        </span>
+      </div>
+      <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <Metric label={ar.expectedRatiosLivePrice} value={formatPrice(row.lastPrice)} tone="text-amber-100" />
+        <Metric label={ar.expectedRatiosSurge} value={move} tone="text-emerald-300" />
+        <Metric label={ar.expectedRatiosLiquidity} value={liquidity} />
       </dl>
       {row.reason ? <p className="mt-3 text-xs leading-5 text-zinc-400">{row.reason}</p> : null}
     </article>

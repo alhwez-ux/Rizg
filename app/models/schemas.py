@@ -592,6 +592,22 @@ class ExpectedRatioRow(BaseModel):
     session_date: str = ""
     shariah_status: str | None = None
     shariah_label: str = ""
+    origin: str = "prior_close"
+    badge: str = "مرشح إغلاق سابق"
+    factors: dict[str, float] = Field(default_factory=dict)
+
+
+class OpeningSurpriseRow(BaseModel):
+    symbol: str
+    name: str
+    last_price: float = Field(gt=0)
+    change_percent: float
+    liquidity_multiple: float | None = None
+    badge: str = "انطلاقة الساعة الأولى / مفاجأة افتتاحية"
+    origin: str = "opening_surprise"
+    reason: str = ""
+    shariah_status: str | None = None
+    shariah_label: str = ""
 
 
 class ExpectedRatiosResponse(BaseModel):
@@ -605,7 +621,9 @@ class ExpectedRatiosResponse(BaseModel):
     hint: str = ""
     disclaimer: str = ""
     scanned_at: str
+    first_hour: bool = False
     data: list[ExpectedRatioRow] = Field(default_factory=list)
+    surprises: list[OpeningSurpriseRow] = Field(default_factory=list)
 
 
 class OpeningBreakoutRow(BaseModel):

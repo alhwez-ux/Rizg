@@ -9,8 +9,10 @@ from app.models.schemas import (
     OpeningBreakoutResponse,
 )
 from app.services.daily_opportunities import scan_daily_opportunities
-from app.services.expected_ratio_store import save_expected_snapshot
-from app.services.expected_ratios import scan_expected_ratios
+from app.services.expected_calibration import learn
+from app.services.expected_ratio_store import load_expected_snapshot, save_expected_snapshot
+from app.services.expected_ratios import completed_session_changes, scan_expected_ratios
+from app.services.shariah import is_debt_instrument, is_prohibited
 from app.services.intraday_scalp import scan_intraday_scalps
 from app.services.opening_breakout import scan_opening_breakout
 from app.services.tasi_clock import now_riyadh, session_phase
@@ -54,11 +56,30 @@ async def get_expected_ratios(
     """Next-session gain ranking from the last completed close. No live quote fetch."""
 
     feed = getattr(request.app.state, "tickchart", None)
+    previous = load_expected_snapshot()
     payload = scan_expected_ratios(feed, pure_only=False)
+    if payload.get("session_phase") in {"closed", "weekend"} and isinstance(previous, dict):
+        outcome_day = str(payload.get("session_date") or "")[:10]
+        previous_day = str(previous.get("session_date") or "")[:10]
+        if previous_day and previous_day != outcome_day:
+            symbols = [str(row.get("symbol") or "") for row in previous.get("rows") or [] if isinstance(row, dict)]
+            try:
+                learn(
+                    previous.get("rows") or [],
+                    completed_session_changes(feed, symbols, outcome_day),
+                    outcome_session=outcome_day,
+                )
+            except OSError:
+                pass
     if payload.get("data"):
         save_expected_snapshot(payload)
     if pure_only:
-        payload["data"] = [row for row in payload["data"] if row.get("shariah_status") == "PURE"]
+        payload["data"] = [row for row in payload["data"] if _row_allowed(row, pure_only=True)]
+        payload["surprises"] = [row for row in payload.get("surprises") or [] if _row_allowed(row, pure_only=True)]
+        payload["count"] = len(payload["data"])
+    else:
+        payload["data"] = [row for row in payload["data"] if _row_allowed(row, pure_only=False)]
+        payload["surprises"] = [row for row in payload.get("surprises") or [] if _row_allowed(row, pure_only=False)]
         payload["count"] = len(payload["data"])
     return ExpectedRatiosResponse.model_validate(payload)
 
@@ -86,6 +107,15 @@ async def get_intraday_scalps(
     await warm_public_quotes(feed)
     payload = scan_intraday_scalps(feed, pure_only=pure_only)
     return IntradayScalpResponse.model_validate(payload)
+
+
+def _row_allowed(row: dict, *, pure_only: bool) -> bool:
+    symbol = str(row.get("symbol") or "")
+    if is_prohibited(symbol) or is_debt_instrument(symbol, str(row.get("name") or "")):
+        return False
+    if pure_only and row.get("shariah_status") != "PURE":
+        return False
+    return True
 
 
 def _cached_recommendations(feed: object) -> list[dict] | None:

@@ -56,6 +56,20 @@ const parsed = parseExpectedRatios({
       shariah_label: "محرم",
     },
     {
+      symbol: "1120",
+      name: "صكوك الراجحي",
+      confidence: 96,
+      expected_low: 4.0,
+      expected_high: 7.0,
+      expected_label: "+4.0% إلى +7.0%",
+      trigger_price: "67.00",
+      reason: "يجب استبعاده",
+      close_price: 66.0,
+      session_date: "2026-11-26",
+      shariah_status: "PURE",
+      shariah_label: "نقي",
+    },
+    {
       symbol: "2010",
       name: "سابك",
       confidence: 62,
@@ -67,6 +81,35 @@ const parsed = parseExpectedRatios({
       close_price: 49.5,
     },
   ],
+  first_hour: true,
+  surprises: [
+    {
+      symbol: "1211",
+      name: "معادن",
+      last_price: 48.5,
+      change_percent: 4.2,
+      liquidity_multiple: 2.4,
+      badge: "انطلاقة الساعة الأولى / مفاجأة افتتاحية",
+      origin: "opening_surprise",
+      reason: "ارتفع 4.2% مع سيولة 2.4× في الساعة الأولى",
+      shariah_status: "MIXED",
+    },
+    {
+      symbol: "5274",
+      name: "صكوك",
+      last_price: 100,
+      change_percent: 3,
+      liquidity_multiple: 2,
+      shariah_status: "MIXED",
+    },
+    {
+      symbol: "1120",
+      name: "الراجحي",
+      last_price: 70,
+      change_percent: 5,
+      liquidity_multiple: 3,
+    },
+  ],
 });
 
 assert.equal(parsed.data.length, 2);
@@ -76,5 +119,11 @@ assert.equal(parsed.data[0].confidence, 92);
 assert.equal(parsed.data[0].expectedLabel, "+5.8% إلى +9.5%");
 assert.equal(parsed.data[0].triggerPrice, "66.40");
 assert.equal(parsed.data[1].symbol, "2222");
+assert.equal(parsed.data[0].badge, "مرشح إغلاق سابق");
+assert.equal(parsed.surprises.length, 1);
+assert.equal(parsed.surprises[0].symbol, "1211");
+assert.equal(parsed.surprises[0].lastPrice, 48.5);
+assert.equal(parsed.surprises[0].badge, "انطلاقة الساعة الأولى / مفاجأة افتتاحية");
+assert.equal(parsed.firstHour, true);
 assert.equal(parsed.sessionDate, "2026-11-26");
 assert.equal(parsed.minConfidence, 75);

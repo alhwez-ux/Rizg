@@ -174,5 +174,163 @@ def test_saved_expected_snapshot_drops_prohibited(tmp_path) -> None:
     assert [row["symbol"] for row in reloaded["rows"]] == ["2222"]
 
 
+def test_coiling_setup_clears_75_without_a_tight_final_bar() -> None:
+    coiled = score_snapshot(_footprint("1120", bars=_coil_bars(), **_coil_today()))
+    expanded = score_snapshot(_footprint("1120", bars=_wide_bars(), **_coil_today()))
+    assert coiled is not None and expanded is not None
+    assert coiled["confidence"] >= 75
+    assert expanded["confidence"] < 75
+    assert coiled["confidence"] >= expanded["confidence"] + 10
+    assert "انضغاط سعري" in coiled["reason"]
+
+
+def test_late_session_accumulation_is_not_rejected_for_a_quiet_close() -> None:
+    row = score_snapshot(
+        _footprint(
+            "1120",
+            close=49.5,
+            high=49.7,
+            low=46.0,
+            open=48.4,
+            volume=1_800_000,
+            change_percent=0.6,
+        )
+    )
+    assert row is not None
+    assert row["confidence"] >= 75
+    assert "تجميع آخر الجلسة" in row["reason"]
+
+
+def test_debt_and_sukuk_names_never_score() -> None:
+    assert score_snapshot(_footprint("5274")) is None
+    assert score_snapshot(_footprint("1120", name="صكوك الراجحي")) is None
+
+
+def test_first_hour_surprise_stays_out_of_the_prior_close_list() -> None:
+    moment = datetime(2026, 11, 29, 10, 15, tzinfo=TASI_TZ)
+    quotes = [
+        _surge("1150", 22.4, 4.6, "2026-11-29"),
+        _surge("1120", 55.0, 8.0, "2026-11-29"),
+        _surge("1010", 30.0, 6.0, "2026-11-29"),
+        _surge("5274", 101.0, 4.0, "2026-11-29"),
+        _surge("2222", 28.0, 3.0, "2026-11-26"),
+        {**_surge("1211", 48.0, 0.4, "2026-11-29"), "volume_ratio": 3.0},
+    ]
+    payload = scan_expected_ratios(
+        snapshots=[_footprint("2222"), _footprint("1120")],
+        live_quotes=quotes,
+        moment=moment,
+    )
+    assert payload["first_hour"] is True
+    assert {row["symbol"] for row in payload["data"]} == {"1120", "2222"}
+    prior = next(row for row in payload["data"] if row["symbol"] == "1120")
+    assert prior["badge"] == "مرشح إغلاق سابق"
+    assert prior["close_price"] == 49.2
+    assert [row["symbol"] for row in payload["surprises"]] == ["1150"]
+    surprise = payload["surprises"][0]
+    assert surprise["last_price"] == 22.4
+    assert surprise["badge"] == "انطلاقة الساعة الأولى / مفاجأة افتتاحية"
+    assert surprise["origin"] == "opening_surprise"
+
+    pure = scan_expected_ratios(
+        snapshots=[_footprint("2222"), _footprint("1120")],
+        live_quotes=quotes,
+        pure_only=True,
+        moment=moment,
+    )
+    assert [row["symbol"] for row in pure["data"]] == ["1120"]
+    assert [row["symbol"] for row in pure["surprises"]] == ["1150"]
+
+    later = scan_expected_ratios(
+        snapshots=[_footprint("2222"), _footprint("1120")],
+        live_quotes=quotes,
+        moment=datetime(2026, 11, 29, 10, 31, tzinfo=TASI_TZ),
+    )
+    assert later["first_hour"] is False
+    assert later["surprises"] == []
+    assert later["data"][0]["close_price"] == 49.2
+
+
+def test_calibration_nudges_weights_inside_the_base_band(tmp_path) -> None:
+    from app.services.expected_calibration import BASE_WEIGHTS, learn, load_weights
+
+    path = tmp_path / "calibration.json"
+    rows = [
+        {"symbol": "1120", "factors": {"clv": 1.0, "rvol": 0.2, "vcp": 0.1, "proximity": 0.4, "fundamental": 1.0}},
+        {"symbol": "1211", "factors": {"clv": 0.9, "rvol": 0.2, "vcp": 0.1, "proximity": 0.3, "fundamental": 0.8}},
+        {"symbol": "2222", "factors": {"clv": 0.1, "rvol": 0.9, "vcp": 1.0, "proximity": 0.2, "fundamental": 0.4}},
+        {"symbol": "2280", "factors": {"clv": 0.0, "rvol": 0.8, "vcp": 0.9, "proximity": 0.2, "fundamental": 0.3}},
+    ]
+    outcomes = {"1120": 4.2, "1211": 3.1, "2222": -1.4, "2280": -0.6}
+    updated = learn(rows, outcomes, outcome_session="2026-11-29", path=path)
+    assert updated is not None
+    assert abs(sum(updated.values()) - 100) < 0.2
+    for factor, base in BASE_WEIGHTS.items():
+        assert base * 0.70 - 0.01 <= updated[factor] <= base * 1.35 + 0.01
+    assert updated["clv"] > BASE_WEIGHTS["clv"]
+    assert updated["vcp"] < BASE_WEIGHTS["vcp"]
+    again = learn(rows, outcomes, outcome_session="2026-11-29", path=path)
+    assert again == updated
+    assert learn(rows[:1], {"1120": 4.0}, outcome_session="2026-11-30", path=path) is None
+    assert load_weights(path) == updated
+
+
+def _coil_today() -> dict:
+    return {
+        "close": 49.0,
+        "high": 50.0,
+        "low": 46.0,
+        "open": 48.2,
+        "volume": 1_450_000,
+        "change_percent": 1.4,
+    }
+
+
+def _coil_bars() -> list[dict]:
+    bars: list[dict] = []
+    start = date(2026, 10, 1)
+    for index in range(16):
+        tight = index >= 13
+        bars.append(
+            {
+                "date": (start + timedelta(days=index)).isoformat(),
+                "open": 48.6 if tight else 48.0,
+                "high": 49.2 if tight else 50.0,
+                "low": 48.2 if tight else 46.0,
+                "close": 48.8 if tight else 48.0,
+                "volume": 1_000_000,
+            }
+        )
+    return bars
+
+
+def _wide_bars() -> list[dict]:
+    bars: list[dict] = []
+    start = date(2026, 10, 1)
+    for index in range(16):
+        bars.append(
+            {
+                "date": (start + timedelta(days=index)).isoformat(),
+                "open": 48.0,
+                "high": 50.0,
+                "low": 46.0,
+                "close": 48.0,
+                "volume": 1_000_000,
+            }
+        )
+    return bars
+
+
+def _surge(symbol: str, price: float, change: float, session_date: str) -> dict:
+    return {
+        "symbol": symbol,
+        "last_price": price,
+        "change_percent": change,
+        "volume_ratio": 2.4,
+        "session_date": session_date,
+        "open": round(price / (1 + change / 100), 2),
+    }
+
+
 def _after_close() -> datetime:
     return datetime(2026, 11, 26, 16, 0, tzinfo=TASI_TZ)

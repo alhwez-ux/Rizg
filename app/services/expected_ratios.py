@@ -11,10 +11,12 @@ from typing import Any, Mapping
 
 from app.models.screener import is_tasi_main_symbol
 from app.services.fundamental_alignment import judge, load_paper
+from app.services.expected_calibration import BASE_WEIGHTS, load_weights
 from app.services.shariah import (
     MAX_DEBT_RATIO,
     classified_status,
     company_name_for,
+    is_debt_instrument,
     is_prohibited,
     is_pure,
     shariah_label,
@@ -23,20 +25,32 @@ from app.services.tasi_clock import latest_completed_session, now_riyadh, phase_
 
 MIN_CONFIDENCE = 75
 SCAN_LIMIT = 15
+SURPRISE_LIMIT = 8
 CLV_FULL = 0.80
+LATE_CLV = 0.78
+LATE_RVOL = 1.3
 RVOL_LOW = 1.5
 RVOL_HIGH = 3.0
 CHANGE_LOW = 1.5
 CHANGE_HIGH = 5.0
-PROXIMITY = 0.025
+PROXIMITY = 0.040
 DAILY_LIMIT = 9.5
 DISTRESS_PENALTY = 28.0
+SURGE_CHANGE = 2.0
+SURGE_FROM_OPEN = 1.6
+SURGE_RVOL = 1.8
+SURGE_VOLUME_SHARE = 0.30
+FIRST_HOUR_SHARE = 1.0 / 6.0
+FIRST_HOUR_END = (10, 30)
 
-WEIGHT_CLV = 30.0
-WEIGHT_RVOL = 25.0
-WEIGHT_VCP = 20.0
-WEIGHT_PROXIMITY = 15.0
-WEIGHT_FUNDAMENTAL = 10.0
+PRIOR_BADGE = "مرشح إغلاق سابق"
+SURPRISE_BADGE = "انطلاقة الساعة الأولى / مفاجأة افتتاحية"
+
+WEIGHT_CLV = BASE_WEIGHTS["clv"]
+WEIGHT_RVOL = BASE_WEIGHTS["rvol"]
+WEIGHT_VCP = BASE_WEIGHTS["vcp"]
+WEIGHT_PROXIMITY = BASE_WEIGHTS["proximity"]
+WEIGHT_FUNDAMENTAL = BASE_WEIGHTS["fundamental"]
 
 DISCLAIMER = "البيانات المعروضة للاستشراف والتحليل فقط، وليست توصية مالية معتمدة للشراء أو البيع."
 FRESH_HINT = "تُحدَّث من إغلاق الجلسة. القراءة تقدير تحليلي لنسب الغد، وليست توصية شراء أو بيع."
@@ -47,25 +61,40 @@ def scan_expected_ratios(
     feed: Any = None,
     *,
     snapshots: list[Mapping[str, Any]] | None = None,
+    live_quotes: list[Mapping[str, Any]] | None = None,
     pure_only: bool = False,
     moment: datetime | None = None,
+    weights: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     """Rank names at or above 75% confidence for the next session."""
 
     current = now_riyadh(moment)
     phase = session_phase(current)
+    active_weights = dict(weights or load_weights())
     source = snapshots if snapshots is not None else _snapshots_from_feed(feed, current)
     rows: list[dict[str, Any]] = []
     for item in source:
         if not isinstance(item, Mapping):
             continue
-        scored = score_snapshot(item, pure_only=pure_only)
+        scored = score_snapshot(item, pure_only=pure_only, weights=active_weights)
         if scored is None or int(scored["confidence"]) < MIN_CONFIDENCE:
             continue
         rows.append(scored)
     rows.sort(key=lambda row: (-int(row["confidence"]), -float(row["expected_high"]), str(row["symbol"])))
     picked = rows[:SCAN_LIMIT]
     session_live = phase in {"preopen", "open", "auction"}
+    first_hour = _in_first_hour(current)
+    surprises = (
+        _opening_surprises(
+            feed,
+            live_quotes,
+            {str(row["symbol"]) for row in picked},
+            pure_only=pure_only,
+            today=current.date().isoformat(),
+        )
+        if first_hour
+        else []
+    )
     return {
         "success": True,
         "session_phase": phase,
@@ -74,18 +103,26 @@ def scan_expected_ratios(
         "source": "eod",
         "count": len(picked),
         "min_confidence": MIN_CONFIDENCE,
+        "first_hour": first_hour,
         "hint": LOCKED_HINT if session_live else FRESH_HINT,
         "disclaimer": DISCLAIMER,
         "scanned_at": current.isoformat(),
         "data": picked,
+        "surprises": surprises,
     }
 
 
-def score_snapshot(snapshot: Mapping[str, Any], *, pure_only: bool = False) -> dict[str, Any] | None:
+def score_snapshot(
+    snapshot: Mapping[str, Any],
+    *,
+    pure_only: bool = False,
+    weights: Mapping[str, float] | None = None,
+) -> dict[str, Any] | None:
     """Weighted confidence for one completed session. None when the name is out of scope."""
 
     symbol = str(snapshot.get("symbol") or "").strip().upper()
-    if not symbol or not is_tasi_main_symbol(symbol) or is_prohibited(symbol):
+    name = str(snapshot.get("name") or company_name_for(symbol) or symbol)
+    if not symbol or not is_tasi_main_symbol(symbol) or is_prohibited(symbol) or is_debt_instrument(symbol, name):
         return None
     if pure_only and not is_pure(symbol):
         return None
@@ -106,21 +143,24 @@ def score_snapshot(snapshot: Mapping[str, Any], *, pure_only: bool = False) -> d
     clv = _close_location(close, high, low)
     clv_factor = _clv_factor(clv)
     rvol = _relative_volume(volume, bars)
-    rvol_factor = _rvol_factor(rvol, change)
+    rvol_factor = _rvol_factor(rvol, change, clv)
     atr = _atr14(bars)
-    vcp_factor = _vcp_factor(high, low, atr)
+    coil = _coil_factor(bars)
+    vcp_factor = max(_bar_contraction(high, low, atr), coil)
     resistance_20 = _resistance(bars, 20)
     resistance_50 = _resistance(bars, 50)
     above_value = _above_session_value(close, vwap, opened)
     proximity_factor = _proximity_factor(close, resistance_20, resistance_50, above_value)
     fund_factor, penalty = _fundamental_factor(symbol, snapshot)
+    scale = weights or BASE_WEIGHTS
+    late_accumulation = _late_accumulation(clv, rvol, change, rvol_factor)
 
     raw = (
-        clv_factor * WEIGHT_CLV
-        + rvol_factor * WEIGHT_RVOL
-        + vcp_factor * WEIGHT_VCP
-        + proximity_factor * WEIGHT_PROXIMITY
-        + fund_factor * WEIGHT_FUNDAMENTAL
+        clv_factor * float(scale.get("clv", WEIGHT_CLV))
+        + rvol_factor * float(scale.get("rvol", WEIGHT_RVOL))
+        + vcp_factor * float(scale.get("vcp", WEIGHT_VCP))
+        + proximity_factor * float(scale.get("proximity", WEIGHT_PROXIMITY))
+        + fund_factor * float(scale.get("fundamental", WEIGHT_FUNDAMENTAL))
         - penalty
     )
     confidence = _clamp_score(raw)
@@ -129,17 +169,26 @@ def score_snapshot(snapshot: Mapping[str, Any], *, pure_only: bool = False) -> d
     status = classified_status(symbol)
     return {
         "symbol": symbol,
-        "name": str(snapshot.get("name") or company_name_for(symbol) or symbol),
+        "name": name,
         "confidence": confidence,
         "expected_low": expected_low,
         "expected_high": expected_high,
         "expected_label": f"+{expected_low:.1f}% إلى +{expected_high:.1f}%",
         "trigger_price": f"{trigger:.2f}",
-        "reason": _reason(clv, rvol, change, vcp_factor, proximity_factor),
+        "reason": _reason(clv, rvol, change, vcp_factor, proximity_factor, late_accumulation, coil),
         "close_price": round(close, 2),
         "session_date": str(snapshot.get("session_date") or "")[:10],
         "shariah_status": status,
         "shariah_label": shariah_label(symbol),
+        "origin": "prior_close",
+        "badge": PRIOR_BADGE,
+        "factors": {
+            "clv": round(clv_factor, 3),
+            "rvol": round(rvol_factor, 3),
+            "vcp": round(vcp_factor, 3),
+            "proximity": round(proximity_factor, 3),
+            "fundamental": round(fund_factor, 3),
+        },
     }
 
 
@@ -298,12 +347,26 @@ def _relative_volume(volume: float, bars: list[Mapping[str, Any]]) -> float | No
     return volume / average
 
 
-def _rvol_factor(rvol: float | None, change: float | None) -> float:
-    if rvol is None or change is None or change < 0 or change >= 8.0:
+def _rvol_factor(rvol: float | None, change: float | None, clv: float | None) -> float:
+    if rvol is None or change is None or change < -0.4 or change >= 8.0:
         return 0.0
     volume_score = _band(rvol, RVOL_LOW, RVOL_HIGH, 0.5)
     change_score = _band(change, CHANGE_LOW, CHANGE_HIGH, 1.5)
+    if clv is not None and clv >= LATE_CLV and rvol >= LATE_RVOL and -0.2 <= change < CHANGE_LOW:
+        change_score = max(change_score, 0.85)
     return volume_score * change_score
+
+
+def _late_accumulation(clv: float | None, rvol: float | None, change: float | None, rvol_factor: float) -> bool:
+    return bool(
+        rvol_factor > 0
+        and clv is not None
+        and clv >= LATE_CLV
+        and rvol is not None
+        and rvol >= LATE_RVOL
+        and change is not None
+        and -0.2 <= change < CHANGE_LOW
+    )
 
 
 def _band(value: float, low: float, high: float, fade: float) -> float:
@@ -340,7 +403,7 @@ def _atr14(bars: list[Mapping[str, Any]]) -> float | None:
     return sum(sample) / len(sample)
 
 
-def _vcp_factor(high: float | None, low: float | None, atr: float | None) -> float:
+def _bar_contraction(high: float | None, low: float | None, atr: float | None) -> float:
     if high is None or low is None or atr is None or atr <= 0 or high <= low:
         return 0.0
     ratio = (high - low) / atr
@@ -349,6 +412,38 @@ def _vcp_factor(high: float | None, low: float | None, atr: float | None) -> flo
     if ratio >= 1.15:
         return 0.0
     return (1.15 - ratio) / (1.15 - 0.70)
+
+
+def _coil_factor(bars: list[Mapping[str, Any]]) -> float:
+    """Credit a multi-day contraction even when the latest bar has already widened."""
+
+    ranges: list[float] = []
+    for bar in bars[-12:]:
+        span = _bar_range(bar)
+        if span is not None:
+            ranges.append(span)
+    if len(ranges) < 8:
+        return 0.0
+    window = ranges[-8:]
+    base = window[:-3]
+    recent = window[-3:]
+    ordered = sorted(base)
+    baseline = ordered[len(ordered) // 2]
+    if baseline <= 0:
+        return 0.0
+    if all(span <= baseline * 0.72 for span in recent):
+        return 1.0
+    if all(span <= baseline * 0.90 for span in recent):
+        return 0.65
+    return 0.0
+
+
+def _bar_range(bar: Mapping[str, Any]) -> float | None:
+    high = _positive(bar.get("high"))
+    low = _positive(bar.get("low"))
+    if high is None or low is None or high <= low:
+        return None
+    return high - low
 
 
 def _resistance(bars: list[Mapping[str, Any]], window: int) -> float | None:
@@ -385,7 +480,7 @@ def _proximity_factor(
         gap = (level - close) / level
         if gap < -0.004 or gap > PROXIMITY:
             continue
-        best = max(best, 1.0 - (max(gap, 0.0) / PROXIMITY) * 0.3)
+        best = max(best, 1.0 - (max(gap, 0.0) / PROXIMITY) * 0.45)
     return best
 
 
@@ -445,6 +540,8 @@ def _reason(
     change: float | None,
     vcp_factor: float,
     proximity_factor: float,
+    late_accumulation: bool = False,
+    coil: float = 0.0,
 ) -> str:
     parts: list[str] = []
     if clv is not None and clv >= CLV_FULL:
@@ -460,13 +557,160 @@ def _reason(
         parts.append(f"سيولة تجميعية {rvol:.1f}x")
     elif rvol is not None and rvol >= RVOL_LOW:
         parts.append(f"حجم نسبي {rvol:.1f}x")
-    if vcp_factor >= 0.85:
+    if late_accumulation:
+        parts.append("تجميع آخر الجلسة")
+    if vcp_factor >= 0.85 and coil < 0.65:
         parts.append("نطاق متقلص")
+    elif coil >= 0.65:
+        parts.append("انضغاط سعري")
     elif proximity_factor >= 0.7:
         parts.append("قرب المقاومة وفوق متوسط الجلسة")
     if not parts:
         parts.append("بصمة ما قبل الاختراق")
     return " + ".join(parts[:3])
+
+
+def completed_session_changes(feed: Any, symbols: list[str], day: str) -> dict[str, float]:
+    """Percent change of a finished session, taken from that session's close."""
+
+    target = str(day or "")[:10]
+    if feed is None or len(target) < 10:
+        return {}
+    found: dict[str, float] = {}
+    for symbol in symbols:
+        history = [item for item in _history(feed, symbol) if isinstance(item, Mapping)]
+        closes: list[tuple[str, float]] = []
+        for item in history:
+            session_day = str(item.get("date") or "")[:10]
+            close = _positive(item.get("close"))
+            if len(session_day) < 10 or close is None or session_day > target:
+                continue
+            closes.append((session_day, close))
+        closes.sort(key=lambda item: item[0])
+        if len(closes) < 2 or closes[-1][0] != target or closes[-2][1] <= 0:
+            continue
+        found[str(symbol).strip().upper()] = ((closes[-1][1] - closes[-2][1]) / closes[-2][1]) * 100.0
+    return found
+
+
+def _in_first_hour(moment: datetime) -> bool:
+    phase = session_phase(moment)
+    if phase not in {"preopen", "open"}:
+        return False
+    clock = moment.timetz().replace(tzinfo=None)
+    return (clock.hour, clock.minute) < FIRST_HOUR_END
+
+
+def _opening_surprises(
+    feed: Any,
+    live_quotes: list[Mapping[str, Any]] | None,
+    listed: set[str],
+    *,
+    pure_only: bool,
+    today: str,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for quote in _live_rows(feed, live_quotes):
+        scored = _surprise_row(quote, listed, pure_only=pure_only, today=today, feed=feed if live_quotes is None else None)
+        if scored is not None:
+            rows.append(scored)
+    rows.sort(key=lambda row: (-float(row["change_percent"]), -float(row["liquidity_multiple"] or 0), str(row["symbol"])))
+    return rows[:SURPRISE_LIMIT]
+
+
+def _live_rows(feed: Any, live_quotes: list[Mapping[str, Any]] | None) -> list[Mapping[str, Any]]:
+    if live_quotes is not None:
+        return [row for row in live_quotes if isinstance(row, Mapping)]
+    rows: list[dict[str, Any]] = []
+    for symbol in _symbols(feed):
+        quote = _quote(feed, symbol)
+        if not quote:
+            continue
+        quote["symbol"] = quote.get("symbol") or symbol
+        rows.append(quote)
+    return rows
+
+
+def _surprise_row(
+    quote: Mapping[str, Any],
+    listed: set[str],
+    *,
+    pure_only: bool,
+    today: str,
+    feed: Any,
+) -> dict[str, Any] | None:
+    symbol = str(quote.get("symbol") or "").strip().upper()
+    name = str(quote.get("name") or company_name_for(symbol) or symbol)
+    if (
+        not symbol
+        or symbol in listed
+        or not is_tasi_main_symbol(symbol)
+        or is_prohibited(symbol)
+        or is_debt_instrument(symbol, name)
+        or (pure_only and not is_pure(symbol))
+    ):
+        return None
+    if str(quote.get("session_date") or "")[:10] != today:
+        return None
+    price = _shown_live_price(feed, symbol) if feed is not None else None
+    if price is None:
+        price = _positive(quote.get("last_price"))
+    if price is None:
+        return None
+    change = _number(quote.get("change_percent"))
+    previous = _positive(quote.get("prev_close"))
+    if change is None and previous:
+        change = ((price - previous) / previous) * 100.0
+    opened = _positive(quote.get("open") or quote.get("session_open"))
+    from_open = ((price - opened) / opened) * 100.0 if opened else None
+    price_surge = (change is not None and change >= SURGE_CHANGE) or (from_open is not None and from_open >= SURGE_FROM_OPEN)
+    if not price_surge or change is None or change <= 0:
+        return None
+    multiple = _liquidity_multiple(quote, feed, symbol)
+    if multiple is None or multiple < SURGE_RVOL:
+        return None
+    status = classified_status(symbol)
+    return {
+        "symbol": symbol,
+        "name": name,
+        "last_price": round(price, 2),
+        "change_percent": round(change, 2),
+        "liquidity_multiple": round(multiple, 2),
+        "badge": SURPRISE_BADGE,
+        "origin": "opening_surprise",
+        "reason": f"ارتفع {change:.1f}% مع سيولة {multiple:.1f}× في الساعة الأولى",
+        "shariah_status": status,
+        "shariah_label": shariah_label(symbol),
+    }
+
+
+def _shown_live_price(feed: Any, symbol: str) -> float | None:
+    shower = getattr(feed, "_shown_price", None)
+    if not callable(shower):
+        return None
+    try:
+        return _positive(shower(symbol))
+    except Exception:
+        return None
+
+
+def _liquidity_multiple(quote: Mapping[str, Any], feed: Any, symbol: str) -> float | None:
+    ratio = _number(quote.get("volume_ratio"))
+    if ratio is not None and ratio >= SURGE_RVOL:
+        return ratio
+    volume = _positive(quote.get("volume") or quote.get("session_volume"))
+    average = _positive(quote.get("avg_volume"))
+    if average is None and feed is not None:
+        volumes = [_positive(bar.get("volume")) for bar in _history(feed, symbol)[-20:] if isinstance(bar, Mapping)]
+        sample = [value for value in volumes if value]
+        if len(sample) >= 10:
+            average = sum(sample) / len(sample)
+    if volume is None or average is None or average <= 0:
+        return None
+    share = volume / average
+    if share < SURGE_VOLUME_SHARE:
+        return None
+    return share / FIRST_HOUR_SHARE
 
 
 def _clamp_score(value: float) -> int:
