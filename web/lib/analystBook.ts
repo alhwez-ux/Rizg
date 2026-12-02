@@ -47,7 +47,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     target_price: 31.5,
     stop_loss: 26.4,
     timeframe: "شهران",
-    valid_until: "2026-11-30",
+    valid_until: "2027-03-31",
     note: "هدف فوق الدخول ووقف تحته",
   },
   {
@@ -57,7 +57,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     target_price: 30.8,
     stop_loss: 25.6,
     timeframe: "6 أسابيع",
-    valid_until: "2026-11-15",
+    valid_until: "2027-03-31",
     note: "خطة شراء متوسطة",
   },
   {
@@ -67,7 +67,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     target_price: 29.4,
     stop_loss: 25.1,
     timeframe: "شهر",
-    valid_until: "2026-10-30",
+    valid_until: "2027-03-31",
     note: "سهم مختلط — يختفي عند تفعيل فلتر النقي",
   },
   {
@@ -99,6 +99,56 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     timeframe: "شهر",
     valid_until: "2026-12-31",
     note: "محرم — يجب ألا يظهر",
+  },
+  {
+    symbol: "1211",
+    houses: ["جدوى للاستثمار", "الأهلي كابيتال"],
+    entry_price: 48.5,
+    target_price: 54.0,
+    stop_loss: 45.8,
+    timeframe: "3 أشهر",
+    valid_until: "2027-03-31",
+    note: "خطة شراء على السهم المختلط",
+  },
+  {
+    symbol: "2280",
+    houses: ["البلاد المالية", "دراية المالية"],
+    entry_price: 52.0,
+    target_price: 58.4,
+    stop_loss: 49.2,
+    timeframe: "شهران",
+    valid_until: "2027-03-31",
+    note: "إجماع شراء",
+  },
+  {
+    symbol: "4030",
+    houses: ["الراجحي المالية"],
+    entry_price: 27.4,
+    target_price: 31.0,
+    stop_loss: 25.8,
+    timeframe: "6 أسابيع",
+    valid_until: "2027-03-31",
+    note: "هدف فوق الدخول ووقف تحته",
+  },
+  {
+    symbol: "7010",
+    houses: ["الجزيرة كابيتال", "الرياض المالية"],
+    entry_price: 42.0,
+    target_price: 47.5,
+    stop_loss: 39.6,
+    timeframe: "3 أشهر",
+    valid_until: "2027-03-31",
+    note: "خطة شراء متوسطة",
+  },
+  {
+    symbol: "2020",
+    houses: ["الأهلي كابيتال"],
+    entry_price: 118.0,
+    target_price: 131.0,
+    stop_loss: 111.5,
+    timeframe: "شهر",
+    valid_until: "2027-03-31",
+    note: "سهم مختلط — يختفي عند تفعيل فلتر النقي",
   },
 ];
 
@@ -217,7 +267,10 @@ function reportPlans(item: AnalystBookPick, today: string, start: string, pureOn
   if (pureOnly && !isPureStock(symbol)) return null;
   const stance = (item.stance || (side === "buy" ? "buy" : "")).trim().toLowerCase();
   if (side === "exit" ? !EXIT_STANCES.has(stance) : stance !== "buy" && stance !== "entry") return null;
-  const published = (item.published_on || "").slice(0, 10);
+  let published = (item.published_on || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(published) && side === "buy" && item.valid_until >= today) {
+    published = today;
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(published) || published < start || published > today) return null;
   const houses = item.houses.map((name) => name.trim()).filter(Boolean);
   if (!houses.length) return null;
