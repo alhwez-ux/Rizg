@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
@@ -8,9 +8,9 @@ import { useCorrectionRadar } from "@/hooks/useCorrectionRadar";
 import { ar } from "@/lib/ar";
 import {
   sortCorrectionRows,
-  type CorrectionAlertSort,
   type CorrectionKind,
   type CorrectionRadarRow,
+  type CorrectionSort,
 } from "@/lib/correctionRadar";
 import { formatPrice } from "@/lib/liquidity";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
@@ -21,6 +21,39 @@ const BADGE_TONE: Record<CorrectionKind, string> = {
   approach: "border-orange-400/50 bg-orange-500/15 text-orange-100",
   rebound: "border-emerald-400/50 bg-emerald-500/15 text-emerald-100",
 };
+
+const SORT_CLASS =
+  "h-6 max-w-[7.5rem] cursor-pointer rounded-md border border-zinc-700 bg-zinc-950 px-1 text-[10px] font-semibold text-zinc-200 outline-none focus:border-orange-400/70 sm:max-w-[8.5rem]";
+
+function ColumnSort({ label, children }: { label: string; children: ReactNode }) {
+  return <span className="inline-flex max-w-full flex-wrap items-center gap-1">{label}{children}</span>;
+}
+
+function SortMenu({
+  id,
+  label,
+  value,
+  onChange,
+  children,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <select id={id} aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} className={SORT_CLASS}>
+      {children}
+    </select>
+  );
+}
+
+function ariaSort(sort: CorrectionSort, column: "company" | "price" | "alert"): "none" | "ascending" | "descending" {
+  if (sort.column !== column) return "none";
+  if (sort.column === "alert") return sort.mode === "desc" ? "descending" : "ascending";
+  return sort.direction === "desc" ? "descending" : "ascending";
+}
 
 function AlertBadge({ row }: { row: CorrectionRadarRow }) {
   const label = row.signal_kind === "approach" ? ar.correctionApproach : ar.correctionRebound;
@@ -40,7 +73,7 @@ export function CorrectionRadarCard({
 }) {
   const { payload, rows, loading, error, late } = useCorrectionRadar();
   const [filter, setFilter] = useState<FilterKind>("all");
-  const [alertSort, setAlertSort] = useState<CorrectionAlertSort>("default");
+  const [sort, setSort] = useState<CorrectionSort>({ column: "feed" });
   const scoped = useMemo(
     () => rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
     [rows, shariahFilter],
@@ -49,7 +82,7 @@ export function CorrectionRadarCard({
     () => (filter === "all" ? scoped : scoped.filter((row) => row.signal_kind === filter)),
     [filter, scoped],
   );
-  const visible = useMemo(() => sortCorrectionRows(filtered, alertSort), [alertSort, filtered]);
+  const visible = useMemo(() => sortCorrectionRows(filtered, sort), [filtered, sort]);
   const approachCount = scoped.filter((row) => row.signal_kind === "approach").length;
   const reboundCount = scoped.filter((row) => row.signal_kind === "rebound").length;
 
@@ -103,26 +136,60 @@ export function CorrectionRadarCard({
               <table className="w-full min-w-[720px] border-collapse text-start">
                 <thead>
                   <tr className="border-b border-zinc-800 text-xs text-zinc-500">
-                    <th className="p-3 font-medium">{ar.correctionColCompany}</th>
-                    <th className="p-3 font-medium">{ar.correctionColPrice}</th>
-                    <th
-                      className="p-3 font-medium"
-                      aria-sort={alertSort === "default" ? "none" : alertSort === "asc" ? "ascending" : "descending"}
-                    >
-                      <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
-                        <span>{ar.correctionColAlert}</span>
-                        <select
+                    <th className="p-3 font-medium" aria-sort={ariaSort(sort, "company")}>
+                      <ColumnSort label={ar.correctionColCompany}>
+                        <SortMenu
+                          id="correction-company-sort"
+                          label={ar.correctionSortCompany}
+                          value={sort.column === "company" ? `${sort.by}-${sort.direction}` : ""}
+                          onChange={(value) => {
+                            if (!value) {
+                              setSort({ column: "feed" });
+                              return;
+                            }
+                            const [by, direction] = value.split("-") as ["name" | "ticker", "asc" | "desc"];
+                            setSort({ column: "company", by, direction });
+                          }}
+                        >
+                          <option value="">{ar.correctionSortIdle}</option>
+                          <option value="name-asc">{ar.correctionSortNameAsc}</option>
+                          <option value="name-desc">{ar.correctionSortNameDesc}</option>
+                          <option value="ticker-asc">{ar.correctionSortTickerAsc}</option>
+                          <option value="ticker-desc">{ar.correctionSortTickerDesc}</option>
+                        </SortMenu>
+                      </ColumnSort>
+                    </th>
+                    <th className="p-3 font-medium" aria-sort={ariaSort(sort, "price")}>
+                      <ColumnSort label={ar.correctionColPrice}>
+                        <SortMenu
+                          id="correction-price-sort"
+                          label={ar.correctionSortPrice}
+                          value={sort.column === "price" ? sort.direction : ""}
+                          onChange={(value) => setSort(value === "asc" || value === "desc" ? { column: "price", direction: value } : { column: "feed" })}
+                        >
+                          <option value="">{ar.correctionSortIdle}</option>
+                          <option value="desc">{ar.correctionSortPriceDesc}</option>
+                          <option value="asc">{ar.correctionSortPriceAsc}</option>
+                        </SortMenu>
+                      </ColumnSort>
+                    </th>
+                    <th className="p-3 font-medium" aria-sort={ariaSort(sort, "alert")}>
+                      <ColumnSort label={ar.correctionColAlert}>
+                        <SortMenu
                           id="correction-alert-sort"
-                          aria-label={ar.correctionSortLabel}
-                          value={alertSort}
-                          onChange={(event) => setAlertSort(event.target.value as CorrectionAlertSort)}
-                          className="h-6 max-w-[8.75rem] cursor-pointer rounded-md border border-zinc-700 bg-zinc-950 px-1.5 text-[10px] font-semibold text-zinc-200 outline-none focus:border-orange-400/70"
+                          label={ar.correctionSortLabel}
+                          value={sort.column === "alert" ? sort.mode : "default"}
+                          onChange={(value) => {
+                            if (value === "group" || value === "asc" || value === "desc") setSort({ column: "alert", mode: value });
+                            else if (sort.column === "alert") setSort({ column: "feed" });
+                          }}
                         >
                           <option value="default">{ar.correctionSortDefault}</option>
+                          <option value="group">{ar.correctionSortGroup}</option>
                           <option value="asc">{ar.correctionSortAsc}</option>
                           <option value="desc">{ar.correctionSortDesc}</option>
-                        </select>
-                      </span>
+                        </SortMenu>
+                      </ColumnSort>
                     </th>
                     <th className="p-3 font-medium">{ar.correctionColReasons}</th>
                   </tr>

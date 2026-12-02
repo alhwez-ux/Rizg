@@ -1,10 +1,15 @@
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
+import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol } from "@/lib/shariah";
 
 export type CorrectionKind = "approach" | "rebound";
-export type CorrectionAlertSort = "default" | "asc" | "desc";
+export type CorrectionSort =
+  | { column: "feed" }
+  | { column: "company"; by: "name" | "ticker"; direction: "asc" | "desc" }
+  | { column: "price"; direction: "asc" | "desc" }
+  | { column: "alert"; mode: "group" | "asc" | "desc" };
 
 export interface CorrectionRadarRow {
   symbol: string;
@@ -76,22 +81,42 @@ export function correctionAlertLabel(kind: CorrectionKind): string {
   return kind === "approach" ? ar.correctionApproach : ar.correctionRebound;
 }
 
-export function sortCorrectionRows(
-  rows: readonly CorrectionRadarRow[],
-  sort: CorrectionAlertSort,
-): CorrectionRadarRow[] {
+export function correctionCompanyName(row: Pick<CorrectionRadarRow, "symbol" | "name">): string {
+  return displayCompanyTitle(row.symbol, row.name) || row.name || row.symbol;
+}
+
+export function sortCorrectionRows(rows: readonly CorrectionRadarRow[], sort: CorrectionSort): CorrectionRadarRow[] {
   const copy = rows.slice();
-  if (sort === "default") return copy;
-  const direction = sort === "asc" ? 1 : -1;
+  if (sort.column === "feed") return copy;
   copy.sort((left, right) => {
-    const compared = correctionAlertLabel(left.signal_kind).localeCompare(
-      correctionAlertLabel(right.signal_kind),
-      "ar",
-    );
-    if (compared !== 0) return compared * direction;
+    const compared = compareCorrectionRows(left, right, sort);
+    if (compared !== 0) return compared;
     return left.symbol.localeCompare(right.symbol, "en");
   });
   return copy;
+}
+
+function compareCorrectionRows(left: CorrectionRadarRow, right: CorrectionRadarRow, sort: Exclude<CorrectionSort, { column: "feed" }>): number {
+  if (sort.column === "company") {
+    const compared =
+      sort.by === "ticker"
+        ? left.symbol.localeCompare(right.symbol, "en")
+        : correctionCompanyName(left).localeCompare(correctionCompanyName(right), "ar");
+    return sort.direction === "asc" ? compared : -compared;
+  }
+  if (sort.column === "price") {
+    const leftMissing = left.last_price == null || !Number.isFinite(left.last_price);
+    const rightMissing = right.last_price == null || !Number.isFinite(right.last_price);
+    if (leftMissing || rightMissing) {
+      if (leftMissing && rightMissing) return 0;
+      return leftMissing ? 1 : -1;
+    }
+    const compared = (left.last_price ?? 0) - (right.last_price ?? 0);
+    return sort.direction === "asc" ? compared : -compared;
+  }
+  if (sort.mode === "group") return (left.signal_kind === "approach" ? 0 : 1) - (right.signal_kind === "approach" ? 0 : 1);
+  const compared = correctionAlertLabel(left.signal_kind).localeCompare(correctionAlertLabel(right.signal_kind), "ar");
+  return sort.mode === "asc" ? compared : -compared;
 }
 
 export async function fetchCorrectionRadar(): Promise<CorrectionRadarResponse> {
