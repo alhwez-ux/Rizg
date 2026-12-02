@@ -41,6 +41,11 @@ REASON_CANDLE = "شمعة ارتداد إيجابية بحجم أعلى من ا�
 REASON_FLOW_IN = "سيولة مؤسسية داخلة في القياديات"
 REASON_BLOCKS = "كتل شرائية عند القاع"
 REASON_FORTNIGHT = "إغلاق أدنى من إغلاق قبل عشرة جلسات تداول"
+REASON_HIGH = "اقتراب من قمة التأرجح"
+REASON_STRETCH = "المدى ممتد فوق المتوسط مقارنة بـ ATR"
+REASON_COOL = "الزخم يبرد مع الاقتراب من القمة"
+REASON_STABLE = "الزخم يتماسك بعد اختبار الدعم"
+REASON_BREADTH = "اتساع القياديات يتحسن"
 
 LEADERS = ("2222", "1120", "1180", "7010", "2010", "1150")
 YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETASI.SR"
@@ -132,6 +137,70 @@ def _leader_stats(leaders: Any, index_near_low: bool) -> dict[str, int]:
     return {"measured": measured, "negative": negative, "positive": positive, "blocks": blocks}
 
 
+def _close_atr(closes: list[float]) -> float | None:
+    if len(closes) < 11:
+        return None
+    window = closes[-11:]
+    changes = [abs(window[index] - window[index - 1]) for index in range(1, len(window))]
+    if len(changes) < 10 or sum(changes) <= 0:
+        return None
+    return sum(changes) / len(changes)
+
+
+def _baseline_vwap(closes: list[float], volumes: list[float]) -> float | None:
+    if len(closes) < 20 or len(volumes) < 20:
+        return None
+    window_closes = closes[-20:]
+    window_volumes = volumes[-20:]
+    total = sum(window_volumes)
+    if total <= 0:
+        return None
+    return sum(close * volume for close, volume in zip(window_closes, window_volumes)) / total
+
+
+def _index_cooling(closes: list[float]) -> bool:
+    if len(closes) < 4:
+        return False
+    first, second, third, last = closes[-4:]
+    if not (second > first and third > second and last >= third):
+        return False
+    earlier = third - second
+    return earlier > 0 and (last - third) < earlier * 0.65
+
+
+def _index_stabilizing(closes: list[float]) -> bool:
+    if len(closes) < 3:
+        return False
+    older, previous, last = closes[-3], closes[-2], closes[-1]
+    if last >= previous and previous <= older:
+        return True
+    if last < previous and older > previous:
+        drop_now = previous - last
+        drop_before = older - previous
+        return drop_before > 0 and drop_now > 0 and drop_now < drop_before * 0.7
+    return False
+
+
+def _breadth_improving(leaders: Any) -> bool:
+    up = down = 0
+    if not isinstance(leaders, list):
+        return False
+    for item in leaders:
+        if not isinstance(item, dict):
+            continue
+        symbol = str(item.get("symbol") or "").strip().upper()
+        if symbol not in LEADERS:
+            continue
+        series = _bars(item.get("history"))
+        if len(series) < 2:
+            continue
+        if series[-1][1] > series[-2][1]:
+            up += 1
+        elif series[-1][1] < series[-2][1]:
+            down += 1
+    return up >= 2 and up > down
+
+
 def classify_tasi_index(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     """Return one index state, or None when the daily series is too short to judge."""
 
@@ -147,10 +216,19 @@ def classify_tasi_index(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     change = ((last - previous) / previous) * 100.0 if previous else None
     reasons: list[str] = []
 
-    peaks = (
-        closes[-1] > closes[-2] > closes[-3]
-        and volumes[-1] < volumes[-2] < volumes[-3]
+    peaks = closes[-1] > closes[-2] > closes[-3] and volumes[-1] < volumes[-2] < volumes[-3]
+    prior_high = max(closes[-21:-1]) if len(closes) >= 4 else None
+    at_swing_high = prior_high is not None and last >= prior_high * (1 - _TOUCH) and last <= prior_high * (1 + _TOUCH)
+    atr = _close_atr(closes)
+    baseline = sum(closes[-20:]) / 20.0 if len(closes) >= 20 else (sum(closes[-10:]) / 10.0 if len(closes) >= 10 else None)
+    stretched = (
+        at_swing_high
+        and atr is not None
+        and baseline is not None
+        and last >= baseline
+        and (last - baseline) >= 1.5 * atr
     )
+    cooling = at_swing_high and _index_cooling(closes)
     ema_now = _ema(closes, 20)
     ema_prev = _ema(closes[:-1], 20)
     ema_break = (
@@ -184,35 +262,71 @@ def classify_tasi_index(snapshot: dict[str, Any]) -> dict[str, Any] | None:
         and volumes[-1] >= average * _SURGE
     )
 
-    leaders = _leader_stats(snapshot.get("leaders"), near_support)
+    leaders = _leader_stats(snapshot.get("leaders"), near_support or at_swing_high)
     heavy_out = leaders["measured"] >= 2 and leaders["negative"] >= 2 and leaders["negative"] * 2 >= leaders["measured"]
     heavy_in = leaders["measured"] >= 2 and leaders["positive"] >= 2 and leaders["positive"] * 2 >= leaders["measured"]
+    breadth = _breadth_improving(snapshot.get("leaders"))
+    improving = heavy_in or leaders["blocks"] >= 1 or breadth
     fortnight_down = len(closes) >= 11 and last < closes[-11]
+    lookback = closes[-60:] if len(closes) >= 20 else closes
+    peak = max(lookback[:-1]) if len(lookback) > 2 else None
+    trough = min(lookback[:-1]) if len(lookback) > 2 else None
+    left_the_high = peak is not None and trough is not None and peak > 0 and trough <= peak * (1 - 0.02)
+    vwap20 = _baseline_vwap(closes, volumes)
+    tested_zone = left_the_high and (
+        (trough is not None and _near(last, trough))
+        or _near(last, ema50)
+        or _near(last, vwap20)
+        or (vwap is not None and last >= vwap * (1 - _TOUCH) and _near(last, vwap))
+    )
+    late = False
+    if left_the_high and peak is not None and trough is not None and peak > trough:
+        recovered = (last - trough) / (peak - trough)
+        late = recovered > 0.62 and not _near(last, trough) and not _near(last, vwap20) and not _near(last, vwap)
+    stabilizing = _index_stabilizing(closes)
+    recent_peak = max(closes[-20:]) if closes else last
+    drawdown = (recent_peak - last) / recent_peak if recent_peak else 0.0
+    structural = fortnight_down and drawdown >= 0.03 and ema_now is not None and last < ema_now
 
     state: str | None = None
-    if strong and near_support and (heavy_in or leaders["blocks"] >= 1) and not fortnight_down:
+    if strong and tested_zone and improving and not late and not fortnight_down:
         state = STATE_REBOUND
         reasons.append(REASON_CANDLE)
         if heavy_in:
             reasons.append(REASON_FLOW_IN)
         if leaders["blocks"] >= 1:
             reasons.append(REASON_BLOCKS)
-    elif support_break and two_down and heavy_out:
-        state = STATE_CONFIRMED
-        reasons.extend([REASON_SUPPORT, REASON_TWO_DOWN, REASON_OUTFLOW])
-    elif near_support and drying and below_fast:
+        if breadth:
+            reasons.append(REASON_BREADTH)
+    elif tested_zone and stabilizing and improving and not late and not strong:
         state = STATE_ENDING
-        reasons.extend([REASON_NEAR, REASON_DRY])
-    elif peaks or ema_break or vwap_break or fortnight_down:
+        reasons.append(REASON_NEAR)
+        reasons.append(REASON_STABLE)
+        if heavy_in:
+            reasons.append(REASON_FLOW_IN)
+        if breadth:
+            reasons.append(REASON_BREADTH)
+        if leaders["blocks"] >= 1:
+            reasons.append(REASON_BLOCKS)
+    elif (support_break and two_down and heavy_out) or structural:
+        state = STATE_CONFIRMED
+        if support_break and two_down and heavy_out:
+            reasons.extend([REASON_SUPPORT, REASON_TWO_DOWN, REASON_OUTFLOW])
+        if structural:
+            reasons.append(REASON_FORTNIGHT)
+    elif at_swing_high and (peaks or cooling or stretched):
         state = STATE_APPROACH
+        reasons.append(REASON_HIGH)
         if peaks:
             reasons.append(REASON_PEAKS)
+        if cooling:
+            reasons.append(REASON_COOL)
+        if stretched:
+            reasons.append(REASON_STRETCH)
         if ema_break:
             reasons.append(REASON_EMA)
         if vwap_break:
             reasons.append(REASON_VWAP)
-        if fortnight_down:
-            reasons.append(REASON_FORTNIGHT)
     elif len(closes) >= 20:
         state = STATE_SAFE
     else:

@@ -1,5 +1,6 @@
 "use client";
 
+import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useTasiCorrection } from "@/hooks/useTasiCorrection";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { ar } from "@/lib/ar";
@@ -17,7 +18,8 @@ const LAMP_LABEL: Record<TasiCorrectionState, string> = {
 
 export function TasiIndexBadge() {
   const { quote } = useTasiIndex();
-  const correction = useTasiCorrection();
+  const { isConnected } = useConnectionGuard();
+  const correction = useTasiCorrection(isConnected);
   const lamp = correctionLamp(correction?.state);
   const tone = toneFromChange(quote.change ?? quote.changePercent);
   const state = correction?.state ?? null;

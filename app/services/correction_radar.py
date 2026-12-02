@@ -1,8 +1,10 @@
-"""Correction radar from measured session bars and the live institutional tape.
+"""Correction radar from measured closes and the live tape.
 
-A pillar counts only when its inputs are present. Missing flow, blocks, MFI,
-VWAP, or volume stays silent. Two measured pillars are required, and a symbol
-that qualifies for both alerts at once is left off the board.
+A close still counts when its volume was not stored. Volume, block, and
+institutional-flow pillars stay silent until their own inputs exist. A missing
+block print or institutional split falls back to the session net, and it is
+never described as a block or as institutional flow. Two measured pillars are
+required, and a symbol that qualifies for both alerts at once is left off.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from app.models.screener import is_tasi_main_symbol
-from app.services.shariah import company_name_for, is_prohibited, sector_for
+from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, sector_for
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
 
 KIND_APPROACH = "approach"
@@ -22,22 +24,29 @@ SIGNAL_REBOUND = "🟢 انتهاء التصحيح (منطقة تجميع مؤس
 
 REASON_VOLUME = "حجم متناقص على 3 جلسات صاعدة"
 REASON_FLOW = "صافي تدفق مؤسسي سلبي"
+REASON_SESSION_FLOW = "صافي تدفق الجلسة سلبي"
 REASON_SELL_BLOCKS = "كتل بيعية مؤكدة"
+REASON_COOLING = "الزخم يبرد مع الاقتراب من القمة"
+REASON_STRETCH = "المدى ممتد فوق متوسط الإغلاق مقارنة بـ ATR"
 REASON_RESISTANCE = "السعر عند أعلى إغلاق يومي حديث"
 REASON_MFI = "مؤشر السيولة المؤسسية ضعيف والسعر صاعد"
 REASON_SUPPORT = "السعر عند أدنى إغلاق يومي حديث"
 REASON_ATR = "ملامسة الحد السفلي لتذبذب الإغلاق"
 REASON_VWAP = "ارتداد من متوسط الجلسة"
 REASON_BUY_BLOCKS = "كتل شرائية عند مستويات منخفضة"
+REASON_SESSION_BUY = "صافي تدفق الجلسة موجب عند الدعم"
+REASON_STABILIZING = "الزخم يتماسك بعد اختبار الدعم"
 REASON_SURGE = "حجم أعلى من متوسط 10 جلسات وإغلاق إيجابي"
 
 HINT = (
-    "يظهر السهم عند اجتماع شرطين مقاسين على الأقل من الحجم أو التدفق أو الكتل أو موقع السعر. "
-    "غياب تدفق أو كتلة أو مؤشر سيولة يُبقي ذلك الشرط صامتاً. التنبيه قراءة استباقية وليس دخولاً مؤكداً."
+    "يظهر السهم عند اجتماع شرطين مقاسين على الأقل: موقع السعر مع تباطؤ الزخم أو الامتداد، "
+    "أو الحجم مع التدفق. إذا غابت الكتل أو التدفق المؤسسي يُستخدم صافي تدفق الجلسة دون افتراض كتلة. "
+    "التنبيه قراءة استباقية وليس دخولاً مؤكداً."
 )
 
 _TOUCH = 0.015
 _VWAP_RECLAIM = 0.012
+_PULLBACK = 0.03
 _SURGE = 1.5
 _PRINT_VOLUME = 10_000.0
 _PRINT_MEDIAN = 100_000.0
@@ -71,29 +80,34 @@ def _day_key(value: Any) -> str:
     return str(value or "")[:10]
 
 
-def _bars(history: Any) -> list[tuple[str, float, float]]:
-    """Dated close and volume. A print-sized volume beside real sessions is dropped."""
+def _bars(history: Any) -> list[tuple[str, float, float | None]]:
+    """Dated closes. A missing or print-sized volume is kept as unknown, not as a fake session."""
 
-    raw: list[tuple[str, float, float]] = []
+    raw: list[tuple[str, float, float | None]] = []
     if not isinstance(history, list):
         return []
     for item in history:
         if not isinstance(item, dict):
             continue
         close = _positive(item.get("close") or item.get("last_price"))
-        volume = _positive(item.get("volume"))
-        if close is None or volume is None:
+        if close is None:
             continue
-        raw.append((_day_key(item.get("date")), close, volume))
+        raw.append((_day_key(item.get("date")), close, _positive(item.get("volume"))))
     if not raw:
         return []
     raw.sort(key=lambda row: row[0])
-    volumes = [row[2] for row in raw]
-    raw = [row for row in raw if not _is_print_volume(row[2], volumes)]
-    merged: list[tuple[str, float, float]] = []
-    for row in raw:
+    positive = [volume for _, _, volume in raw if volume is not None]
+    cleaned: list[tuple[str, float, float | None]] = []
+    for day, close, volume in raw:
+        if volume is not None and _is_print_volume(volume, positive):
+            volume = None
+        cleaned.append((day, close, volume))
+    merged: list[tuple[str, float, float | None]] = []
+    for row in cleaned:
         if merged and row[0] and merged[-1][0] == row[0]:
-            merged[-1] = row
+            previous = merged[-1]
+            volume = row[2] if row[2] is not None else previous[2]
+            merged[-1] = (row[0], row[1], volume)
         else:
             merged.append(row)
     return merged
@@ -107,6 +121,17 @@ def _is_print_volume(volume: float, peers: list[float]) -> bool:
     return median >= _PRINT_MEDIAN and volume < _PRINT_VOLUME
 
 
+def _day_gap(later: str, earlier: str) -> int | None:
+    if len(later) < 10 or len(earlier) < 10:
+        return None
+    try:
+        from datetime import date
+
+        return (date.fromisoformat(later) - date.fromisoformat(earlier)).days
+    except ValueError:
+        return None
+
+
 def _near(price: float, level: float, band: float = _TOUCH) -> bool:
     if price <= 0 or level <= 0:
         return False
@@ -116,7 +141,17 @@ def _near(price: float, level: float, band: float = _TOUCH) -> bool:
 def _block(snapshot: dict[str, Any], side: str) -> bool:
     trades = int(_num(snapshot.get("block_trades")) or 0)
     volume = _positive(snapshot.get("block_volume") or snapshot.get("last_block_value"))
-    return trades >= 1 and volume is not None and snapshot.get("block_side") == side
+    if trades < 1 or volume is None:
+        return False
+    explicit = snapshot.get("block_side")
+    if explicit in {"buy", "sell"}:
+        return explicit == side
+    net = _institutional_net(snapshot)
+    if net is None:
+        net = _session_net(snapshot)
+    if net is None or net == 0:
+        return False
+    return side == ("sell" if net < 0 else "buy")
 
 
 def _institutional_net(snapshot: dict[str, Any]) -> float | None:
@@ -131,6 +166,25 @@ def _institutional_net(snapshot: dict[str, Any]) -> float | None:
     if inflow < 0 or outflow < 0 or inflow + outflow <= 0:
         return None
     return inflow - outflow
+
+
+def _session_net(snapshot: dict[str, Any]) -> float | None:
+    """Tape net used only when the institutional split itself is not measurable."""
+
+    if _institutional_net(snapshot) is not None:
+        return None
+    net = _num(snapshot.get("net_flow"))
+    if net is not None and net != 0:
+        return net
+    buy = _num(snapshot.get("buy_volume"))
+    sell = _num(snapshot.get("sell_volume"))
+    if buy is not None and sell is not None and buy >= 0 and sell >= 0 and buy + sell > 0:
+        return buy - sell
+    inflow = _num(snapshot.get("inflow"))
+    outflow = _num(snapshot.get("outflow"))
+    if inflow is not None and outflow is not None and inflow >= 0 and outflow >= 0 and inflow + outflow > 0:
+        return inflow - outflow
+    return None
 
 
 def _measured_mfi(snapshot: dict[str, Any]) -> float | None:
@@ -157,14 +211,52 @@ def _close_atr_lower(closes: list[float]) -> float | None:
     return lower if lower > 0 else None
 
 
-def _approach(snapshot: dict[str, Any], bars: list[tuple[str, float, float]], price: float) -> tuple[int, list[str]]:
+def _cooling(closes: list[float]) -> bool:
+    if len(closes) < 4:
+        return False
+    first, second, third, last = closes[-4:]
+    if not (second > first and third > second and last >= third):
+        return False
+    earlier = third - second
+    latest = last - third
+    return earlier > 0 and latest < earlier * 0.65
+
+
+def _stretched(closes: list[float], price: float) -> bool:
+    if len(closes) < 11:
+        return False
+    atr = _close_atr(closes)
+    if atr is None or atr <= 0:
+        return False
+    baseline = sum(closes[-10:]) / 10.0
+    prior = closes[:-1][-_RANGE_SESSIONS:]
+    if len(prior) < _MIN_RANGE:
+        return False
+    resistance = max(prior)
+    if not (price <= resistance * (1 + _TOUCH) and _near(price, resistance)):
+        return False
+    return price >= baseline and (price - baseline) >= 1.5 * atr
+
+
+def _close_atr(closes: list[float]) -> float | None:
+    if len(closes) < 11:
+        return None
+    window = closes[-11:]
+    changes = [abs(window[index] - window[index - 1]) for index in range(1, len(window))]
+    if len(changes) < 10 or sum(changes) <= 0:
+        return None
+    return sum(changes) / len(changes)
+
+
+def _approach(snapshot: dict[str, Any], bars: list[tuple[str, float, float | None]], price: float) -> tuple[int, list[str]]:
     reasons: list[str] = []
     pillars = 0
+    closes = [row[1] for row in bars]
     if len(bars) >= 4:
-        closes = [row[1] for row in bars[-4:]]
-        volumes = [row[2] for row in bars[-3:]]
-        rising = closes[1] > closes[0] and closes[2] > closes[1] and closes[3] > closes[2]
-        fading = volumes[0] > volumes[1] > volumes[2]
+        window = bars[-4:]
+        volumes = [row[2] for row in window[-3:]]
+        rising = window[1][1] > window[0][1] and window[2][1] > window[1][1] and window[3][1] > window[2][1]
+        fading = all(volume is not None for volume in volumes) and volumes[0] > volumes[1] > volumes[2]
         if rising and fading:
             pillars += 1
             reasons.append(REASON_VOLUME)
@@ -173,6 +265,10 @@ def _approach(snapshot: dict[str, Any], bars: list[tuple[str, float, float]], pr
     net = _institutional_net(snapshot)
     if net is not None and net < 0:
         flow_reasons.append(REASON_FLOW)
+    else:
+        session_net = _session_net(snapshot)
+        if session_net is not None and session_net < 0:
+            flow_reasons.append(REASON_SESSION_FLOW)
     if _block(snapshot, "sell"):
         flow_reasons.append(REASON_SELL_BLOCKS)
     if flow_reasons:
@@ -180,10 +276,12 @@ def _approach(snapshot: dict[str, Any], bars: list[tuple[str, float, float]], pr
         reasons.extend(flow_reasons)
 
     location: list[str] = []
-    prior = [row[1] for row in bars[:-1]][-_RANGE_SESSIONS:]
+    prior = closes[:-1][-_RANGE_SESSIONS:]
+    at_high = False
     if len(prior) >= _MIN_RANGE:
         resistance = max(prior)
-        if price <= resistance * (1 + _TOUCH) and _near(price, resistance):
+        at_high = price <= resistance * (1 + _TOUCH) and _near(price, resistance)
+        if at_high:
             location.append(REASON_RESISTANCE)
     mfi = _measured_mfi(snapshot)
     previous = bars[-2][1] if len(bars) >= 2 else None
@@ -192,20 +290,46 @@ def _approach(snapshot: dict[str, Any], bars: list[tuple[str, float, float]], pr
     if location:
         pillars += 1
         reasons.extend(location)
+    if at_high and _cooling(closes):
+        pillars += 1
+        reasons.append(REASON_COOLING)
+    if _stretched(closes, price):
+        pillars += 1
+        reasons.append(REASON_STRETCH)
     return pillars, reasons
 
 
-def _rebound(snapshot: dict[str, Any], bars: list[tuple[str, float, float]], price: float) -> tuple[int, list[str]]:
+def _stabilizing(closes: list[float], price: float, low_zone: bool) -> bool:
+    if not low_zone:
+        return False
+    series = list(closes)
+    if not series or abs(series[-1] - price) > 0.000001:
+        series.append(price)
+    if len(series) < 3:
+        return False
+    older, previous, last = series[-3], series[-2], series[-1]
+    return last >= previous and previous <= older
+
+
+def _rebound(snapshot: dict[str, Any], bars: list[tuple[str, float, float | None]], price: float) -> tuple[int, list[str]]:
     reasons: list[str] = []
     pillars = 0
     prior = [row[1] for row in bars[:-1]][-_RANGE_SESSIONS:]
     at_support = False
+    pullback = False
     if len(prior) >= _MIN_RANGE:
         support = min(prior)
-        at_support = price >= support * (1 - _TOUCH) and _near(price, support)
+        ceiling = max(prior)
+        pullback = ceiling > 0 and (ceiling - support) / ceiling >= _PULLBACK
+        at_support = pullback and price >= support * (1 - _TOUCH) and _near(price, support)
     closes = [row[1] for row in bars]
     lower = _close_atr_lower(closes)
-    at_atr = lower is not None and _near(price, lower) and price <= (sum(closes[-10:]) / 10.0)
+    at_atr = (
+        pullback
+        and lower is not None
+        and _near(price, lower)
+        and price <= (sum(closes[-10:]) / 10.0)
+    )
     vwap = _positive(snapshot.get("session_vwap") or snapshot.get("vwap"))
     session_low = _positive(snapshot.get("session_low"))
     at_vwap = False
@@ -229,13 +353,26 @@ def _rebound(snapshot: dict[str, Any], bars: list[tuple[str, float, float]], pri
     if _block(snapshot, "buy") and low_zone:
         pillars += 1
         reasons.append(REASON_BUY_BLOCKS)
+    else:
+        institutional = _institutional_net(snapshot)
+        session_net = _session_net(snapshot)
+        if low_zone and ((institutional is not None and institutional > 0) or (session_net is not None and session_net > 0)):
+            pillars += 1
+            reasons.append(REASON_SESSION_BUY)
+    if _stabilizing(closes, price, bool(low_zone)):
+        pillars += 1
+        reasons.append(REASON_STABILIZING)
 
     if len(bars) >= 11:
         prior_volumes = [row[2] for row in bars[-11:-1]]
         today_volume = bars[-1][2]
         previous_close = bars[-2][1]
-        if len(prior_volumes) == 10 and all(volume > 0 for volume in prior_volumes):
-            average = sum(prior_volumes) / 10.0
+        if (
+            today_volume is not None
+            and len(prior_volumes) == 10
+            and all(volume is not None and volume > 0 for volume in prior_volumes)
+        ):
+            average = sum(volume for volume in prior_volumes if volume is not None) / 10.0
             if average > 0 and today_volume >= average * _SURGE and price > previous_close:
                 pillars += 1
                 reasons.append(REASON_SURGE)
@@ -246,16 +383,24 @@ def classify_correction(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(snapshot, dict):
         return None
     symbol = str(snapshot.get("symbol") or "").strip().upper()
-    if not is_tasi_main_symbol(symbol) or is_prohibited(symbol):
+    name = str(snapshot.get("name") or "").strip() or company_name_for(symbol) or symbol
+    if not is_tasi_main_symbol(symbol) or is_prohibited(symbol) or is_debt_instrument(symbol, name):
         return None
     price = _positive(snapshot.get("last_price") or snapshot.get("price"))
     if price is None:
         return None
     bars = _bars(snapshot.get("history"))
     session_day = _day_key(snapshot.get("session_date"))
-    if price and bars and session_day and session_day != bars[-1][0]:
-        today_volume = _positive(snapshot.get("volume"))
-        if today_volume is not None and not _is_print_volume(today_volume, [row[2] for row in bars]):
+    if price and bars and session_day and session_day != bars[-1][0] and not _near(price, bars[-1][1], 0.0005):
+        gap = _day_gap(session_day, bars[-1][0])
+        previous_close = _positive(snapshot.get("prev_close"))
+        continuous = gap is not None and 0 < gap <= 5
+        continues_book = previous_close is not None and _near(previous_close, bars[-1][1], 0.003)
+        if continuous or continues_book:
+            today_volume = _positive(snapshot.get("volume"))
+            peers = [volume for _, _, volume in bars if volume is not None]
+            if today_volume is not None and _is_print_volume(today_volume, peers):
+                today_volume = None
             bars = [*bars, (session_day, price, today_volume)]
     approach_count, approach_reasons = _approach(snapshot, bars, price)
     rebound_count, rebound_reasons = _rebound(snapshot, bars, price)
@@ -273,7 +418,6 @@ def classify_correction(snapshot: dict[str, Any]) -> dict[str, Any] | None:
         pillars = rebound_count
     else:
         return None
-    name = str(snapshot.get("name") or "").strip() or company_name_for(symbol) or symbol
     return {
         "symbol": symbol,
         "name": name,
@@ -330,7 +474,7 @@ def snapshots_from_feed(feed: Any) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for symbol in universe_fn() or []:
         ticker = str(symbol or "").strip().upper()
-        if not is_tasi_main_symbol(ticker) or is_prohibited(ticker):
+        if not is_tasi_main_symbol(ticker) or is_prohibited(ticker) or is_debt_instrument(ticker):
             continue
         stored = get_fn(ticker) if callable(get_fn) else None
         stored = stored if isinstance(stored, dict) else {}
@@ -362,6 +506,12 @@ def snapshots_from_feed(feed: Any) -> list[dict[str, Any]]:
                 "volume": volume,
                 "session_date": today,
                 "history": history_fn(ticker),
+                "prev_close": stored.get("prev_close"),
+                "net_flow": live.get("net_flow") if live.get("net_flow") is not None else stored.get("net_flow"),
+                "inflow": live.get("inflow") if live.get("inflow") is not None else stored.get("inflow"),
+                "outflow": live.get("outflow") if live.get("outflow") is not None else stored.get("outflow"),
+                "buy_volume": live.get("buy_volume") if live.get("buy_volume") is not None else stored.get("buy_volume"),
+                "sell_volume": live.get("sell_volume") if live.get("sell_volume") is not None else stored.get("sell_volume"),
                 "institutional_inflow": live.get("institutional_inflow"),
                 "institutional_outflow": live.get("institutional_outflow"),
                 "institutional_mfi": live.get("institutional_mfi"),

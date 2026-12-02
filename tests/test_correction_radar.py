@@ -45,17 +45,18 @@ def test_volume_fade_alone_stays_off_the_board() -> None:
 
 
 def test_stored_net_flow_is_not_treated_as_institutional() -> None:
-    assert (
-        classify_correction(
-            {
-                "symbol": "1120",
-                "last_price": 13,
-                "net_flow": -5_000_000,
-                "history": _history([10, 11, 12, 13], [120_000, 100_000, 80_000, 60_000]),
-            }
-        )
-        is None
+    row = classify_correction(
+        {
+            "symbol": "1120",
+            "last_price": 13,
+            "net_flow": -5_000_000,
+            "history": _history([10, 11, 12, 13], [120_000, 100_000, 80_000, 60_000]),
+        }
     )
+    assert row is not None
+    assert row["signal_kind"] == "approach"
+    assert "صافي تدفق مؤسسي سلبي" not in row["reasons"]
+    assert "صافي تدفق الجلسة سلبي" in row["reasons"]
 
 
 def test_missing_mfi_does_not_count_as_divergence() -> None:
@@ -209,6 +210,47 @@ def test_equal_opposite_alerts_are_withheld() -> None:
         }
     )
     assert row is None
+
+
+def test_closes_without_volume_still_read_a_high_and_cooling_momentum() -> None:
+    closes = [10, 10.5, 11.1, 11.8, 12.4, 12.9, 13.2, 13.4, 13.55, 13.65, 13.7]
+    row = classify_correction(
+        {
+            "symbol": "1120",
+            "last_price": 13.7,
+            "history": _history(closes, [0] * len(closes)),
+        }
+    )
+    assert row is not None
+    assert row["signal_kind"] == "approach"
+    assert "السعر عند أعلى إغلاق يومي حديث" in row["reasons"]
+    assert "الزخم يبرد مع الاقتراب من القمة" in row["reasons"]
+
+
+def test_a_turn_at_support_without_blocks_is_kept() -> None:
+    closes = [12, 11.6, 11.2, 10.9, 10.7, 10.5, 10.35, 10.2, 10.1, 10.05, 10.12]
+    row = classify_correction(
+        {
+            "symbol": "2010",
+            "last_price": 10.12,
+            "history": _history(closes, [0] * len(closes)),
+        }
+    )
+    assert row is not None
+    assert row["signal_kind"] == "rebound"
+    assert "كتل شرائية عند مستويات منخفضة" not in row["reasons"]
+    assert "الزخم يتماسك بعد اختبار الدعم" in row["reasons"]
+
+
+def test_prohibited_names_and_sukuk_stay_off() -> None:
+    history = _history([10, 11, 12, 13], [120_000, 100_000, 80_000, 60_000])
+    assert classify_correction({"symbol": "1010", "name": "بنك الرياض", "last_price": 13, "history": history, "net_flow": -1}) is None
+    assert (
+        classify_correction(
+            {"symbol": "1120", "name": "صكوك الراجحي", "last_price": 13, "history": history, "net_flow": -1}
+        )
+        is None
+    )
 
 
 def test_scan_sorts_richer_alerts_first() -> None:

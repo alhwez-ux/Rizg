@@ -43,12 +43,13 @@ def test_rising_peaks_with_fading_volume_are_an_approach() -> None:
     assert "قمم صاعدة بأحجام متناقصة" in row["reasons"]
 
 
-def test_fresh_break_of_ema20_is_an_approach() -> None:
+def test_fresh_break_of_ema20_is_not_an_approach_from_the_highs() -> None:
     closes = [100.0] * 24 + [99.0]
     row = classify_tasi_index({"history": _history(closes)})
     assert row is not None
-    assert row["state"] == STATE_APPROACH
-    assert "كسر متوسط 20" in row["reasons"]
+    assert row["state"] != STATE_APPROACH
+    assert row["state"] != STATE_CONFIRMED
+    assert "كسر متوسط 20" not in row["reasons"]
 
 
 def test_two_down_closes_without_leader_flow_are_not_a_confirmed_correction() -> None:
@@ -67,15 +68,15 @@ def test_support_break_and_leader_outflow_confirm_the_correction() -> None:
     assert "تدفق خارج من الأسهم القيادية" in row["reasons"]
 
 
-def test_drying_volume_near_the_slow_average_is_the_end_approaching() -> None:
+def test_a_small_dip_without_a_real_pullback_is_not_the_end() -> None:
     closes = [100.0] * 55
     closes[-4:] = [100.0, 99.6, 99.3, 99.2]
     volumes = [1_000_000] * 55
     volumes[-4:] = [800_000, 500_000, 300_000, 150_000]
     row = classify_tasi_index({"history": _history(closes, volumes)})
     assert row is not None
-    assert row["state"] == STATE_ENDING
-    assert row["alert"] is False
+    assert row["state"] != STATE_ENDING
+    assert row["state"] != STATE_REBOUND
 
 
 def test_up_candle_without_institutional_evidence_is_not_a_rebound() -> None:
@@ -107,9 +108,62 @@ def test_a_two_week_decline_is_a_warning_not_a_green_lamp() -> None:
     closes = [120 - index * 0.5 for index in range(25)]
     row = classify_tasi_index({"history": _history(closes)})
     assert row is not None
-    assert row["state"] == STATE_APPROACH
+    assert row["state"] == STATE_CONFIRMED
     assert row["state"] != STATE_SAFE
+    assert row["alert"] is True
     assert "إغلاق أدنى من إغلاق قبل عشرة جلسات تداول" in row["reasons"]
+
+
+def test_stretch_into_the_swing_high_is_an_approach() -> None:
+    closes = [100 + index * 0.35 for index in range(18)]
+    closes.extend([closes[-1] + 0.12, closes[-1] + 0.18])
+    row = classify_tasi_index({"history": _history(closes, [1_000_000] * len(closes))})
+    assert row is not None
+    assert row["state"] == STATE_APPROACH
+    assert "اقتراب من قمة التأرجح" in row["reasons"]
+    assert "المدى ممتد فوق المتوسط مقارنة بـ ATR" in row["reasons"] or "الزخم يبرد مع الاقتراب من القمة" in row["reasons"]
+
+
+def test_support_test_with_slowing_momentum_and_inflow_ends_the_correction() -> None:
+    closes = [120.0] * 10 + [118, 115, 112, 110, 108, 106, 105, 104.6, 104.4, 104.3]
+    leaders = []
+    for symbol in ("2222", "1120", "1180"):
+        leaders.append(
+            {
+                "symbol": symbol,
+                "institutional_inflow": 80,
+                "institutional_outflow": 10,
+                "block_trades": 0,
+                "history": _history([100, 101]),
+            }
+        )
+    row = classify_tasi_index({"history": _history(closes), "leaders": leaders})
+    assert row is not None
+    assert row["state"] == STATE_ENDING
+    assert "الزخم يتماسك بعد اختبار الدعم" in row["reasons"]
+    assert row["alert"] is False
+
+
+def test_a_bounce_that_never_left_the_highs_is_not_the_end() -> None:
+    closes = [100.0] * 40 + [100.4]
+    row = classify_tasi_index(
+        {
+            "history": _history(closes, [100_000] * 40 + [250_000]),
+            "leaders": _leaders("in"),
+        }
+    )
+    assert row is None or row["state"] not in {STATE_ENDING, STATE_REBOUND}
+
+
+def test_a_late_recovery_away_from_support_is_not_the_end() -> None:
+    closes = [120.0] * 15 + [100.0] * 10 + [115.0]
+    row = classify_tasi_index(
+        {
+            "history": _history(closes, [100_000] * 25 + [250_000]),
+            "leaders": _leaders("in"),
+        }
+    )
+    assert row is None or row["state"] not in {STATE_ENDING, STATE_REBOUND}
 
 
 def test_quiet_history_stays_safe_and_the_lamp_is_off() -> None:
