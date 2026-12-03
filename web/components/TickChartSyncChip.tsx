@@ -44,6 +44,27 @@ function useTickChartSyncModel() {
   return model;
 }
 
+export function TickChartRefreshButton() {
+  const { busy, refresh } = useTickChartSyncModel();
+  return (
+    <button
+      type="button"
+      onClick={() => void refresh()}
+      disabled={busy !== null}
+      title={ar.tickchartRefresh}
+      aria-label={ar.tickchartRefresh}
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-sky-500/40 bg-zinc-950 text-sky-200 transition hover:border-sky-300 hover:bg-sky-500/15 disabled:opacity-50"
+    >
+      <svg viewBox="0 0 24 24" className={`h-5 w-5 ${busy === "refresh" ? "animate-spin" : ""}`} fill="none" aria-hidden>
+        <path d="M20 12a8 8 0 0 1-13.7 5.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M4 12a8 8 0 0 1 13.7-5.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M16 3.5h2.5V6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M8 20.5H5.5V18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  );
+}
+
 export function TickChartSyncProvider({
   children,
   onFollow,
@@ -226,14 +247,14 @@ export function TickChartSyncStatus({
   const lateNote = linkLate ? <p className="w-full text-center text-[11px] leading-5 text-zinc-500">{ar.liveTicksUpdating}</p> : null;
   const notes = model.showSearch ? null : <TickChartSyncNotes />;
   const streamBody = (
-    <div className="flex max-w-full flex-wrap items-center justify-center gap-2 text-xs font-semibold" title={ar.tickchartSyncHint}>
+    <div className="flex flex-nowrap items-center justify-center gap-2 whitespace-nowrap text-xs font-semibold" title={ar.tickchartSyncHint}>
       <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
         {live || busy === "refresh" || (sessionHot && Boolean(status) && !linkLate) ? (
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
         ) : null}
         <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${dotHot ? "bg-emerald-400" : lastClose ? "bg-sky-400" : "bg-zinc-500"}`} />
       </span>
-      <span className="whitespace-normal break-words">
+      <span className="whitespace-nowrap">
         {ar.tickchartStream}
         <span className="font-medium opacity-80"> · {label}</span>
       </span>
@@ -245,7 +266,7 @@ export function TickChartSyncStatus({
         type="button"
         onClick={() => void refresh()}
         disabled={busy !== null}
-        className="inline-flex min-h-10 max-w-full items-center justify-center whitespace-normal rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 text-center text-sm font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+        className="inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 text-center text-sm font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
       >
         {busy === "refresh" ? ar.liveTicksUpdating : ar.tickchartRefresh}
       </button>
@@ -253,7 +274,7 @@ export function TickChartSyncStatus({
     </div>
   );
   const stampBody = (
-    <p className="max-w-full whitespace-normal break-words text-center text-[11px] leading-5 text-zinc-500">
+    <p className="whitespace-nowrap text-center text-[11px] leading-5 text-zinc-500">
       {ar.tickchartLastSync}
       <span dir="ltr" className="ms-2 font-mono text-zinc-300">
         {formatSyncTime(lastSyncAt || status?.last_sync_at)}
@@ -262,32 +283,35 @@ export function TickChartSyncStatus({
   );
 
   if (framed) {
-    const last = showStamp ? "stamp" : showSession ? "session" : "stream";
+    const showFeed = showStream || showSession;
+    const showUpdate = showSession || showStamp;
     return (
       <>
-        {showStream ? (
-          <HeaderCell surface={false} className={tone}>
-            <div className="flex w-full min-w-0 flex-col items-center gap-1">
-              {streamBody}
+        {showFeed ? (
+          <HeaderCell>
+            <div data-header-frame="feed" className="flex w-full flex-col items-center justify-center gap-1">
+              {showStream ? <div className={`rounded-xl border px-3 py-1.5 ${tone}`}>{streamBody}</div> : null}
+              {showSession ? <TasiSchedulerChip /> : null}
+              {!showUpdate ? lateNote : null}
+              {!showUpdate ? notes : null}
+            </div>
+          </HeaderCell>
+        ) : null}
+        {showUpdate ? (
+          <HeaderCell>
+            <div data-header-frame="update" className="flex w-full flex-col items-center justify-center gap-1">
+              {showSession ? (
+                <button
+                  type="button"
+                  onClick={() => void refresh()}
+                  disabled={busy !== null}
+                  className="inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 text-center text-sm font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+                >
+                  {busy === "refresh" ? ar.liveTicksUpdating : ar.tickchartRefresh}
+                </button>
+              ) : null}
+              {showStamp ? stampBody : null}
               {lateNote}
-              {last === "stream" ? notes : null}
-            </div>
-          </HeaderCell>
-        ) : null}
-        {showSession ? (
-          <HeaderCell mobileFull>
-            <div className="flex w-full min-w-0 flex-col items-center gap-1">
-              {sessionBody}
-              {!showStream ? lateNote : null}
-              {last === "session" ? notes : null}
-            </div>
-          </HeaderCell>
-        ) : null}
-        {showStamp ? (
-          <HeaderCell mobileFull>
-            <div className="flex w-full min-w-0 flex-col items-center gap-1">
-              {stampBody}
-              {!showStream && !showSession ? lateNote : null}
               {notes}
             </div>
           </HeaderCell>

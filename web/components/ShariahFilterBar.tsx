@@ -34,9 +34,9 @@ export function ShariahFilterBar({
           className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${pure ? "left-5" : "left-0.5"}`}
         />
       </span>
-      <span className="min-w-0 break-words text-start leading-tight">
+      <span className="whitespace-nowrap text-start leading-tight">
         {ar.shariahToggle}
-        <span className="mt-0.5 block text-[10px] font-medium text-zinc-400">
+        <span className="mt-0.5 block whitespace-nowrap text-[10px] font-medium text-zinc-400">
           {pure ? ar.shariahFilterPureHint : ar.shariahFilterAllHint}
         </span>
       </span>

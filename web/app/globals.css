@@ -310,6 +310,16 @@ body {
     padding: 0;
   }
 }
+.rizg-notify-anchor.rizg-notify-embedded {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  z-index: 40;
+  width: auto;
+  max-width: none;
+  padding: 0;
+}
 .rizg-notify-panel {
   position: absolute;
   top: 100%;

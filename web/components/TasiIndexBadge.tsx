@@ -30,12 +30,8 @@ export function TasiIndexBadge() {
   const stateLabel = state ? LAMP_LABEL[state] : "";
   const numberTone =
     tone === "up" ? "text-emerald-300" : tone === "down" ? "text-rose-300" : "text-zinc-200";
-  const shell =
-    lamp === "danger"
-      ? "border-rose-500/80 bg-rose-950/70 text-rose-50"
-      : lamp === "warn"
-        ? "border-amber-500/80 bg-amber-950/60 text-amber-50"
-        : "border-zinc-700 bg-zinc-950 text-zinc-100";
+  const phraseTone =
+    lamp === "danger" ? "text-rose-200" : lamp === "warn" ? "text-amber-100" : "text-zinc-100";
   const reasons = correction?.reasons?.filter(Boolean).join(" · ") ?? "";
   const level = anchorIndexLevel(correction?.level, correction?.value, quote.value);
   const levelHigh = anchorIndexLevel(correction?.level_high, correction?.value, quote.value);
@@ -85,31 +81,35 @@ export function TasiIndexBadge() {
     <>
       <div
         data-index-cell
-        className={headerCellClass({ mobileFull: true, className: "flex-wrap" })}
+        data-header-frame="index"
+        className={headerCellClass()}
         title={ar.tasiIndexHint}
         aria-label={`${ar.tasiIndex} ${reading} ${signedPoints(quote.change)} ${formatPercent(quote.changePercent, 2)}`}
       >
-        <span className="text-xs font-black tracking-wide">{ar.tasiIndex}</span>
-        <span className={`whitespace-nowrap font-mono text-sm font-bold ${numberTone}`} dir="ltr">
-          {reading}
-        </span>
-        <span className={`whitespace-nowrap font-mono text-[11px] ${numberTone}`} dir="ltr">
-          {signedPoints(quote.change)}
-          <span className="ms-1">{formatPercent(quote.changePercent, 2)}</span>
-        </span>
+        <div className="flex flex-nowrap items-center justify-center gap-2 whitespace-nowrap">
+          <span className="text-xs font-black tracking-wide">{ar.tasiIndex}</span>
+          <span className={`font-mono text-sm font-bold ${numberTone}`} dir="ltr">
+            {reading}
+          </span>
+          <span className={`font-mono text-[11px] ${numberTone}`} dir="ltr">
+            {signedPoints(quote.change)}
+            <span className="ms-1">{formatPercent(quote.changePercent, 2)}</span>
+          </span>
+        </div>
       </div>
       <div
         data-alert-cell
+        data-header-frame="alert"
         data-tasi-lamp={lamp}
-        className={headerCellClass({ wide: true, mobileFull: true, surface: false, className: shell })}
+        className={headerCellClass()}
         title={reasons ? `${ar.correctionTitle} — ${alertLabel}: ${reasons}` : alertLabel}
         aria-label={`${ar.correctionTitle} ${alertLabel}`}
       >
         <CorrectionLed lamp={lamp} />
-        <p className="min-w-0 whitespace-normal break-words text-sm font-bold leading-relaxed">
-          <span className="mb-0.5 block text-[11px] font-black tracking-wide">{ar.correctionTitle}</span>
-          {phrase ? regime : "—"}
-        </p>
+        <div className={`flex flex-col items-center justify-center gap-0.5 ${phraseTone}`}>
+          <span className="whitespace-nowrap text-[11px] font-black tracking-wide">{ar.correctionTitle}</span>
+          <p className="whitespace-nowrap text-sm font-bold leading-snug">{phrase ? regime : "—"}</p>
+        </div>
       </div>
     </>
   );

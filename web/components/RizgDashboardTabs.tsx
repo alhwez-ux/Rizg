@@ -18,7 +18,7 @@ import { RankingRevealCard } from "@/components/RankingRevealCard";
 import { RecommendationsCard } from "@/components/RecommendationsCard";
 import { RizgLogo } from "@/components/RizgLogo";
 import { SectorHeatmapCard } from "@/components/SectorHeatmapCard";
-import { TickChartSyncProvider, TickChartSyncSearch, TickChartSyncStatus } from "@/components/TickChartSyncChip";
+import { TickChartRefreshButton, TickChartSyncProvider, TickChartSyncSearch, TickChartSyncStatus } from "@/components/TickChartSyncChip";
 import { DashboardControlPanel } from "@/components/DashboardControlPanel";
 import { HeaderCell } from "@/components/HeaderCell";
 import { DataSkeleton } from "@/components/DataSkeleton";
@@ -433,9 +433,8 @@ function DashboardShell() {
   }, [activeTab, radarReady, radarScroll, radarSymbol, visibleRadarCards.length]);
 
   return (
-    <section className="mx-auto flex w-full min-w-0 max-w-[100rem] flex-col items-center gap-4 px-4 pb-28 pt-6 text-center text-zinc-100 sm:px-6 lg:px-8">
+    <section className="mx-auto flex w-full min-w-0 max-w-[100rem] flex-col items-stretch gap-4 px-4 pb-28 pt-6 text-center text-zinc-100 sm:px-6 lg:px-6">
       <PinDock />
-      {visible.notifications ? <NotificationCenter shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} /> : null}
       <TickChartSyncProvider
         showSearch={visible.search}
         onFollow={(company) => {
@@ -444,68 +443,64 @@ function DashboardShell() {
           replaceQuery({ tab: null, section: null, symbol: company.symbol, name: null, sector: null });
         }}
       >
-      <header className="flex w-full min-w-0 flex-col gap-2">
-        <div data-header-row="1" className="flex w-full min-w-0 flex-wrap items-stretch gap-2 lg:flex-nowrap">
+      <header className="flex w-full flex-col gap-2">
+        <div
+          data-header-row="1"
+          className="grid w-full items-stretch gap-2 max-lg:grid-cols-1 lg:grid-rows-1 lg:grid-cols-none lg:grid-flow-col lg:auto-cols-[minmax(max-content,1fr)]"
+        >
           <HeaderCell>
-            <div className="flex min-w-0 items-center justify-center gap-2">
+            <div data-header-frame="brand" className="flex flex-nowrap items-center justify-center gap-2">
               <RizgLogo iconClassName="h-10 w-10" withWordmark={false} title={ar.brand} tone={tone} />
-              <h1 className="text-2xl font-black tracking-wide text-zinc-50">{ar.brand}</h1>
+              <h1 className="whitespace-nowrap text-2xl font-black tracking-wide text-zinc-50">{ar.brand}</h1>
+              <button
+                type="button"
+                onClick={() => setDigital(true)}
+                aria-pressed={digital}
+                className={`whitespace-nowrap rounded-full border px-4 py-2 text-sm font-bold transition ${
+                  digital
+                    ? "border-emerald-300/50 bg-emerald-400/20 text-emerald-50"
+                    : "border-white/15 bg-white/5 text-zinc-100 hover:bg-white/10"
+                }`}
+              >
+                {ar.digitalDesk}
+              </button>
             </div>
           </HeaderCell>
+          <TasiIndexBadge />
           <HeaderCell>
-            <button
-              type="button"
-              onClick={() => setDigital(true)}
-              aria-pressed={digital}
-              className={`max-w-full whitespace-normal rounded-full border px-4 py-2 text-sm font-bold transition ${
-                digital
-                  ? "border-emerald-300/50 bg-emerald-400/20 text-emerald-50"
-                  : "border-white/15 bg-white/5 text-zinc-100 hover:bg-white/10"
-              }`}
-            >
-              {ar.digitalDesk}
-            </button>
+            <div data-header-frame="controls" className="flex flex-nowrap items-center justify-center gap-1.5">
+              {visible.theme ? <ThemeToggle /> : null}
+              <DashboardControlPanel map={visible} onToggle={toggleVisible} onReset={resetVisible} />
+              <TickChartRefreshButton />
+              {visible.notifications ? (
+                <NotificationCenter embedded shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
+              ) : null}
+              {visible.password ? <AuthControls showLogout={false} /> : null}
+              {visible.auth ? <AuthControls showPassword={false} /> : null}
+              {visible.install ? <InstallAppButton compact /> : null}
+            </div>
           </HeaderCell>
-          {visible.theme ? (
-            <HeaderCell compact>
-              <ThemeToggle />
-            </HeaderCell>
-          ) : null}
-          <HeaderCell compact>
-            <DashboardControlPanel map={visible} onToggle={toggleVisible} onReset={resetVisible} />
-          </HeaderCell>
-          {visible.auth ? (
-            <HeaderCell compact>
-              <AuthControls showPassword={false} />
-            </HeaderCell>
-          ) : null}
-          {visible.shariah ? (
-            <HeaderCell wide>
-              <ShariahFilterBar
-                value={shariahFilter}
-                onChange={(next) => replaceQuery({ shariah: next === "pure" ? "pure" : null })}
-              />
-            </HeaderCell>
-          ) : null}
-          {visible.password ? (
-            <HeaderCell compact>
-              <AuthControls showLogout={false} />
-            </HeaderCell>
-          ) : null}
-          {visible.install ? (
-            <HeaderCell>
-              <InstallAppButton />
-            </HeaderCell>
-          ) : null}
         </div>
-        <div data-header-row="2" className="flex w-full min-w-0 flex-wrap items-stretch gap-2 lg:flex-nowrap">
+        <div
+          data-header-row="2"
+          className="grid w-full items-stretch gap-2 max-lg:grid-cols-1 lg:grid-rows-1 lg:grid-cols-none lg:grid-flow-col lg:auto-cols-[minmax(max-content,1fr)]"
+        >
+          {visible.shariah ? (
+            <HeaderCell>
+              <div data-header-frame="shariah" className="flex w-full items-center justify-center">
+                <ShariahFilterBar
+                  value={shariahFilter}
+                  onChange={(next) => replaceQuery({ shariah: next === "pure" ? "pure" : null })}
+                />
+              </div>
+            </HeaderCell>
+          ) : null}
           <TickChartSyncStatus
             framed
             showStream={visible.stream}
             showSession={visible.sessionRow}
             showStamp={visible.lastUpdate}
           />
-          <TasiIndexBadge />
         </div>
       </header>
 
@@ -516,12 +511,12 @@ function DashboardShell() {
         </div>
       ) : null}
 
-      <div className={`grid w-full min-w-0 items-start gap-4 ${visible.tabs && railItems.length ? "lg:grid-cols-[13rem_minmax(0,1fr)]" : ""}`}>
+      <div className={`grid w-full min-w-0 items-start gap-4 ${visible.tabs && railItems.length ? "lg:grid-cols-[16.5rem_minmax(0,1fr)]" : ""}`}>
       {visible.tabs && railItems.length ? (
         <nav
           aria-label={ar.brand}
           data-section-rail
-          className="flex w-full min-w-0 flex-wrap content-start items-stretch gap-1 overflow-visible lg:sticky lg:top-2 lg:flex-col lg:flex-nowrap lg:gap-1 lg:overflow-visible"
+          className="flex w-full flex-wrap content-start items-stretch gap-1 overflow-visible lg:sticky lg:top-2 lg:max-h-none lg:flex-col lg:flex-nowrap lg:gap-1 lg:overflow-x-visible lg:overflow-y-visible"
         >
           {railItems.map((item) => {
             const selected = focus === item.id;
@@ -532,14 +527,14 @@ function DashboardShell() {
                 data-rail={item.id}
                 aria-current={selected ? "page" : undefined}
                 onClick={() => selectRail(item.id)}
-                className={`flex min-h-0 shrink-0 items-center justify-start gap-1.5 overflow-visible rounded-lg px-2.5 py-1 text-start text-[13px] font-bold leading-snug transition-colors max-lg:whitespace-nowrap lg:w-full lg:whitespace-normal lg:py-1.5 ${
+                className={`flex min-h-0 shrink-0 items-center justify-start gap-1.5 overflow-visible rounded-lg px-2.5 py-1 text-start text-[13px] font-bold leading-snug transition-colors max-lg:whitespace-nowrap lg:w-full lg:whitespace-nowrap lg:py-1.5 ${
                   selected
                     ? "bg-sky-600 text-white shadow-md shadow-sky-900/30"
                     : "border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
                 }`}
               >
                 <span aria-hidden="true" className="shrink-0 text-sm leading-none">{item.icon}</span>
-                <span className="min-w-0 break-words">{item.label}</span>
+                <span className="whitespace-nowrap">{item.label}</span>
               </button>
             );
           })}

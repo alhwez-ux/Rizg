@@ -21,9 +21,11 @@ const TOAST_MS = 6000;
 export default function NotificationCenter({
   shariahFilter = "all",
   onOpenSymbol,
+  embedded = false,
 }: {
   shariahFilter?: ShariahFilter;
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
+  embedded?: boolean;
 }) {
   const [notifications, setNotifications] = useState<MarketAlert[]>([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -105,7 +107,7 @@ export default function NotificationCenter({
   };
 
   const chrome = (
-    <div className="rizg-notify-anchor" dir="ltr" ref={root}>
+    <div className={embedded ? "rizg-notify-anchor rizg-notify-embedded" : "rizg-notify-anchor"} dir="ltr" ref={root}>
       <button
         type="button"
         onClick={() => setIsOpen((open) => !open)}
@@ -113,7 +115,7 @@ export default function NotificationCenter({
         aria-haspopup="menu"
         title={ar.notifyBell}
         aria-label={ar.notifyBell}
-        className="relative rounded-xl border border-zinc-800 bg-zinc-950 p-2.5 text-zinc-300 shadow-md transition-all hover:bg-zinc-800"
+        className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-zinc-800 bg-zinc-950 p-0 text-zinc-300 shadow-md transition-all hover:bg-zinc-800"
       >
         <span aria-hidden="true">🔔</span>
         {notifications.length > 0 ? (
@@ -151,7 +153,7 @@ export default function NotificationCenter({
 
   return (
     <>
-      {mounted ? createPortal(chrome, document.body) : chrome}
+      {embedded || !mounted ? chrome : createPortal(chrome, document.body)}
       {mounted && latestToast
         ? createPortal(
             <div className="fixed bottom-6 left-6 right-auto z-[60] max-w-sm animate-bounce rounded-2xl border border-sky-500/40 bg-zinc-950 p-4 text-right shadow-2xl">
