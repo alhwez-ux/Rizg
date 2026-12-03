@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { CompanyName } from "@/components/CompanyName";
 import { ar } from "@/lib/ar";
 import {
+  alertCompanyTarget,
   alertMessageLine,
   collectLiveAlerts,
   pushSystemNotice,
@@ -17,7 +18,13 @@ import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 const TOAST_MS = 6000;
 
-export default function NotificationCenter({ shariahFilter = "all" }: { shariahFilter?: ShariahFilter }) {
+export default function NotificationCenter({
+  shariahFilter = "all",
+  onOpenSymbol,
+}: {
+  shariahFilter?: ShariahFilter;
+  onOpenSymbol?: (company: { symbol: string; name: string }) => void;
+}) {
   const [notifications, setNotifications] = useState<MarketAlert[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [latestToast, setLatestToast] = useState<MarketAlert | null>(null);
@@ -63,6 +70,17 @@ export default function NotificationCenter({ shariahFilter = "all" }: { shariahF
   }, [isConnected, shariahFilter]);
 
   const close = useCallback(() => setIsOpen(false), []);
+
+  const openAlert = useCallback(
+    (item: MarketAlert) => {
+      const target = alertCompanyTarget(item);
+      if (!target || !onOpenSymbol) return;
+      onOpenSymbol(target);
+      setIsOpen(false);
+      setLatestToast((current) => (current?.id === item.id ? null : current));
+    },
+    [onOpenSymbol],
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -122,16 +140,7 @@ export default function NotificationCenter({ shariahFilter = "all" }: { shariahF
               <p className="py-6 text-center text-xs text-zinc-500">{ar.notifyEmpty}</p>
             ) : (
               notifications.map((item) => (
-                <div key={item.id} className="space-y-1 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <CompanyName symbol={item.symbol} name={item.name} align="start" />
-                    <span dir="ltr" className="shrink-0 whitespace-nowrap font-mono text-[11px] text-zinc-400">
-                      {item.time}
-                    </span>
-                  </div>
-                  <p className={`text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
-                  <p className="text-xs leading-relaxed text-zinc-300">{alertMessageLine(item.time, item.message)}</p>
-                </div>
+                <AlertNotice key={item.id} item={item} onOpen={onOpenSymbol ? openAlert : undefined} />
               ))
             )}
           </div>
@@ -150,16 +159,7 @@ export default function NotificationCenter({ shariahFilter = "all" }: { shariahF
                 <span className="text-xl" aria-hidden="true">
                   ⚡
                 </span>
-                <div className="min-w-0 flex-1">
-                  <CompanyName symbol={latestToast.symbol} name={latestToast.name} align="start" />
-                  <h4 className={`mt-1 text-xs font-bold ${typeTone(latestToast.type)}`}>{latestToast.title}</h4>
-                  <p dir="ltr" className="mt-1 text-right font-mono text-[11px] text-zinc-400">
-                    {latestToast.time}
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-zinc-200">
-                    {alertMessageLine(latestToast.time, latestToast.message)}
-                  </p>
-                </div>
+                <AlertNotice item={latestToast} onOpen={onOpenSymbol ? openAlert : undefined} toast />
                 <button
                   type="button"
                   onClick={() => setLatestToast(null)}
@@ -174,6 +174,59 @@ export default function NotificationCenter({ shariahFilter = "all" }: { shariahF
           )
         : null}
     </>
+  );
+}
+
+function AlertNotice({
+  item,
+  onOpen,
+  toast = false,
+}: {
+  item: MarketAlert;
+  onOpen?: (item: MarketAlert) => void;
+  toast?: boolean;
+}) {
+  const target = onOpen ? alertCompanyTarget(item) : null;
+  const body = toast ? (
+    <>
+      <CompanyName symbol={item.symbol} name={item.name} align="start" />
+      <p className={`mt-1 text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
+      <p dir="ltr" className="mt-1 text-right font-mono text-[11px] text-zinc-400">
+        {item.time}
+      </p>
+      <p className="mt-1 text-xs leading-relaxed text-zinc-200">{alertMessageLine(item.time, item.message)}</p>
+    </>
+  ) : (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <CompanyName symbol={item.symbol} name={item.name} align="start" />
+        <span dir="ltr" className="shrink-0 whitespace-nowrap font-mono text-[11px] text-zinc-400">
+          {item.time}
+        </span>
+      </div>
+      <p className={`text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
+      <p className="text-xs leading-relaxed text-zinc-300">{alertMessageLine(item.time, item.message)}</p>
+    </>
+  );
+  const idleClass = toast
+    ? "min-w-0 flex-1"
+    : "space-y-1 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-3";
+  if (!target || !onOpen) {
+    return <div className={idleClass}>{body}</div>;
+  }
+  return (
+    <button
+      type="button"
+      role={toast ? undefined : "menuitem"}
+      onClick={() => onOpen(item)}
+      className={
+        toast
+          ? "min-w-0 flex-1 text-right"
+          : "w-full space-y-1 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-3 text-right transition hover:border-sky-500/40 hover:bg-zinc-900/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+      }
+    >
+      {body}
+    </button>
   );
 }
 

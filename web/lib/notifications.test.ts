@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { alertMessageLine, parseLiveAlert } from "./notifications";
+import { alertCompanyTarget, alertMessageLine, parseLiveAlert } from "./notifications";
 
 const surge = {
   id: "surge-2222-1764759720",
@@ -36,6 +36,16 @@ assert.ok(line.includes("(2222)"));
 assert.ok(line.includes("27.40"));
 assert.equal(first.name, "أرامكو السعودية");
 assert.equal(first.symbol, "2222");
+assert.deepEqual(alertCompanyTarget(first), { symbol: "2222", name: "أرامكو السعودية" });
+assert.equal(first.time, "15:02 · 3 ديسمبر 2026");
+assert.deepEqual(alertCompanyTarget({ symbol: "2110", name: "الكابلات السعودية" }), {
+  symbol: "2110",
+  name: "الكابلات السعودية",
+});
+assert.equal(alertCompanyTarget({ symbol: "", name: "تاسي" }), null);
+assert.equal(alertCompanyTarget({ symbol: "TASI", name: "مؤشر تاسي" }), null);
+assert.equal(alertCompanyTarget({ symbol: "1010", name: "الرياض" }), null);
+assert.equal(alertCompanyTarget({ symbol: "1120", name: "صكوك الراجحي" }), null);
 
 let ticks = 0;
 const moving = () => new Date(Date.UTC(2026, 11, 3, 9, ticks++));

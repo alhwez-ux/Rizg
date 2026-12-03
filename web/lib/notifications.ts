@@ -1,7 +1,7 @@
 import { apiFetch } from "@/lib/api";
 import { alertMessageLine, formatAlertStamp, rememberAlertAt } from "@/lib/alertTime";
-import { displayCompanyTitle } from "@/lib/listedCompanies";
-import { isBlockedSymbol } from "@/lib/shariah";
+import { companyIdentity, displayCompanyTitle } from "@/lib/listedCompanies";
+import { isBlockedSymbol, isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
 
 export { alertMessageLine, formatAlertStamp };
 
@@ -44,6 +44,27 @@ function alertBase(
   rank?: number,
 ): MarketAlert {
   return { id, kind, type: noticeType(kind), symbol, name, title, message, at, time: noticeTime(at), rank };
+}
+
+const MAIN_EQUITY = /^[1-8]\d{3}$/;
+
+/** Company card target for one stock alert. Index-only rows and blocked names return null. */
+export function alertCompanyTarget(alert: { symbol?: string | null; name?: string | null }): { symbol: string; name: string } | null {
+  const rawSymbol = String(alert.symbol || "").trim();
+  const rawName = String(alert.name || "").trim();
+  if (!rawSymbol || rawSymbol.toUpperCase() === "TASI") return null;
+  if (isBlockedSymbol(rawSymbol, null, rawName)) return null;
+  const identity = companyIdentity(rawSymbol, rawName);
+  if (!MAIN_EQUITY.test(identity.symbol)) return null;
+  if (
+    isProhibitedStock(identity.symbol) ||
+    isDebtInstrument(identity.symbol, identity.name) ||
+    isDebtInstrument(identity.symbol, rawName)
+  ) {
+    return null;
+  }
+  if (!identity.name || identity.name === identity.symbol) return null;
+  return { symbol: identity.symbol, name: identity.name };
 }
 
 export function collectMarketAlerts(): MarketAlert[] {
