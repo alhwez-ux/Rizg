@@ -173,6 +173,9 @@ class TickChartFeed:
         from app.services.entry_snapshot_store import EntrySnapshotStore
 
         self._entry_store = entry_store or EntrySnapshotStore()
+        from app.services.intraday_alert import SurgeCooldown
+
+        self._surge_gate = SurgeCooldown()
 
     @property
     def enabled(self) -> bool:
@@ -2369,6 +2372,13 @@ class TickChartFeed:
     def alerts(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         seen: set[str] = set()
+        surged: set[str] = set()
+        for notice in self._intraday_surge_notices():
+            symbol = str(notice.get("symbol") or "")
+            if not symbol or symbol in surged:
+                continue
+            items.append(notice)
+            surged.add(symbol)
         for notice in self._genuine_buy_notices():
             symbol = str(notice.get("symbol") or "")
             if not symbol or symbol in seen:
@@ -2392,7 +2402,7 @@ class TickChartFeed:
                 )
                 seen.add(str(row["symbol"]))
                 continue
-            if signal == "entry" or row.get("entry"):
+            if (signal == "entry" or row.get("entry")) and str(row.get("symbol") or "") not in surged:
                 items.append(
                     {
                         "id": f"entry-{row['symbol']}",
@@ -2406,7 +2416,7 @@ class TickChartFeed:
                 seen.add(str(row["symbol"]))
         for row in self.opportunities():
             symbol = str(row.get("symbol") or "")
-            if not symbol or symbol in seen:
+            if not symbol or symbol in seen or symbol in surged:
                 continue
             title = str(row.get("signal_type") or "توصية دخول")
             reason = str(row.get("reason") or "")
@@ -2441,6 +2451,90 @@ class TickChartFeed:
             )
             seen.add(symbol)
         return _without_prohibited(items)
+
+    def _intraday_surge_notices(self) -> list[dict[str, Any]]:
+        """+3% movers with elevated liquidity. Same id while the move holds."""
+
+        if session_phase(now_riyadh()) not in {"preopen", "open", "auction"}:
+            return []
+        from app.services.intraday_alert import classify_intraday_surge
+
+        now = now_riyadh()
+        notices: list[dict[str, Any]] = []
+        for symbol in self._universe_symbols():
+            ticker = str(symbol).strip().upper()
+            if not is_tasi_main_symbol(ticker) or is_prohibited(ticker):
+                self._surge_gate.release(ticker)
+                continue
+            quote = self._surge_quote(ticker)
+            decision = classify_intraday_surge(quote) if quote is not None else None
+            if decision is None:
+                self._surge_gate.release(ticker)
+                continue
+            notice = self._surge_gate.admit(decision, now)
+            if notice is not None:
+                notices.append(notice)
+        notices.sort(key=lambda row: (-float(row.get("change_percent") or 0), str(row.get("symbol") or "")))
+        return notices
+
+    def _surge_quote(self, ticker: str) -> dict[str, Any] | None:
+        """Live print plus a liquidity reading. A stored close never replaces the shown price."""
+
+        shown = self._shown_price(ticker)
+        if shown is None or shown <= 0:
+            return None
+        tape = self._tapes.get(ticker)
+        live = tape.snapshot() if tape is not None else {}
+        stored = self._quotes.get(ticker) or {}
+        change = self._quotes.session_change(ticker, shown)
+        if change is None and _same_price(live.get("last_price"), shown):
+            change = _json_number(live.get("change_percent"))
+        if change is None:
+            previous = _json_number(stored.get("prev_close"))
+            session_day = str(stored.get("session_date") or "")[:10]
+            if previous and previous > 0 and session_day == now_riyadh().date().isoformat():
+                change = ((shown - previous) / previous) * 100.0
+        if change is None:
+            return None
+        try:
+            fields = self._liquidity_fields(ticker, live, shown=shown)
+        except Exception:
+            fields = {}
+        quote: dict[str, Any] = {
+            "symbol": ticker,
+            "name": company_name_for(ticker) or stored.get("name") or ticker,
+            "sector": sector_for(ticker),
+            "last_price": shown,
+            "change_percent": change,
+        }
+        if isinstance(fields, dict):
+            for key in (
+                "volume",
+                "session_volume",
+                "average_volume",
+                "avg_volume",
+                "volume_ratio",
+                "session_vwap",
+                "vwap",
+            ):
+                if fields.get(key) not in (None, ""):
+                    quote[key] = fields.get(key)
+        tape_price = live.get("last_price")
+        tape_matches = tape_price is None or _same_price(tape_price, shown)
+        if tape_matches and live.get("volume_ratio") is not None:
+            quote["volume_ratio"] = live.get("volume_ratio")
+        if tape_matches:
+            for key in (
+                "inflow",
+                "outflow",
+                "institutional_inflow",
+                "institutional_outflow",
+                "retail_inflow",
+                "retail_outflow",
+            ):
+                if live.get(key) not in (None, ""):
+                    quote[key] = live.get(key)
+        return quote
 
     def _tape(self, symbol: str) -> SymbolTape:
         ticker = symbol.strip().upper()

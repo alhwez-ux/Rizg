@@ -2,7 +2,7 @@ import { apiFetch } from "@/lib/api";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { isBlockedSymbol } from "@/lib/shariah";
 
-export type AlertKind = "trap" | "inflow" | "opportunity";
+export type AlertKind = "surge" | "trap" | "inflow" | "opportunity";
 export type NoticeType = "success" | "alert" | "info";
 
 export interface MarketAlert {
@@ -18,10 +18,10 @@ export interface MarketAlert {
   rank?: number;
 }
 
-const KIND_ORDER: Record<AlertKind, number> = { trap: 0, inflow: 1, opportunity: 2 };
+const KIND_ORDER: Record<AlertKind, number> = { surge: 0, trap: 1, inflow: 2, opportunity: 3 };
 
 function noticeType(kind: AlertKind): NoticeType {
-  if (kind === "inflow") return "success";
+  if (kind === "inflow" || kind === "surge") return "success";
   if (kind === "trap") return "alert";
   return "info";
 }
@@ -89,7 +89,10 @@ export async function collectLiveAlerts(): Promise<MarketAlert[]> {
   const now = new Date().toISOString();
   const alerts: MarketAlert[] = [];
   for (const row of payload.data ?? []) {
-    const kind = row.kind === "trap" || row.kind === "inflow" || row.kind === "opportunity" ? row.kind : "opportunity";
+    const kind =
+      row.kind === "surge" || row.kind === "trap" || row.kind === "inflow" || row.kind === "opportunity"
+        ? row.kind
+        : "opportunity";
     const symbol = String(row.symbol || "").trim().toUpperCase();
     if (isBlockedSymbol(symbol, null, String(row.name || ""))) continue;
     const rawName = String(row.name || "");

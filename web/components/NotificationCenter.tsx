@@ -12,10 +12,11 @@ import {
   type NoticeType,
 } from "@/lib/notifications";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 const TOAST_MS = 6000;
 
-export default function NotificationCenter() {
+export default function NotificationCenter({ shariahFilter = "all" }: { shariahFilter?: ShariahFilter }) {
   const [notifications, setNotifications] = useState<MarketAlert[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [latestToast, setLatestToast] = useState<MarketAlert | null>(null);
@@ -33,7 +34,7 @@ export default function NotificationCenter() {
     if (!isConnected) return;
     let alive = true;
     const load = async () => {
-      const next = await collectLiveAlerts();
+      const next = (await collectLiveAlerts()).filter((item) => passesShariahFilter(item.symbol, shariahFilter));
       if (!alive) return;
       if (!primed.current) {
         next.forEach((item) => known.current.add(item.id));
@@ -58,7 +59,7 @@ export default function NotificationCenter() {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [isConnected]);
+  }, [isConnected, shariahFilter]);
 
   const close = useCallback(() => setIsOpen(false), []);
 
