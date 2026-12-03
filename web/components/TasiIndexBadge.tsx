@@ -6,7 +6,7 @@ import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { ar } from "@/lib/ar";
 import { formatPercent } from "@/lib/liquidity";
 import { toneFromChange } from "@/lib/market-tone";
-import { correctionLamp, type TasiCorrectionState } from "@/lib/tasiCorrection";
+import { anchorIndexLevel, correctionLamp, type TasiCorrectionState } from "@/lib/tasiCorrection";
 
 const LAMP_LABEL: Record<TasiCorrectionState, string> = {
   safe: ar.tasiLampSafe,
@@ -33,6 +33,11 @@ export function TasiIndexBadge() {
         ? "border-amber-500/80 bg-amber-950/60 text-amber-50"
         : "border-zinc-700 bg-zinc-950 text-zinc-100";
   const reasons = correction?.reasons?.filter(Boolean).join(" · ") ?? "";
+  const level = anchorIndexLevel(correction?.level, correction?.value, quote.value);
+  const levelText =
+    level == null ? "" : level.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const phrase =
+    state === "approach" ? ar.tasiLampApproach : state === "rebound" ? ar.tasiLampReboundAt : stateLabel;
   const reading =
     quote.value == null
       ? "—"
@@ -40,10 +45,10 @@ export function TasiIndexBadge() {
 
   return (
     <div
-      className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3 py-1 ${shell}`}
+      className={`inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-full border px-3 py-1 ${shell}`}
       data-tasi-lamp={lamp}
-      title={reasons ? `${ar.tasiIndexHint} — ${stateLabel}: ${reasons}` : ar.tasiIndexHint}
-      aria-label={stateLabel ? `${ar.tasiIndex} ${reading} ${stateLabel}` : `${ar.tasiIndex} ${reading}`}
+      title={reasons ? `${ar.tasiIndexHint} — ${phrase}: ${reasons}` : ar.tasiIndexHint}
+      aria-label={phrase ? `${ar.tasiIndex} ${reading} ${phrase}${levelText ? ` ${ar.tasiLampAt} ${levelText}` : ""}` : `${ar.tasiIndex} ${reading}`}
     >
       <span className="flex items-center gap-1.5 text-xs font-black tracking-wide">
         <CorrectionLed lamp={lamp} />
@@ -56,7 +61,19 @@ export function TasiIndexBadge() {
         {signedPoints(quote.change)}
         <span className="ms-1">{formatPercent(quote.changePercent, 2)}</span>
       </span>
-      {stateLabel ? <span className="text-[11px] font-bold">{stateLabel}</span> : null}
+      {phrase ? (
+        <span className="text-[11px] font-bold leading-tight">
+          {phrase}
+          {levelText ? (
+            <span className="ms-1 whitespace-nowrap">
+              {ar.tasiLampAt}{" "}
+              <span dir="ltr" className="font-mono tabular-nums">
+                {levelText}
+              </span>
+            </span>
+          ) : null}
+        </span>
+      ) : null}
     </div>
   );
 }

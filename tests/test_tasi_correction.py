@@ -41,6 +41,8 @@ def test_rising_peaks_with_fading_volume_are_an_approach() -> None:
     assert row["state"] == STATE_APPROACH
     assert row["alert"] is True
     assert "قمم صاعدة بأحجام متناقصة" in row["reasons"]
+    assert row["level"] == 102.0
+    assert abs(row["level"] - row["value"]) / row["value"] < 0.05
 
 
 def test_fresh_break_of_ema20_is_not_an_approach_from_the_highs() -> None:
@@ -102,6 +104,9 @@ def test_strong_candle_and_buy_blocks_at_support_end_the_correction() -> None:
     assert row["state"] == STATE_REBOUND
     assert row["alert"] is False
     assert row["label"] == "ارتداد ونهاية تصحيح ✅"
+    assert row["level"] is not None
+    assert row["level"] <= row["value"]
+    assert abs(row["level"] - row["value"]) / row["value"] < 0.05
 
 
 def test_a_two_week_decline_is_a_warning_not_a_green_lamp() -> None:
@@ -171,6 +176,7 @@ def test_quiet_history_stays_safe_and_the_lamp_is_off() -> None:
     assert row is not None
     assert row["state"] == STATE_SAFE
     assert row["alert"] is False
+    assert row["level"] is None
 
 
 def test_hourly_candles_fold_into_one_riyadh_session() -> None:

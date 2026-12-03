@@ -368,6 +368,8 @@ export const ar = {
   tasiIndexHint: "مؤشر السوق السعودي اللحظي: النقاط، التغير، والنسبة",
   tasiLampSafe: "آمن",
   tasiLampApproach: "اقتراب تصحيحي",
+  tasiLampAt: "عند",
+  tasiLampReboundAt: "ارتداد للمؤشر",
   tasiLampConfirmed: "تصحيح جارٍ",
   tasiLampEnding: "اقتراب انتهاء التصحيح",
   tasiLampRebound: "نهاية التصحيح",

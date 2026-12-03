@@ -88,6 +88,20 @@ def _ema(values: list[float], period: int) -> float | None:
     return current
 
 
+def _nearest(price: float, levels: list[float | None], *, prefer_under: bool) -> float | None:
+    """Pick the structural print closest to the index, on the side the state is reading."""
+
+    pool = [level for level in levels if level is not None and level > 0]
+    if not pool or price <= 0:
+        return None
+    if prefer_under:
+        sided = [level for level in pool if level <= price * (1 + _TOUCH)]
+    else:
+        sided = [level for level in pool if level >= price * (1 - _TOUCH)]
+    chosen = sided or pool
+    return min(chosen, key=lambda level: abs(level - price))
+
+
 def _near(price: float, level: float | None) -> bool:
     if level is None or price <= 0 or level <= 0:
         return False
@@ -332,6 +346,18 @@ def classify_tasi_index(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     else:
         return None
 
+    extension = baseline + 1.5 * atr if baseline is not None and atr is not None else None
+    if state == STATE_APPROACH:
+        level = _nearest(last, [prior_high, extension], prefer_under=False)
+    elif state == STATE_REBOUND:
+        level = _nearest(last, [trough, ema50, weekly, monthly, vwap20, vwap], prefer_under=True)
+    elif state == STATE_ENDING:
+        level = _nearest(last, [trough, ema50, weekly, monthly, vwap20, vwap], prefer_under=True)
+    elif state == STATE_CONFIRMED:
+        level = _nearest(last, [support, ema_now, trough], prefer_under=False)
+    else:
+        level = None
+
     return {
         "symbol": "TASI",
         "state": state,
@@ -340,6 +366,7 @@ def classify_tasi_index(snapshot: dict[str, Any]) -> dict[str, Any] | None:
         "value": round(last, 2),
         "change_percent": None if change is None else round(change, 4),
         "reasons": reasons,
+        "level": None if level is None else round(level, 2),
         "ema20": None if ema_now is None else round(ema_now, 2),
         "ema50": None if ema50 is None else round(ema50, 2),
     }
@@ -475,6 +502,7 @@ def build_tasi_correction(feed: Any = None, *, bars: list[tuple[str, float, floa
             "value": None,
             "change_percent": None,
             "reasons": [],
+            "level": None,
             "ema20": None,
             "ema50": None,
         }
