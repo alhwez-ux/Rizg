@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { CompanyName } from "@/components/CompanyName";
 import { ar } from "@/lib/ar";
 import {
+  alertMessageLine,
   collectLiveAlerts,
   pushSystemNotice,
   type MarketAlert,
@@ -124,10 +125,12 @@ export default function NotificationCenter({ shariahFilter = "all" }: { shariahF
                 <div key={item.id} className="space-y-1 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-3">
                   <div className="flex items-start justify-between gap-2">
                     <CompanyName symbol={item.symbol} name={item.name} align="start" />
-                    <span className="shrink-0 font-mono text-[10px] text-zinc-500">{item.time}</span>
+                    <span dir="ltr" className="shrink-0 whitespace-nowrap font-mono text-[11px] text-zinc-400">
+                      {item.time}
+                    </span>
                   </div>
                   <p className={`text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
-                  <p className="text-xs leading-relaxed text-zinc-300">{item.message}</p>
+                  <p className="text-xs leading-relaxed text-zinc-300">{alertMessageLine(item.time, item.message)}</p>
                 </div>
               ))
             )}
@@ -150,7 +153,12 @@ export default function NotificationCenter({ shariahFilter = "all" }: { shariahF
                 <div className="min-w-0 flex-1">
                   <CompanyName symbol={latestToast.symbol} name={latestToast.name} align="start" />
                   <h4 className={`mt-1 text-xs font-bold ${typeTone(latestToast.type)}`}>{latestToast.title}</h4>
-                  <p className="mt-1 text-xs text-zinc-200">{latestToast.message}</p>
+                  <p dir="ltr" className="mt-1 text-right font-mono text-[11px] text-zinc-400">
+                    {latestToast.time}
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-200">
+                    {alertMessageLine(latestToast.time, latestToast.message)}
+                  </p>
                 </div>
                 <button
                   type="button"

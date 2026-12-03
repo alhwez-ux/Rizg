@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+
+import { alertMessageLine, parseLiveAlert } from "./notifications";
+
+const surge = {
+  id: "surge-2222-1764759720",
+  kind: "surge" as const,
+  symbol: "2222",
+  name: "أرامكو السعودية",
+  title: "انطلاقة لحظية",
+  message: "أرامكو السعودية (2222) — السعر 27.40 · +3.20%",
+  at: "2026-12-03T12:02:00.000Z",
+};
+
+const first = parseLiveAlert(surge);
+const second = parseLiveAlert(surge);
+assert.ok(first);
+assert.ok(second);
+assert.equal(first.time, "15:02 · 3 ديسمبر 2026");
+assert.equal(second.time, first.time);
+assert.equal(second.at, first.at);
+assert.match(first.time, /\d{2}:\d{2}/);
+assert.match(first.time, /3 ديسمبر 2026/);
+assert.doesNotMatch(first.time, /[٠-٩]/);
+
+const line = alertMessageLine(first.time, first.message);
+const again = alertMessageLine(second.time, second.message);
+assert.equal(again, line);
+assert.match(line, /\d{2}:\d{2}/);
+assert.match(line, /ديسمبر/);
+assert.match(line, /2026/);
+assert.ok(line.includes("15:02"));
+assert.ok(line.includes("3 ديسمبر 2026"));
+assert.ok(line.includes("أرامكو السعودية"));
+assert.ok(line.includes("(2222)"));
+assert.ok(line.includes("27.40"));
+assert.equal(first.name, "أرامكو السعودية");
+assert.equal(first.symbol, "2222");
+
+let ticks = 0;
+const moving = () => new Date(Date.UTC(2026, 11, 3, 9, ticks++));
+const bare = {
+  id: "entry-7010-stable",
+  kind: "opportunity" as const,
+  symbol: "7010",
+  name: "اس تي سي",
+  title: "فرصة دخول",
+  message: "إشارة دخول على اس تي سي (7010)",
+};
+const opened = parseLiveAlert(bare, moving);
+const refreshed = parseLiveAlert(bare, moving);
+assert.ok(opened);
+assert.ok(refreshed);
+assert.equal(opened.time, "12:00 · 3 ديسمبر 2026");
+assert.equal(refreshed.time, opened.time);
+assert.equal(ticks, 1);
+assert.match(alertMessageLine(refreshed.time, refreshed.message), /12:00/);
+assert.match(alertMessageLine(refreshed.time, refreshed.message), /3 ديسمبر 2026/);
+assert.ok(alertMessageLine(refreshed.time, refreshed.message).includes("اس تي سي"));
+
+assert.equal(parseLiveAlert({ ...bare, id: "entry-1010", symbol: "1010", name: "الرياض" }), null);
+assert.equal(
+  parseLiveAlert({ ...bare, id: "entry-sukuk", symbol: "1120", name: "صكوك الراجحي", message: "صكوك الراجحي" }),
+  null,
+);
+
+console.log("alert timestamp checks passed");

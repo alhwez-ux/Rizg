@@ -1,6 +1,9 @@
 import { apiFetch } from "@/lib/api";
+import { alertMessageLine, formatAlertStamp, rememberAlertAt } from "@/lib/alertTime";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { isBlockedSymbol } from "@/lib/shariah";
+
+export { alertMessageLine, formatAlertStamp };
 
 export type AlertKind = "surge" | "trap" | "inflow" | "opportunity";
 export type NoticeType = "success" | "alert" | "info";
@@ -27,10 +30,7 @@ function noticeType(kind: AlertKind): NoticeType {
 }
 
 function noticeTime(at: string): string {
-  const stamp = at.slice(0, 10);
-  const [year, month, day] = stamp.split("-");
-  if (!year || !month || !day) return "قبل قليل";
-  return `${day}/${month}/${year}`;
+  return formatAlertStamp(at);
 }
 
 function alertBase(
@@ -53,7 +53,9 @@ export function collectMarketAlerts(): MarketAlert[] {
 export function pushSystemNotice(alert: MarketAlert) {
   if (typeof window === "undefined" || typeof Notification === "undefined") return;
   const title = alert.title || "رزق";
-  const body = [alert.name, alert.symbol ? `(${alert.symbol})` : "", alert.message].filter(Boolean).join(" ");
+  const body = [alert.name, alert.symbol ? `(${alert.symbol})` : "", alertMessageLine(alert.time, alert.message)]
+    .filter(Boolean)
+    .join(" ");
   const show = () => {
     try {
       new Notification(title, { body, dir: "rtl", lang: "ar", tag: alert.id });
@@ -72,45 +74,47 @@ export function pushSystemNotice(alert: MarketAlert) {
   }
 }
 
-export async function collectLiveAlerts(): Promise<MarketAlert[]> {
-  const response = await apiFetch("/api/v1/tickchart/alerts");
-  const payload = (await response.json().catch(() => null)) as {
-    data?: Array<{
-      id?: string;
-      kind?: string;
-      symbol?: string;
-      name?: string;
-      title?: string;
-      message?: string;
-      rank?: number;
-    }>;
-  } | null;
-  if (!response.ok || !payload) return [];
-  const now = new Date().toISOString();
+export interface LiveAlertRow {
+  id?: string;
+  kind?: string;
+  symbol?: string;
+  name?: string;
+  title?: string;
+  message?: string;
+  at?: string;
+  rank?: number;
+}
+
+export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Date()): MarketAlert | null {
+  const kind =
+    row.kind === "surge" || row.kind === "trap" || row.kind === "inflow" || row.kind === "opportunity"
+      ? row.kind
+      : "opportunity";
+  const symbol = String(row.symbol || "").trim().toUpperCase();
+  if (isBlockedSymbol(symbol, null, String(row.name || ""))) return null;
+  const rawName = String(row.name || "");
+  const named = displayCompanyTitle(symbol, rawName);
+  if (kind === "inflow" && !named) return null;
+  const rank = Number(row.rank);
+  const id = String(row.id || `${kind}-${symbol}`);
+  const at = rememberAlertAt(id, row.at, now);
+  return alertBase(
+    id,
+    kind,
+    symbol,
+    named || rawName || symbol,
+    String(row.title || ""),
+    String(row.message || ""),
+    at,
+    Number.isFinite(rank) ? rank : undefined,
+  );
+}
+
+export function parseLiveAlerts(rows: LiveAlertRow[] | null | undefined, now: () => Date = () => new Date()): MarketAlert[] {
   const alerts: MarketAlert[] = [];
-  for (const row of payload.data ?? []) {
-    const kind =
-      row.kind === "surge" || row.kind === "trap" || row.kind === "inflow" || row.kind === "opportunity"
-        ? row.kind
-        : "opportunity";
-    const symbol = String(row.symbol || "").trim().toUpperCase();
-    if (isBlockedSymbol(symbol, null, String(row.name || ""))) continue;
-    const rawName = String(row.name || "");
-    const named = displayCompanyTitle(symbol, rawName);
-    if (kind === "inflow" && !named) continue;
-    const rank = Number(row.rank);
-    alerts.push(
-      alertBase(
-        String(row.id || `${kind}-${symbol}`),
-        kind,
-        symbol,
-        named || rawName || symbol,
-        String(row.title || ""),
-        String(row.message || ""),
-        now,
-        Number.isFinite(rank) ? rank : undefined,
-      ),
-    );
+  for (const row of rows ?? []) {
+    const alert = parseLiveAlert(row, now);
+    if (alert) alerts.push(alert);
   }
   alerts.sort((left, right) => {
     const kindDelta = KIND_ORDER[left.kind] - KIND_ORDER[right.kind];
@@ -121,4 +125,11 @@ export async function collectLiveAlerts(): Promise<MarketAlert[]> {
     return left.symbol.localeCompare(right.symbol);
   });
   return alerts;
+}
+
+export async function collectLiveAlerts(): Promise<MarketAlert[]> {
+  const response = await apiFetch("/api/v1/tickchart/alerts");
+  const payload = (await response.json().catch(() => null)) as { data?: LiveAlertRow[] } | null;
+  if (!response.ok || !payload) return [];
+  return parseLiveAlerts(payload.data);
 }

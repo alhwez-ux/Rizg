@@ -26,7 +26,8 @@ from app.services.connection_guard import is_terminal_feed_error, text_is_termin
 from app.services.broadcaster import ConnectionManager
 from app.services.liquidity_engine import LiquidityRadarEngine
 from app.services.screener import ScreenerService
-from app.services.shariah import company_name_for, is_prohibited, sector_for
+from app.services.alert_stamp import AlertEmitClock
+from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, sector_for
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
 from app.services.tickchart_tape import SymbolTape, parse_book_levels
 from app.services.explosive_momentum import evaluate_explosive, inputs_from_snapshot
@@ -176,6 +177,7 @@ class TickChartFeed:
         from app.services.intraday_alert import SurgeCooldown
 
         self._surge_gate = SurgeCooldown()
+        self._alert_clock = AlertEmitClock()
 
     @property
     def enabled(self) -> bool:
@@ -2450,7 +2452,7 @@ class TickChartFeed:
                 }
             )
             seen.add(symbol)
-        return _without_prohibited(items)
+        return self._alert_clock.stamp_all(_visible_notices(items))
 
     def _intraday_surge_notices(self) -> list[dict[str, Any]]:
         """+3% movers with elevated liquidity. Same id while the move holds."""
@@ -2985,6 +2987,19 @@ def _session_book_mode(quotes: LastQuoteBook, symbol: str) -> str:
 
 def _without_prohibited(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [row for row in rows if not is_prohibited(str(row.get("symbol") or ""))]
+
+
+def _visible_notices(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop محرم names and sukuk, bonds, and other debt instruments from alerts."""
+
+    visible: list[dict[str, Any]] = []
+    for row in rows:
+        symbol = str(row.get("symbol") or "")
+        name = str(row.get("name") or "")
+        if is_prohibited(symbol) or is_debt_instrument(symbol, name):
+            continue
+        visible.append(row)
+    return visible
 
 
 def _is_live_scalp(row: dict[str, Any]) -> bool:
