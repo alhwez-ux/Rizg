@@ -70,29 +70,28 @@ export function TasiIndexBadge() {
       phrase
     );
 
+  const alertLabel = phrase
+    ? `${phrase}${
+        state === "range" && levelText && highText
+          ? ` ${ar.tasiLampBetween} ${levelText} ${ar.tasiLampAnd} ${highText}`
+          : levelText
+            ? ` ${ar.tasiLampAt} ${levelText}`
+            : ""
+      }`
+    : ar.correctionTitle;
+
   return (
-    <div className="flex w-full min-w-0 basis-full justify-center">
     <div
-      className={`flex w-fit max-w-full flex-col items-stretch gap-1.5 rounded-2xl border px-4 py-2.5 ${shell}`}
+      className="mx-auto flex w-fit max-w-full min-w-0 flex-col items-stretch gap-2 md:flex-row md:flex-nowrap md:items-stretch md:justify-center"
       data-tasi-lamp={lamp}
-      title={reasons ? `${ar.tasiIndexHint} — ${phrase}: ${reasons}` : ar.tasiIndexHint}
-      aria-label={
-        phrase
-          ? `${ar.tasiIndex} ${reading} ${phrase}${
-              state === "range" && levelText && highText
-                ? ` ${ar.tasiLampBetween} ${levelText} ${ar.tasiLampAnd} ${highText}`
-                : levelText
-                  ? ` ${ar.tasiLampAt} ${levelText}`
-                  : ""
-            }`
-          : `${ar.tasiIndex} ${reading}`
-      }
     >
-      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
-        <span className="flex items-center gap-1.5 text-xs font-black tracking-wide">
-          <CorrectionLed lamp={lamp} />
-          {ar.tasiIndex}
-        </span>
+      <div
+        data-index-cell
+        className="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-zinc-100 md:w-auto"
+        title={ar.tasiIndexHint}
+        aria-label={`${ar.tasiIndex} ${reading} ${signedPoints(quote.change)} ${formatPercent(quote.changePercent, 2)}`}
+      >
+        <span className="text-xs font-black tracking-wide">{ar.tasiIndex}</span>
         <span className={`font-mono text-sm font-bold ${numberTone}`} dir="ltr">
           {reading}
         </span>
@@ -101,12 +100,18 @@ export function TasiIndexBadge() {
           <span className="ms-1">{formatPercent(quote.changePercent, 2)}</span>
         </span>
       </div>
-      {phrase ? (
-        <p className="border-t border-white/15 pt-1.5 text-center text-[11px] font-bold leading-relaxed break-words">
-          {regime}
+      <div
+        data-alert-cell
+        className={`flex w-full min-w-0 items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-center md:w-auto md:max-w-xl ${shell}`}
+        title={reasons ? `${ar.correctionTitle} — ${alertLabel}: ${reasons}` : alertLabel}
+        aria-label={`${ar.correctionTitle} ${alertLabel}`}
+      >
+        <CorrectionLed lamp={lamp} />
+        <p className="min-w-0 break-words text-sm font-bold leading-relaxed">
+          <span className="mb-0.5 block text-[11px] font-black tracking-wide">{ar.correctionTitle}</span>
+          {phrase ? regime : "—"}
         </p>
-      ) : null}
-    </div>
+      </div>
     </div>
   );
 }

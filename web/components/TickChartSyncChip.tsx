@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { TasiSchedulerChip } from "@/components/TasiSchedulerChip";
 import { ar } from "@/lib/ar";
@@ -17,18 +17,40 @@ import {
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { tasiSessionPhase } from "@/lib/tasiClock";
 
-export function TickChartSyncChip({
+type RankNote = { symbol: string; category: string | null; grade: ReturnType<typeof financialGrade> } | null;
+
+type TickChartSyncModel = {
+  showSearch: boolean;
+  query: string;
+  setQuery: (value: string) => void;
+  suggestions: ListedCompany[];
+  setSuggestions: (items: ListedCompany[]) => void;
+  busy: "follow" | "refresh" | null;
+  lastSyncAt: string | null;
+  message: string | null;
+  linkLate: boolean;
+  rankNote: RankNote;
+  status: TickChartStatus | null;
+  follow: (picked?: ListedCompany) => Promise<void>;
+  refresh: () => Promise<void>;
+};
+
+const TickChartSyncContext = createContext<TickChartSyncModel | null>(null);
+
+function useTickChartSyncModel() {
+  const model = useContext(TickChartSyncContext);
+  if (!model) throw new Error("TickChartSync controls must render inside TickChartSyncProvider");
+  return model;
+}
+
+export function TickChartSyncProvider({
+  children,
   onFollow,
-  showStream = true,
   showSearch = true,
-  showSession = true,
-  showStamp = true,
 }: {
+  children: ReactNode;
   onFollow?: (company: { symbol: string; name: string }) => void;
-  showStream?: boolean;
   showSearch?: boolean;
-  showSession?: boolean;
-  showStamp?: boolean;
 }) {
   const [status, setStatus] = useState<TickChartStatus | null>(null);
   const [query, setQuery] = useState("");
@@ -37,7 +59,7 @@ export function TickChartSyncChip({
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [linkLate, setLinkLate] = useState(false);
-  const [rankNote, setRankNote] = useState<{ symbol: string; category: string | null; grade: ReturnType<typeof financialGrade> } | null>(null);
+  const [rankNote, setRankNote] = useState<RankNote>(null);
   const followSeq = useRef(0);
   const { isConnected } = useConnectionGuard();
 
@@ -83,19 +105,6 @@ export function TickChartSyncChip({
       window.clearInterval(timer);
     };
   }, [isConnected]);
-
-  const phase = tasiSessionPhase();
-  const sessionHot = phase === "preopen" || phase === "open" || phase === "auction";
-  const live = Boolean(status?.connected || status?.trades_live || status?.depth_live || status?.quote_mode === "live");
-  const local = Boolean(status?.autosync_watching);
-  const lastClose = !live && (status?.quote_mode === "last_close" || Number(status?.last_quotes || 0) > 0);
-  const label = live
-    ? ar.tickchartSyncLive
-    : local
-      ? ar.tickchartSyncLocal
-      : lastClose
-        ? ar.tickchartSyncLastClose
-        : ar.tickchartSyncIdle;
 
   const follow = async (picked?: ListedCompany) => {
     const raw = picked?.symbol || query.trim();
@@ -154,7 +163,54 @@ export function TickChartSyncChip({
     }
   };
 
-  if (!showStream && !showSearch && !showSession && !showStamp) return null;
+  return (
+    <TickChartSyncContext.Provider
+      value={{
+        showSearch,
+        query,
+        setQuery,
+        suggestions,
+        setSuggestions,
+        busy,
+        lastSyncAt,
+        message,
+        linkLate,
+        rankNote,
+        status,
+        follow,
+        refresh,
+      }}
+    >
+      {children}
+    </TickChartSyncContext.Provider>
+  );
+}
+
+export function TickChartSyncStatus({
+  showStream = true,
+  showSession = true,
+  showStamp = true,
+}: {
+  showStream?: boolean;
+  showSession?: boolean;
+  showStamp?: boolean;
+}) {
+  const model = useTickChartSyncModel();
+  const { status, busy, linkLate, lastSyncAt, refresh } = model;
+  const phase = tasiSessionPhase();
+  const sessionHot = phase === "preopen" || phase === "open" || phase === "auction";
+  const live = Boolean(status?.connected || status?.trades_live || status?.depth_live || status?.quote_mode === "live");
+  const local = Boolean(status?.autosync_watching);
+  const lastClose = !live && (status?.quote_mode === "last_close" || Number(status?.last_quotes || 0) > 0);
+  const label = live
+    ? ar.tickchartSyncLive
+    : local
+      ? ar.tickchartSyncLocal
+      : lastClose
+        ? ar.tickchartSyncLastClose
+        : ar.tickchartSyncIdle;
+
+  if (!showStream && !showSession && !showStamp) return null;
 
   return (
     <div className="flex w-full flex-col gap-3">
@@ -192,59 +248,6 @@ export function TickChartSyncChip({
         </div>
       ) : null}
       {linkLate ? <p className="text-center text-xs text-zinc-500">{ar.liveTicksUpdating}</p> : null}
-
-      {showSearch ? (
-      <div className="relative flex flex-col gap-2 sm:flex-row">
-        <div className="relative min-w-0 flex-1">
-          <input
-            value={query}
-            onChange={(event) => {
-              const next = event.target.value;
-              setQuery(next);
-              setSuggestions(searchListedCompanies(next, 6));
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                void follow();
-              }
-              if (event.key === "Escape") setSuggestions([]);
-            }}
-            maxLength={80}
-            placeholder={ar.tickchartSymbolPlaceholder}
-            className="min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none ring-sky-500/40 placeholder:text-zinc-500 focus:ring-2"
-            aria-label={ar.tickchartSymbolPlaceholder}
-            autoComplete="off"
-          />
-          {suggestions.length ? (
-            <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-zinc-800 bg-zinc-950 py-1 shadow-lg">
-              {suggestions.map((item) => (
-                <li key={item.symbol}>
-                  <button
-                    type="button"
-                    onClick={() => void follow(item)}
-                    className="flex w-full items-center justify-between gap-3 px-3 py-2 text-start text-sm text-zinc-200 hover:bg-sky-500/15"
-                  >
-                    <span>{item.name}</span>
-                    <span className="font-mono text-xs text-zinc-500" dir="ltr">
-                      {item.symbol}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-        <button
-          type="button"
-          onClick={() => void follow()}
-          disabled={busy !== null || !query.trim()}
-          className="min-h-11 rounded-xl bg-sky-600 px-4 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50"
-        >
-          {busy === "follow" ? ar.tickchartFollowing : ar.tickchartFollow}
-        </button>
-      </div>
-      ) : null}
       {showSession ? (
         <div className="flex flex-row flex-wrap items-center justify-center gap-2">
           <button
@@ -266,13 +269,106 @@ export function TickChartSyncChip({
           </span>
         </p>
       ) : null}
+      {model.showSearch ? null : <TickChartSyncNotes />}
+    </div>
+  );
+}
+
+export function TickChartSyncSearch() {
+  const { query, setQuery, suggestions, setSuggestions, busy, follow } = useTickChartSyncModel();
+
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-2">
+      <div className="relative flex min-w-0 flex-col gap-2 sm:flex-row">
+        <div className="relative min-w-0 flex-1">
+          <input
+            value={query}
+            onChange={(event) => {
+              const next = event.target.value;
+              setQuery(next);
+              setSuggestions(searchListedCompanies(next, 6));
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void follow();
+              }
+              if (event.key === "Escape") setSuggestions([]);
+            }}
+            maxLength={80}
+            placeholder={ar.tickchartSymbolPlaceholder}
+            className="min-h-11 w-full min-w-0 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none ring-sky-500/40 placeholder:text-zinc-500 focus:ring-2"
+            aria-label={ar.tickchartSymbolPlaceholder}
+            autoComplete="off"
+          />
+          {suggestions.length ? (
+            <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-zinc-800 bg-zinc-950 py-1 shadow-lg">
+              {suggestions.map((item) => (
+                <li key={item.symbol}>
+                  <button
+                    type="button"
+                    onClick={() => void follow(item)}
+                    className="flex w-full items-center justify-between gap-3 px-3 py-2 text-start text-sm text-zinc-200 hover:bg-sky-500/15"
+                  >
+                    <span className="min-w-0 break-words">{item.name}</span>
+                    <span className="shrink-0 font-mono text-xs text-zinc-500" dir="ltr">
+                      {item.symbol}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          onClick={() => void follow()}
+          disabled={busy !== null || !query.trim()}
+          className="min-h-11 shrink-0 rounded-xl bg-sky-600 px-4 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50"
+        >
+          {busy === "follow" ? ar.tickchartFollowing : ar.tickchartFollow}
+        </button>
+      </div>
+      <TickChartSyncNotes />
+    </div>
+  );
+}
+
+function TickChartSyncNotes() {
+  const { message, rankNote } = useTickChartSyncModel();
+  return (
+    <>
       {message ? <p className="text-center text-xs text-zinc-400">{message}</p> : null}
       {rankNote ? (
         <p className="flex justify-center">
           {rankNote.grade ? <GradeBadge grade={rankNote.grade} /> : <span className="text-[10px] text-zinc-600">{ar.followStrengthMissing}</span>}
         </p>
       ) : null}
-    </div>
+    </>
+  );
+}
+
+export function TickChartSyncChip({
+  onFollow,
+  showStream = true,
+  showSearch = true,
+  showSession = true,
+  showStamp = true,
+}: {
+  onFollow?: (company: { symbol: string; name: string }) => void;
+  showStream?: boolean;
+  showSearch?: boolean;
+  showSession?: boolean;
+  showStamp?: boolean;
+}) {
+  if (!showStream && !showSearch && !showSession && !showStamp) return null;
+  return (
+    <TickChartSyncProvider onFollow={onFollow} showSearch={showSearch}>
+      <div className="flex w-full flex-col gap-3">
+        <TickChartSyncStatus showStream={showStream} showSession={showSession} showStamp={showStamp} />
+        {showSearch ? <TickChartSyncSearch /> : null}
+      </div>
+    </TickChartSyncProvider>
   );
 }
 
