@@ -34,6 +34,8 @@ RVOL_HIGH = 3.0
 CHANGE_LOW = 1.5
 CHANGE_HIGH = 5.0
 PROXIMITY = 0.040
+TRIGGER_CAP = 0.08
+TRIGGER_FLOOR = 0.01
 DAILY_LIMIT = 9.5
 DISTRESS_PENALTY = 28.0
 SURGE_CHANGE = 2.0
@@ -165,7 +167,7 @@ def score_snapshot(
     )
     confidence = _clamp_score(raw)
     expected_low, expected_high = _expected_gain(close, atr, change, clv)
-    trigger = _trigger_price(close, resistance_20, resistance_50)
+    trigger = _trigger_price(close, resistance_20, resistance_50, atr, _nearest_swing(close, bars, high))
     status = classified_status(symbol)
     return {
         "symbol": symbol,
@@ -520,7 +522,36 @@ def _expected_gain(
     return low_rounded, min(high_rounded, DAILY_LIMIT)
 
 
-def _trigger_price(close: float, resistance_20: float | None, resistance_50: float | None) -> float:
+def _nearest_swing(close: float, bars: list[Mapping[str, Any]], session_high: float | None) -> float | None:
+    """Closest high above the reference close that is still inside the breakout cap."""
+
+    ceiling = close * (1 + TRIGGER_CAP)
+    levels: list[float] = []
+    if session_high is not None and close < session_high <= ceiling:
+        levels.append(session_high)
+    for bar in bars[-20:]:
+        level = _positive(bar.get("high")) or _positive(bar.get("close"))
+        if level is not None and close < level <= ceiling:
+            levels.append(level)
+    if not levels:
+        return None
+    return min(levels)
+
+
+def _trigger_price(
+    close: float,
+    resistance_20: float | None,
+    resistance_50: float | None,
+    atr: float | None = None,
+    nearest: float | None = None,
+) -> float:
+    """Nearest swing above the reference close, never a distant high.
+
+    A 20-day high inside the near band is kept. Otherwise the closest capped
+    swing is used. A far high is replaced by one ATR step, itself capped.
+    """
+
+    ceiling = close * (1 + TRIGGER_CAP)
     overhead = [
         level
         for level in (resistance_20, resistance_50)
@@ -528,10 +559,12 @@ def _trigger_price(close: float, resistance_20: float | None, resistance_50: flo
     ]
     if overhead:
         return round(min(overhead), 2)
-    above = [level for level in (resistance_20, resistance_50) if level is not None and level > close]
-    if above:
-        return round(min(above), 2)
-    return round(close * 1.01, 2)
+    if nearest is not None and close < nearest <= ceiling:
+        return round(nearest, 2)
+    step = TRIGGER_FLOOR
+    if atr is not None and atr > 0 and close > 0:
+        step = min(TRIGGER_CAP, max(TRIGGER_FLOOR, atr / close))
+    return round(min(close * (1 + step), ceiling), 2)
 
 
 def _reason(

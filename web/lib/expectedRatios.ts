@@ -106,6 +106,7 @@ function parseRow(raw: unknown): ExpectedRatioRow | null {
   if (expectedLow == null || expectedHigh == null || expectedHigh < expectedLow || expectedHigh > 9.5) return null;
   if (closePrice == null || !trigger) return null;
   const label = String(row.expected_label ?? "").trim() || `+${expectedLow.toFixed(1)}% إلى +${expectedHigh.toFixed(1)}%`;
+  const anchored = anchorBreakoutPrice(closePrice, toFiniteNumber(trigger) ?? closePrice);
   return {
     symbol,
     name,
@@ -113,7 +114,7 @@ function parseRow(raw: unknown): ExpectedRatioRow | null {
     expectedLow,
     expectedHigh,
     expectedLabel: label,
-    triggerPrice: trigger,
+    triggerPrice: anchored.toFixed(2),
     reason: String(row.reason ?? ""),
     closePrice,
     sessionDate: String(row.session_date ?? "").slice(0, 10),
@@ -122,6 +123,19 @@ function parseRow(raw: unknown): ExpectedRatioRow | null {
     origin: "prior_close",
     badge: String(row.badge ?? "").trim() || "مرشح إغلاق سابق",
   };
+}
+
+const TRIGGER_CAP = 0.08;
+const TRIGGER_FLOOR = 0.01;
+
+/** Keep tomorrow's breakout on the same reference close, never a distant swing. */
+export function anchorBreakoutPrice(close: number, trigger: number): number {
+  if (!(close > 0) || !(trigger > 0)) return trigger;
+  const ceiling = Math.round(close * (1 + TRIGGER_CAP) * 100) / 100;
+  const floor = Math.round(close * (1 + TRIGGER_FLOOR) * 100) / 100;
+  if (trigger > ceiling) return ceiling;
+  if (trigger < close) return floor;
+  return Math.round(trigger * 100) / 100;
 }
 
 function parseSurprise(raw: unknown): OpeningSurpriseRow | null {

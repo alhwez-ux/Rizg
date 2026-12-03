@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { parseExpectedRatios } from "./expectedRatios";
+import { anchorBreakoutPrice, parseExpectedRatios } from "./expectedRatios";
 
 const parsed = parseExpectedRatios({
   success: true,
@@ -127,3 +127,6 @@ assert.equal(parsed.surprises[0].badge, "انطلاقة الساعة الأول�
 assert.equal(parsed.firstHour, true);
 assert.equal(parsed.sessionDate, "2026-11-26");
 assert.equal(parsed.minConfidence, 75);
+assert.equal(anchorBreakoutPrice(27.8, 38.42), 30.02);
+assert.equal(anchorBreakoutPrice(65.2, 66.4), 66.4);
+assert.equal(anchorBreakoutPrice(27.8, 20), 28.08);

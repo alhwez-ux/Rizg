@@ -55,6 +55,45 @@ def test_prebreakout_footprint_clears_75_and_stays_inside_the_daily_limit() -> N
     assert row["expected_low"] < row["expected_high"]
 
 
+def test_a_distant_swing_cannot_set_tomorrows_breakout() -> None:
+    start = date(2026, 10, 1)
+    bars: list[dict] = []
+    for index in range(24):
+        bars.append(
+            {
+                "date": (start + timedelta(days=index)).isoformat(),
+                "open": 27.2,
+                "high": 38.42 if index == 10 else 28.05,
+                "low": 26.9,
+                "close": 27.4,
+                "volume": 1_000_000,
+            }
+        )
+    near = score_snapshot(
+        _footprint("1120", close=27.80, high=28.10, low=27.20, open=27.40, volume=1_500_000, bars=bars)
+    )
+    assert near is not None
+    assert near["close_price"] == 27.80
+    assert near["trigger_price"] == "28.05"
+
+    distant = score_snapshot(
+        _footprint(
+            "1120",
+            close=27.80,
+            high=27.80,
+            low=27.20,
+            open=27.40,
+            volume=1_500_000,
+            bars=[{**bar, "high": 38.42, "low": 26.4} for bar in bars],
+        )
+    )
+    assert distant is not None
+    trigger = float(distant["trigger_price"])
+    assert distant["close_price"] == 27.80
+    assert 27.80 < trigger <= round(27.80 * 1.08, 2)
+    assert distant["trigger_price"] != "38.42"
+
+
 def test_weak_close_stays_below_the_confidence_floor() -> None:
     row = score_snapshot(
         _footprint(

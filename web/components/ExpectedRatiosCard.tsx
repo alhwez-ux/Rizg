@@ -108,10 +108,11 @@ function RatioCard({
           {row.badge || ar.expectedRatiosPriorBadge}
         </span>
       </div>
-      <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <dl className="mt-3 grid grid-cols-2 gap-2">
+        <Metric label={ar.expectedRatiosReference} value={formatPrice(row.closePrice)} />
+        <Metric label={ar.expectedRatiosTrigger} value={formatPrice(Number(row.triggerPrice))} tone="text-sky-100" />
         <Metric label={ar.expectedRatiosConfidence} value={`${row.confidence}%`} tone="text-emerald-300" />
         <Metric label={ar.expectedRatiosGain} value={row.expectedLabel} tone="text-sky-200" />
-        <Metric label={ar.expectedRatiosTrigger} value={row.triggerPrice} />
       </dl>
       {row.reason ? <p className="mt-3 text-xs leading-5 text-zinc-400">{row.reason}</p> : null}
     </article>
