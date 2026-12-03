@@ -428,6 +428,10 @@ export const ar = {
   expectedRatiosLivePrice: "السعر",
   expectedRatiosSurge: "حركة الافتتاح",
   expectedRatiosLiquidity: "تسارع السيولة",
+  reboundCloseBadge: "ارتداد مؤكد بإغلاق أعلى",
+  reboundClosePrice: "الإغلاق",
+  reboundPriorClose: "الإغلاق السابق",
+  reboundChange: "التغير",
   openingAlertTitle: "تنبيه افتتاح الجلسة (أول 30 دقيقة)",
   openingAlertHint:
     "يراقب أسهم النسب المتوقعة من 09:30 إلى 10:00. التأكيد يشترط الثبات فوق سعر الاختراق ومتوسط الجلسة مع حجم افتتاح 1.8× وتدفق داخل موجب.",

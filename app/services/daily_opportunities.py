@@ -10,7 +10,16 @@ from typing import Any
 from app.models.screener import is_tasi_main_symbol
 from app.services.entry_snapshot_store import EntrySnapshotStore, apply_locked_entries
 from app.services.analyst_consensus import scale_long_plan
-from app.services.shariah import classified_status, company_name_for, is_prohibited, is_pure, sector_for, shariah_label
+from app.services.rebound_confirmation import REBOUND_CLOSE_BOOST, confirm_rebound_close
+from app.services.shariah import (
+    classified_status,
+    company_name_for,
+    is_debt_instrument,
+    is_prohibited,
+    is_pure,
+    sector_for,
+    shariah_label,
+)
 from app.services.signals import is_valid_long_plan, long_trade_levels
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
 
@@ -44,7 +53,7 @@ def scan_daily_opportunities(
     phase = session_phase(current)
     book = store or _DEFAULT_STORE
     day = current.date().isoformat() if isinstance(current, datetime) else now_riyadh().date().isoformat()
-    candidates = _candidates(feed, snapshots=snapshots, recommendations=recommendations)
+    candidates = _candidates(feed, snapshots=snapshots, recommendations=recommendations, moment=current, pure_only=pure_only)
     locked = apply_locked_entries(
         candidates,
         store=book,
@@ -56,7 +65,14 @@ def scan_daily_opportunities(
         published = _publish(raw, pure_only=pure_only)
         if published is not None:
             rows.append(published)
-    rows.sort(key=lambda row: (-float(row["score"]), -float(row["reward_ratio"]), row["symbol"]))
+    rows.sort(
+        key=lambda row: (
+            -float(row["score"]),
+            0 if row.get("rebound_badge") else 1,
+            -float(row["reward_ratio"]),
+            row["symbol"],
+        )
+    )
     scanned = current if isinstance(current, datetime) else now_riyadh()
     closed = phase in {"closed", "weekend", "auction"}
     return {
@@ -77,6 +93,8 @@ def _candidates(
     *,
     snapshots: list[dict[str, Any]] | None,
     recommendations: list[dict[str, Any]] | None,
+    moment: Any,
+    pure_only: bool,
 ) -> list[dict[str, Any]]:
     del recommendations
     rows: list[dict[str, Any]] = []
@@ -84,7 +102,7 @@ def _candidates(
     for item in list(snapshots or []) + _tape(feed):
         if not isinstance(item, dict):
             continue
-        shaped = _from_rebound(feed, item)
+        shaped = _from_rebound(feed, item, moment=moment, pure_only=pure_only)
         if shaped is None or shaped["symbol"] in seen:
             continue
         seen.add(shaped["symbol"])
@@ -92,9 +110,9 @@ def _candidates(
     return rows
 
 
-def _from_rebound(feed: Any, item: dict[str, Any]) -> dict[str, Any] | None:
+def _from_rebound(feed: Any, item: dict[str, Any], *, moment: Any, pure_only: bool) -> dict[str, Any] | None:
     symbol = str(item.get("symbol") or "").strip().upper()
-    if not _tradable(symbol):
+    if not _tradable(symbol, item.get("name")):
         return None
     noted = _with_prior_closes(feed, item)
     setup = rebound_setup(noted)
@@ -107,6 +125,14 @@ def _from_rebound(feed: Any, item: dict[str, Any]) -> dict[str, Any] | None:
     if bound is None:
         return None
     entry, target, stop = bound
+    if not noted.get("history") and not noted.get("bars"):
+        history = _close_history(feed, symbol)
+        if history:
+            noted["history"] = history
+    verdict = confirm_rebound_close(noted, moment=moment, pure_only=pure_only)
+    score = _rebound_score(noted, setup)
+    if verdict is not None:
+        score = round(score + REBOUND_CLOSE_BOOST, 1)
     return {
         "symbol": symbol,
         "name": _listed_name(symbol, noted.get("name")),
@@ -118,7 +144,11 @@ def _from_rebound(feed: Any, item: dict[str, Any]) -> dict[str, Any] | None:
         "signal_kind": "bounce" if setup != SETUP_BREAK else "momentum",
         "setup": setup,
         "reason": setup,
-        "score": _rebound_score(noted, setup),
+        "score": score,
+        "rebound_badge": "" if verdict is None else str(verdict["badge"]),
+        "previous_close": None if verdict is None else verdict["previous_close"],
+        "change_percent": None if verdict is None else verdict["change_percent"],
+        "confirm_close": None if verdict is None else verdict["close_price"],
     }
 
 
@@ -153,7 +183,7 @@ def rebound_setup(row: dict[str, Any]) -> str | None:
 
 def _publish(raw: dict[str, Any], *, pure_only: bool) -> dict[str, Any] | None:
     symbol = str(raw.get("symbol") or "").strip().upper()
-    if not _tradable(symbol):
+    if not _tradable(symbol, raw.get("name")):
         return None
     status = classified_status(symbol)
     if pure_only and not is_pure(symbol):
@@ -179,6 +209,10 @@ def _publish(raw: dict[str, Any], *, pure_only: bool) -> dict[str, Any] | None:
         "entry_locked_at": raw.get("entry_locked_at"),
         "shariah_status": status,
         "shariah_label": shariah_label(symbol),
+        "rebound_badge": str(raw.get("rebound_badge") or ""),
+        "previous_close": raw.get("previous_close"),
+        "change_percent": raw.get("change_percent"),
+        "confirm_close": raw.get("confirm_close"),
     }
 
 
@@ -311,8 +345,21 @@ def _listed_name(symbol: str, given: Any) -> str:
     return listed or symbol
 
 
-def _tradable(symbol: str) -> bool:
-    return bool(symbol) and is_tasi_main_symbol(symbol) and not is_prohibited(symbol)
+def _close_history(feed: Any, symbol: str) -> list[Any]:
+    quotes = getattr(feed, "_quotes", None)
+    loader = getattr(quotes, "close_history", None)
+    if not callable(loader):
+        return []
+    try:
+        rows = loader(symbol)
+    except Exception:
+        return []
+    return rows if isinstance(rows, list) else []
+
+
+def _tradable(symbol: str, name: Any = None) -> bool:
+    label = None if name is None else str(name)
+    return bool(symbol) and is_tasi_main_symbol(symbol) and not is_prohibited(symbol) and not is_debt_instrument(symbol, label)
 
 
 def _positive(value: Any) -> float | None:

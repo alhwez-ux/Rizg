@@ -543,6 +543,7 @@ function DashboardShell() {
                 payload={dailyPayload}
                 loading={dailyLoading}
                 error={dailyError}
+                shariahFilter={shariahFilter}
                 onOpenSymbol={openWatchedCompany}
               />
               </PanelBoundary>

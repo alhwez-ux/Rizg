@@ -18,6 +18,10 @@ export interface DailyOpportunityRow {
   entry_locked_at: string | null;
   shariah_status: string | null;
   shariah_label: string;
+  rebound_badge: string;
+  previous_close: number | null;
+  change_percent: number | null;
+  confirm_close: number | null;
 }
 
 export interface DailyOpportunitiesResponse {
@@ -36,16 +40,17 @@ function parseRow(raw: unknown): DailyOpportunityRow | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   const symbol = String(row.symbol ?? "").trim().toUpperCase();
+  const name = String(row.name ?? symbol);
   const entry = String(row.entry_price ?? "");
   const target = String(row.target_price ?? "");
   const stop = String(row.stop_loss ?? "");
-  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status))) return null;
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status), name)) return null;
   if (!isValidLongPlan(entry, target, stop)) return null;
   const reward = toFiniteNumber(row.reward_ratio) ?? 0;
   if (reward < 1.5) return null;
   return {
     symbol,
-    name: String(row.name ?? symbol),
+    name,
     sector: String(row.sector ?? ""),
     last_price: toFiniteNumber(row.last_price),
     entry_price: Number(entry).toFixed(2),
@@ -59,6 +64,10 @@ function parseRow(raw: unknown): DailyOpportunityRow | null {
     entry_locked_at: row.entry_locked_at ? String(row.entry_locked_at) : null,
     shariah_status: row.shariah_status ? String(row.shariah_status) : null,
     shariah_label: String(row.shariah_label ?? ""),
+    rebound_badge: String(row.rebound_badge ?? "").trim(),
+    previous_close: toFiniteNumber(row.previous_close),
+    change_percent: toFiniteNumber(row.change_percent),
+    confirm_close: toFiniteNumber(row.confirm_close),
   };
 }
 

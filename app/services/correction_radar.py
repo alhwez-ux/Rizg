@@ -379,6 +379,25 @@ def _rebound(snapshot: dict[str, Any], bars: list[tuple[str, float, float | None
     return pillars, reasons
 
 
+def rebound_support_pivot(closes: list[float]) -> float | None:
+    """Support a rebound is holding, using the radar's own pullback window.
+
+    The level is the lowest close in that window after a real pullback from the
+    high. A flat tape has no pivot, and nothing outside the window is invented.
+    """
+
+    prior = [close for close in closes if close > 0][-_RANGE_SESSIONS:]
+    if len(prior) < _MIN_RANGE:
+        return None
+    support = min(prior)
+    ceiling = max(prior)
+    if support <= 0 or ceiling <= 0:
+        return None
+    if (ceiling - support) / ceiling < _PULLBACK:
+        return None
+    return support
+
+
 def classify_correction(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(snapshot, dict):
         return None

@@ -114,7 +114,28 @@ function RatioCard({
         <Metric label={ar.expectedRatiosConfidence} value={`${row.confidence}%`} tone="text-emerald-300" />
         <Metric label={ar.expectedRatiosGain} value={row.expectedLabel} tone="text-sky-200" />
       </dl>
-      {row.reason ? <p className="mt-3 text-xs leading-5 text-zinc-400">{row.reason}</p> : null}
+      {row.reboundBadge === ar.reboundCloseBadge ? (
+        <div className="mt-3 whitespace-normal break-words" dir="rtl">
+          <p className="whitespace-normal break-words text-sm font-bold leading-7 text-emerald-100">{row.reboundBadge}</p>
+          <p className="mt-1 whitespace-normal break-words text-xs leading-6 text-zinc-200">
+            {ar.reboundClosePrice}{" "}
+            <span dir="ltr" className="font-mono font-bold tabular-nums">
+              {exactPrice(row.closePrice)}
+            </span>
+            {" · "}
+            {ar.reboundPriorClose}{" "}
+            <span dir="ltr" className="font-mono font-bold tabular-nums">
+              {exactPrice(row.previousClose)}
+            </span>
+            {" · "}
+            {ar.reboundChange}{" "}
+            <span dir="ltr" className="font-mono font-bold tabular-nums">
+              {exactChange(row.changePercent)}
+            </span>
+          </p>
+        </div>
+      ) : null}
+      {row.reason ? <p className="mt-3 whitespace-normal break-words text-xs leading-5 text-zinc-400">{row.reason}</p> : null}
     </article>
   );
 }
@@ -157,6 +178,17 @@ function Metric({ label, value, tone }: { label: string; value: string; tone?: s
       </dd>
     </div>
   );
+}
+
+function exactPrice(value: number | null): string {
+  if (value == null || !Number.isFinite(value) || value <= 0) return "—";
+  return value.toFixed(2);
+}
+
+function exactChange(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value.toFixed(2)}%`;
 }
 
 function arabicSessionDate(iso: string): string {

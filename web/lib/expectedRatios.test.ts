@@ -40,6 +40,9 @@ const parsed = parseExpectedRatios({
       session_date: "2026-11-26",
       shariah_status: "PURE",
       shariah_label: "نقي",
+      rebound_badge: "ارتداد مؤكد بإغلاق أعلى",
+      previous_close: 63.4,
+      change_percent: 2.84,
     },
     {
       symbol: "1010",
@@ -120,6 +123,12 @@ assert.equal(parsed.data[0].expectedLabel, "+5.8% إلى +9.5%");
 assert.equal(parsed.data[0].triggerPrice, "66.40");
 assert.equal(parsed.data[1].symbol, "2222");
 assert.equal(parsed.data[0].badge, "مرشح إغلاق سابق");
+assert.equal(parsed.data[0].reboundBadge, "ارتداد مؤكد بإغلاق أعلى");
+assert.equal(parsed.data[0].previousClose, 63.4);
+assert.equal(parsed.data[0].changePercent, 2.84);
+assert.equal(parsed.data[0].name, "مصرف الراجحي");
+assert.equal(parsed.data[1].reboundBadge, "");
+assert.equal(parsed.data[1].previousClose, null);
 assert.equal(parsed.surprises.length, 1);
 assert.equal(parsed.surprises[0].symbol, "1211");
 assert.equal(parsed.surprises[0].lastPrice, 48.5);

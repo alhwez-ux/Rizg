@@ -568,6 +568,10 @@ class DailyOpportunityRow(BaseModel):
     entry_locked_at: str | None = None
     shariah_status: str | None = None
     shariah_label: str = ""
+    rebound_badge: str = ""
+    previous_close: float | None = None
+    change_percent: float | None = None
+    confirm_close: float | None = None
 
 
 class DailyOpportunitiesResponse(BaseModel):
@@ -597,6 +601,9 @@ class ExpectedRatioRow(BaseModel):
     shariah_label: str = ""
     origin: str = "prior_close"
     badge: str = "مرشح إغلاق سابق"
+    rebound_badge: str = ""
+    previous_close: float | None = None
+    change_percent: float | None = None
     factors: dict[str, float] = Field(default_factory=dict)
 
 

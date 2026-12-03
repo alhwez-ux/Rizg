@@ -21,6 +21,7 @@ from app.services.shariah import (
     is_pure,
     shariah_label,
 )
+from app.services.rebound_confirmation import REBOUND_CLOSE_BOOST, confirm_rebound_close
 from app.services.tasi_clock import latest_completed_session, now_riyadh, phase_label, session_phase
 
 MIN_CONFIDENCE = 75
@@ -78,11 +79,18 @@ def scan_expected_ratios(
     for item in source:
         if not isinstance(item, Mapping):
             continue
-        scored = score_snapshot(item, pure_only=pure_only, weights=active_weights)
+        scored = score_snapshot(item, pure_only=pure_only, weights=active_weights, moment=current)
         if scored is None or int(scored["confidence"]) < MIN_CONFIDENCE:
             continue
         rows.append(scored)
-    rows.sort(key=lambda row: (-int(row["confidence"]), -float(row["expected_high"]), str(row["symbol"])))
+    rows.sort(
+        key=lambda row: (
+            -int(row["confidence"]),
+            0 if row.get("rebound_badge") else 1,
+            -float(row["expected_high"]),
+            str(row["symbol"]),
+        )
+    )
     picked = rows[:SCAN_LIMIT]
     session_live = phase in {"preopen", "open", "auction"}
     first_hour = _in_first_hour(current)
@@ -119,6 +127,7 @@ def score_snapshot(
     *,
     pure_only: bool = False,
     weights: Mapping[str, float] | None = None,
+    moment: datetime | None = None,
 ) -> dict[str, Any] | None:
     """Weighted confidence for one completed session. None when the name is out of scope."""
 
@@ -166,6 +175,11 @@ def score_snapshot(
         - penalty
     )
     confidence = _clamp_score(raw)
+    verdict = confirm_rebound_close(snapshot, moment=moment, pure_only=pure_only)
+    applied = 0
+    if verdict is not None:
+        applied = min(REBOUND_CLOSE_BOOST, max(0, 100 - confidence))
+        confidence += applied
     expected_low, expected_high = _expected_gain(close, atr, change, clv)
     trigger = _trigger_price(close, resistance_20, resistance_50, atr, _nearest_swing(close, bars, high))
     status = classified_status(symbol)
@@ -184,6 +198,10 @@ def score_snapshot(
         "shariah_label": shariah_label(symbol),
         "origin": "prior_close",
         "badge": PRIOR_BADGE,
+        "rebound_badge": "" if verdict is None else str(verdict["badge"]),
+        "previous_close": None if verdict is None else verdict["previous_close"],
+        "change_percent": None if verdict is None else verdict["change_percent"],
+        "rebound_boost": applied,
         "factors": {
             "clv": round(clv_factor, 3),
             "rvol": round(rvol_factor, 3),

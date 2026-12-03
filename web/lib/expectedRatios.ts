@@ -19,6 +19,9 @@ export interface ExpectedRatioRow {
   shariahLabel: string;
   origin: "prior_close";
   badge: string;
+  reboundBadge: string;
+  previousClose: number | null;
+  changePercent: number | null;
 }
 
 export interface OpeningSurpriseRow {
@@ -55,7 +58,13 @@ export function parseExpectedRatios(payload: unknown): ExpectedRatiosResponse {
   const data = Array.isArray(body.data)
     ? body.data.map(parseRow).filter((row): row is ExpectedRatioRow => row != null)
     : [];
-  data.sort((left, right) => right.confidence - left.confidence || right.expectedHigh - left.expectedHigh || left.symbol.localeCompare(right.symbol));
+  data.sort(
+    (left, right) =>
+      right.confidence - left.confidence ||
+      Number(Boolean(right.reboundBadge)) - Number(Boolean(left.reboundBadge)) ||
+      right.expectedHigh - left.expectedHigh ||
+      left.symbol.localeCompare(right.symbol),
+  );
   const listed = new Set(data.map((row) => row.symbol));
   const surprises = Array.isArray(body.surprises)
     ? body.surprises.map(parseSurprise).filter((row): row is OpeningSurpriseRow => row != null && !listed.has(row.symbol))
@@ -122,6 +131,9 @@ function parseRow(raw: unknown): ExpectedRatioRow | null {
     shariahLabel: String(row.shariah_label ?? ""),
     origin: "prior_close",
     badge: String(row.badge ?? "").trim() || "مرشح إغلاق سابق",
+    reboundBadge: String(row.rebound_badge ?? "").trim(),
+    previousClose: toFiniteNumber(row.previous_close),
+    changePercent: toFiniteNumber(row.change_percent),
   };
 }
 

@@ -6,6 +6,7 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { TradePlanLadder } from "@/components/TradePlanLadder";
 import { ar } from "@/lib/ar";
 import type { DailyOpportunitiesResponse, DailyOpportunityRow } from "@/lib/dailyOpportunities";
+import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { isValidLongPlan } from "@/lib/tradeGeometry";
 
 function OpportunityCard({
@@ -48,23 +49,57 @@ function OpportunityCard({
           </>
         ) : null}
       </p>
-      {row.reason ? <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">{row.reason}</p> : null}
+      {row.reason ? <p className="mt-1 whitespace-normal break-words text-[11px] leading-relaxed text-zinc-500">{row.reason}</p> : null}
+      {row.rebound_badge === ar.reboundCloseBadge ? (
+        <div className="mt-3 whitespace-normal break-words" dir="rtl">
+          <p className="whitespace-normal break-words text-sm font-bold leading-7 text-emerald-100">{row.rebound_badge}</p>
+          <p className="mt-1 whitespace-normal break-words text-xs leading-6 text-zinc-200">
+            {ar.reboundClosePrice}{" "}
+            <span dir="ltr" className="font-mono font-bold tabular-nums">
+              {exactPrice(row.confirm_close ?? row.last_price)}
+            </span>
+            {" · "}
+            {ar.reboundPriorClose}{" "}
+            <span dir="ltr" className="font-mono font-bold tabular-nums">
+              {exactPrice(row.previous_close)}
+            </span>
+            {" · "}
+            {ar.reboundChange}{" "}
+            <span dir="ltr" className="font-mono font-bold tabular-nums">
+              {exactChange(row.change_percent)}
+            </span>
+          </p>
+        </div>
+      ) : null}
     </article>
   );
+}
+
+function exactPrice(value: number | null): string {
+  if (value == null || !Number.isFinite(value) || value <= 0) return "—";
+  return value.toFixed(2);
+}
+
+function exactChange(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value.toFixed(2)}%`;
 }
 
 export function DailyOpportunitiesCard({
   payload,
   loading,
   error,
+  shariahFilter = "all",
   onOpenSymbol,
 }: {
   payload: DailyOpportunitiesResponse | null;
   loading?: boolean;
   error?: string | null;
+  shariahFilter?: ShariahFilter;
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
-  const rows = payload?.data ?? [];
+  const rows = (payload?.data ?? []).filter((row) => passesShariahFilter(row.symbol, shariahFilter));
   return (
     <section className="rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
       <div className="mb-5 border-b border-zinc-800 pb-4">
