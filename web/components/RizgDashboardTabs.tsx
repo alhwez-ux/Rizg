@@ -701,11 +701,11 @@ function DashboardShell() {
                     <h3 className="text-lg font-bold text-zinc-100">{ar.marketRadarTitle}</h3>
                     <p className="mt-1 text-xs text-zinc-400">{ar.marketRadarHint}</p>
                   </div>
-                  <div id="radar-card-grid" className="grid grid-cols-1 items-stretch gap-5 [overflow-anchor:none] lg:grid-cols-2 xl:grid-cols-3">
+                  <div id="radar-card-grid" className="grid w-full min-w-0 grid-cols-1 items-stretch gap-5 [overflow-anchor:none] md:grid-cols-2 xl:grid-cols-3">
                     {radarCards.length === 0 ? (
-                      <p className="text-center text-sm text-zinc-500 lg:col-span-2 xl:col-span-3">{ar.marketRadarEmpty}</p>
+                      <p className="text-center text-sm text-zinc-500 md:col-span-2 xl:col-span-3">{ar.marketRadarEmpty}</p>
                     ) : visibleRadarCards.length === 0 ? (
-                      <p className="text-center text-sm text-zinc-500 lg:col-span-2 xl:col-span-3">{ar.shariahFilterEmpty}</p>
+                      <p className="text-center text-sm text-zinc-500 md:col-span-2 xl:col-span-3">{ar.shariahFilterEmpty}</p>
                     ) : (
                       visibleRadarCards.map((item) => (
                         <PanelBoundary key={item.symbol}>
