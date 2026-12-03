@@ -171,6 +171,37 @@ def test_a_late_recovery_away_from_support_is_not_the_end() -> None:
     assert row is None or row["state"] not in {STATE_ENDING, STATE_REBOUND}
 
 
+def test_a_held_rise_above_the_mean_is_upside_continuation() -> None:
+    closes = [100 + (index % 3) * 0.15 for index in range(22)]
+    closes.append(104.2)
+    row = classify_tasi_index({"history": _history(closes, [1_000_000] * len(closes))})
+    assert row is not None
+    assert row["state"] == "continue_up"
+    assert row["level"] is not None
+    assert row["level"] <= row["value"]
+    assert abs(row["level"] - row["value"]) / row["value"] < 0.08
+
+
+def test_a_slide_under_the_mean_is_downside_continuation() -> None:
+    closes = [100.0] * 22 + [99.2, 98.7]
+    row = classify_tasi_index({"history": _history(closes, [1_000_000] * len(closes))})
+    assert row is not None
+    assert row["state"] == "continue_down"
+    assert row["level"] is not None
+    assert row["level"] >= row["value"]
+    assert abs(row["level"] - row["value"]) / row["value"] < 0.08
+
+
+def test_a_bounded_tape_is_a_range() -> None:
+    closes = [100.0, 102.0] * 12
+    closes.append(101.0)
+    row = classify_tasi_index({"history": _history(closes)})
+    assert row is not None
+    assert row["state"] == "range"
+    assert row["level"] is not None and row["level_high"] is not None
+    assert row["level"] < row["value"] < row["level_high"]
+
+
 def test_quiet_history_stays_safe_and_the_lamp_is_off() -> None:
     row = classify_tasi_index({"history": _history([100.0] * 30)})
     assert row is not None

@@ -14,6 +14,9 @@ const LAMP_LABEL: Record<TasiCorrectionState, string> = {
   confirmed: ar.tasiLampConfirmed,
   ending: ar.tasiLampEnding,
   rebound: ar.tasiLampRebound,
+  continue_up: ar.tasiContinueUp,
+  continue_down: ar.tasiContinueDown,
+  range: ar.tasiContinueRange,
 };
 
 export function TasiIndexBadge() {
@@ -34,8 +37,9 @@ export function TasiIndexBadge() {
         : "border-zinc-700 bg-zinc-950 text-zinc-100";
   const reasons = correction?.reasons?.filter(Boolean).join(" · ") ?? "";
   const level = anchorIndexLevel(correction?.level, correction?.value, quote.value);
-  const levelText =
-    level == null ? "" : level.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const levelHigh = anchorIndexLevel(correction?.level_high, correction?.value, quote.value);
+  const levelText = formatIndexLevel(level);
+  const highText = formatIndexLevel(levelHigh);
   const phrase =
     state === "approach" ? ar.tasiLampApproach : state === "rebound" ? ar.tasiLampReboundAt : stateLabel;
   const reading =
@@ -48,7 +52,17 @@ export function TasiIndexBadge() {
       className={`inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-full border px-3 py-1 ${shell}`}
       data-tasi-lamp={lamp}
       title={reasons ? `${ar.tasiIndexHint} — ${phrase}: ${reasons}` : ar.tasiIndexHint}
-      aria-label={phrase ? `${ar.tasiIndex} ${reading} ${phrase}${levelText ? ` ${ar.tasiLampAt} ${levelText}` : ""}` : `${ar.tasiIndex} ${reading}`}
+      aria-label={
+        phrase
+          ? `${ar.tasiIndex} ${reading} ${phrase}${
+              state === "range" && levelText && highText
+                ? ` ${ar.tasiLampBetween} ${levelText} ${ar.tasiLampAnd} ${highText}`
+                : levelText
+                  ? ` ${ar.tasiLampAt} ${levelText}`
+                  : ""
+            }`
+          : `${ar.tasiIndex} ${reading}`
+      }
     >
       <span className="flex items-center gap-1.5 text-xs font-black tracking-wide">
         <CorrectionLed lamp={lamp} />
@@ -62,9 +76,20 @@ export function TasiIndexBadge() {
         <span className="ms-1">{formatPercent(quote.changePercent, 2)}</span>
       </span>
       {phrase ? (
-        <span className="text-[11px] font-bold leading-tight">
+        <span className="max-w-full text-[11px] font-bold leading-tight">
           {phrase}
-          {levelText ? (
+          {state === "range" && levelText && highText ? (
+            <span className="ms-1">
+              {ar.tasiLampBetween}{" "}
+              <span dir="ltr" className="font-mono tabular-nums">
+                {levelText}
+              </span>{" "}
+              {ar.tasiLampAnd}{" "}
+              <span dir="ltr" className="font-mono tabular-nums">
+                {highText}
+              </span>
+            </span>
+          ) : levelText ? (
             <span className="ms-1 whitespace-nowrap">
               {ar.tasiLampAt}{" "}
               <span dir="ltr" className="font-mono tabular-nums">
@@ -76,6 +101,11 @@ export function TasiIndexBadge() {
       ) : null}
     </div>
   );
+}
+
+function formatIndexLevel(value: number | null): string {
+  if (value == null) return "";
+  return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function CorrectionLed({ lamp }: { lamp: ReturnType<typeof correctionLamp> }) {
@@ -94,6 +124,9 @@ function CorrectionLed({ lamp }: { lamp: ReturnType<typeof correctionLamp> }) {
   }
   if (lamp === "calm") {
     return <span className="inline-flex h-3.5 w-3.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />;
+  }
+  if (lamp === "soft") {
+    return <span className="inline-flex h-3.5 w-3.5 shrink-0 rounded-full bg-rose-400" aria-hidden="true" />;
   }
   if (lamp === "settle") {
     return <span className="inline-flex h-3.5 w-3.5 shrink-0 rounded-full bg-amber-400" aria-hidden="true" />;

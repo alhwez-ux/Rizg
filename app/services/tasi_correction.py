@@ -20,6 +20,9 @@ STATE_APPROACH = "approach"
 STATE_CONFIRMED = "confirmed"
 STATE_ENDING = "ending"
 STATE_REBOUND = "rebound"
+STATE_UP = "continue_up"
+STATE_DOWN = "continue_down"
+STATE_RANGE = "range"
 
 LABELS = {
     STATE_SAFE: "آمن",
@@ -27,6 +30,9 @@ LABELS = {
     STATE_CONFIRMED: "تصحيح جارٍ 🔴",
     STATE_ENDING: "اقتراب انتهاء التصحيح",
     STATE_REBOUND: "ارتداد ونهاية تصحيح ✅",
+    STATE_UP: "استمرار الصعود",
+    STATE_DOWN: "استمرار الهبوط",
+    STATE_RANGE: "استمرار التذبذب",
 }
 
 REASON_PEAKS = "قمم صاعدة بأحجام متناقصة"
@@ -46,6 +52,9 @@ REASON_STRETCH = "المدى ممتد فوق المتوسط مقارنة بـ AT
 REASON_COOL = "الزخم يبرد مع الاقتراب من القمة"
 REASON_STABLE = "الزخم يتماسك بعد اختبار الدعم"
 REASON_BREADTH = "اتساع القياديات يتحسن"
+REASON_UP = "السعر فوق متوسط الاتجاه والدعم"
+REASON_DOWN = "السعر تحت المحور مع ضغط بيعي"
+REASON_RANGE = "السعر داخل نطاق بلا اختراق"
 
 LEADERS = ("2222", "1120", "1180", "7010", "2010", "1150")
 YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETASI.SR"
@@ -215,6 +224,50 @@ def _breadth_improving(leaders: Any) -> bool:
     return up >= 2 and up > down
 
 
+def _continuation(
+    closes: list[float],
+    *,
+    last: float,
+    previous: float,
+    ema_now: float | None,
+    vwap: float | None,
+    vwap20: float | None,
+    weekly: float | None,
+    prior_high: float | None,
+    heavy_out: bool,
+) -> tuple[str, float, float | None, str] | None:
+    """Trend continuation or a bounded range, only after correction states decline."""
+
+    if len(closes) < 20 or last <= 0 or previous <= 0:
+        return None
+    window = closes[-21:-1]
+    if len(window) < 10:
+        return None
+    band_high = max(window)
+    band_low = min(window)
+    if band_high <= 0 or band_low <= 0:
+        return None
+    width = (band_high - band_low) / last
+    above_mean = ema_now is not None and last > ema_now
+    below_mean = ema_now is not None and last < ema_now
+    rising = last > previous and last > closes[-5]
+    falling = last < previous and last < closes[-5]
+    held_vwap = vwap is None or last >= vwap
+    lost_vwap = vwap is not None and last < vwap
+    floor = _nearest(last, [ema_now, vwap, vwap20, weekly, band_low], prefer_under=True)
+    ceiling = _nearest(last, [ema_now, vwap, prior_high, band_high], prefer_under=False)
+    if above_mean and rising and held_vwap and floor is not None and last >= floor:
+        return STATE_UP, floor, None, REASON_UP
+    mid = (band_low + band_high) / 2
+    under_pivot = lost_vwap or heavy_out or last < mid
+    if below_mean and falling and under_pivot and ceiling is not None and last <= ceiling:
+        return STATE_DOWN, ceiling, None, REASON_DOWN
+    inside = band_low * 1.001 < last < band_high * 0.999
+    if inside and 0.004 <= width <= 0.045 and not rising and not falling:
+        return STATE_RANGE, band_low, band_high, REASON_RANGE
+    return None
+
+
 def classify_tasi_index(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     """Return one index state, or None when the daily series is too short to judge."""
 
@@ -341,22 +394,42 @@ def classify_tasi_index(snapshot: dict[str, Any]) -> dict[str, Any] | None:
             reasons.append(REASON_EMA)
         if vwap_break:
             reasons.append(REASON_VWAP)
-    elif len(closes) >= 20:
-        state = STATE_SAFE
     else:
-        return None
+        follow = _continuation(
+            closes,
+            last=last,
+            previous=previous,
+            ema_now=ema_now,
+            vwap=vwap,
+            vwap20=vwap20,
+            weekly=weekly,
+            prior_high=prior_high,
+            heavy_out=heavy_out,
+        )
+        if follow is not None:
+            state, level, level_high = follow[0], follow[1], follow[2]
+            reasons.append(follow[3])
+        elif len(closes) >= 20:
+            state = STATE_SAFE
+        else:
+            return None
 
     extension = baseline + 1.5 * atr if baseline is not None and atr is not None else None
     if state == STATE_APPROACH:
         level = _nearest(last, [prior_high, extension], prefer_under=False)
+        level_high = None
     elif state == STATE_REBOUND:
         level = _nearest(last, [trough, ema50, weekly, monthly, vwap20, vwap], prefer_under=True)
+        level_high = None
     elif state == STATE_ENDING:
         level = _nearest(last, [trough, ema50, weekly, monthly, vwap20, vwap], prefer_under=True)
+        level_high = None
     elif state == STATE_CONFIRMED:
         level = _nearest(last, [support, ema_now, trough], prefer_under=False)
-    else:
+        level_high = None
+    elif state not in {STATE_UP, STATE_DOWN, STATE_RANGE}:
         level = None
+        level_high = None
 
     return {
         "symbol": "TASI",
@@ -367,6 +440,7 @@ def classify_tasi_index(snapshot: dict[str, Any]) -> dict[str, Any] | None:
         "change_percent": None if change is None else round(change, 4),
         "reasons": reasons,
         "level": None if level is None else round(level, 2),
+        "level_high": None if level_high is None else round(level_high, 2),
         "ema20": None if ema_now is None else round(ema_now, 2),
         "ema50": None if ema50 is None else round(ema50, 2),
     }
@@ -503,6 +577,7 @@ def build_tasi_correction(feed: Any = None, *, bars: list[tuple[str, float, floa
             "change_percent": None,
             "reasons": [],
             "level": None,
+            "level_high": None,
             "ema20": None,
             "ema50": None,
         }

@@ -455,6 +455,7 @@ class TasiCorrectionResponse(BaseModel):
     change_percent: float | None = None
     reasons: list[str] = Field(default_factory=list)
     level: float | None = None
+    level_high: float | None = None
     ema20: float | None = None
     ema50: float | None = None
 

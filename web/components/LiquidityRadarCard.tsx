@@ -18,7 +18,7 @@ import { useSymbolRegime } from "@/hooks/useSymbolRegime";
 import { type LiveRadarReport, type LiveRadarSignal } from "@/lib/liveRadar";
 import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { useLiquiditySocket } from "@/hooks/useLiquiditySocket";
-import { PathBadge } from "@/components/PathBadge";
+import { ContinuationBadge, PathBadge } from "@/components/PathBadge";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { resolveRadarSetup, type RadarSetup } from "@/lib/radarSetup";
 import { type ShariahFilter } from "@/lib/shariah";
@@ -232,6 +232,13 @@ export function LiquidityRadarCard({
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {report ? (
               <PathBadge price={report.last_price} vwap={report.session_vwap} change={report.change_percent} />
+              <ContinuationBadge
+                price={report.last_price}
+                vwap={report.session_vwap}
+                high={report.session_high}
+                low={report.session_low}
+                change={report.change_percent}
+              />
             ) : null}
             {report ? <RegimePill regime={regime} /> : null}
             {report ? (

@@ -1,6 +1,14 @@
 import { apiFetch } from "@/lib/api";
 
-export type TasiCorrectionState = "safe" | "approach" | "confirmed" | "ending" | "rebound";
+export type TasiCorrectionState =
+  | "safe"
+  | "approach"
+  | "confirmed"
+  | "ending"
+  | "rebound"
+  | "continue_up"
+  | "continue_down"
+  | "range";
 
 export type TasiCorrectionPayload = {
   success?: boolean;
@@ -12,9 +20,19 @@ export type TasiCorrectionPayload = {
   change_percent?: number | null;
   reasons?: string[];
   level?: number | null;
+  level_high?: number | null;
 };
 
-const STATES = new Set<TasiCorrectionState>(["safe", "approach", "confirmed", "ending", "rebound"]);
+const STATES = new Set<TasiCorrectionState>([
+  "safe",
+  "approach",
+  "confirmed",
+  "ending",
+  "rebound",
+  "continue_up",
+  "continue_down",
+  "range",
+]);
 
 export function parseTasiCorrection(payload: TasiCorrectionPayload | null | undefined): TasiCorrectionPayload | null {
   if (!payload || typeof payload !== "object") return null;
@@ -27,6 +45,7 @@ export function parseTasiCorrection(payload: TasiCorrectionPayload | null | unde
     reasons: Array.isArray(payload.reasons) ? payload.reasons.filter((item) => typeof item === "string") : [],
     value: finiteLevel(payload.value),
     level: finiteLevel(payload.level),
+    level_high: finiteLevel(payload.level_high),
   };
 }
 
@@ -57,10 +76,11 @@ export async function fetchTasiCorrection(): Promise<TasiCorrectionPayload | nul
   return parseTasiCorrection((await response.json()) as TasiCorrectionPayload);
 }
 
-export function correctionLamp(state: TasiCorrectionState | null | undefined): "danger" | "warn" | "calm" | "settle" | "off" {
+export function correctionLamp(state: TasiCorrectionState | null | undefined): "danger" | "warn" | "calm" | "settle" | "soft" | "off" {
   if (state === "confirmed") return "danger";
   if (state === "approach") return "warn";
-  if (state === "safe" || state === "rebound") return "calm";
-  if (state === "ending") return "settle";
+  if (state === "safe" || state === "rebound" || state === "continue_up") return "calm";
+  if (state === "ending" || state === "range") return "settle";
+  if (state === "continue_down") return "soft";
   return "off";
 }
