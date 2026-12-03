@@ -52,9 +52,9 @@ export function IntradayScalpCard({
           {payload?.sessionPhase && payload.sessionPhase !== "open" ? payload.hint || ar.scalpClosed : ar.scalpEmpty}
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {visible.map((row) => (
-            <article key={row.symbol} className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+            <article key={row.symbol} className="flex h-full min-w-0 flex-col rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
               <div className="flex items-start justify-between gap-3">
                 <button
                   type="button"

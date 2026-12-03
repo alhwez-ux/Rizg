@@ -225,7 +225,7 @@ export function PreOpenCard({
           {visible.length === 0 ? (
             <p className="text-sm text-zinc-500">{ar.shariahFilterEmpty}</p>
           ) : (
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+            <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2 xl:grid-cols-3">
               {accumulation.length > 0 ? (
               <PreOpenBoard
                 title={postclose ? ar.postcloseStrong : ar.preopenAccumulation}

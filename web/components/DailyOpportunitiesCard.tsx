@@ -17,7 +17,7 @@ function OpportunityCard({
 }) {
   if (!isValidLongPlan(row.entry_price, row.target_price, row.stop_loss)) return null;
   return (
-    <article className="flex min-h-[220px] flex-col rounded-2xl border border-sky-500/25 bg-zinc-950/50 p-4 text-start">
+    <article className="flex h-full min-h-[220px] min-w-0 flex-col rounded-2xl border border-sky-500/25 bg-zinc-950/50 p-4 text-start">
       <div className="flex items-start justify-between gap-3">
         <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 text-start">
           <span className="inline-flex flex-col items-start gap-1">
@@ -48,7 +48,7 @@ function OpportunityCard({
           </>
         ) : null}
       </p>
-      {row.reason ? <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-zinc-500">{row.reason}</p> : null}
+      {row.reason ? <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">{row.reason}</p> : null}
     </article>
   );
 }
@@ -83,7 +83,7 @@ export function DailyOpportunitiesCard({
       ) : rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.dailyEmpty}</p>
       ) : (
-        <div className="grid grid-cols-1 gap-3 text-start md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <div className="grid grid-cols-1 items-stretch gap-4 text-start lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {error ? <p className="text-center text-xs text-zinc-500 md:col-span-2">{ar.liveTicksUpdating}</p> : null}
           {rows.map((row) => (
             <OpportunityCard key={row.symbol} row={row} onOpen={onOpenSymbol} />

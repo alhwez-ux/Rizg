@@ -59,7 +59,7 @@ export function OpeningBreakoutStrip({
           ) : rows.length === 0 ? (
             <p className="text-sm text-zinc-500">{active ? ar.openingAlertEmpty : ar.openingAlertIdle}</p>
           ) : (
-            <ul className="space-y-2">
+            <ul className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {rows.map((row) => (
                 <AlertRow key={row.symbol} row={row} onOpen={onOpenSymbol} />
               ))}
@@ -80,7 +80,7 @@ function AlertRow({
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   return (
-    <li className="rounded-xl border border-zinc-800/80 bg-zinc-950/40 px-3 py-3">
+    <li className="h-full min-w-0 rounded-xl border border-zinc-800/80 bg-zinc-950/40 px-3 py-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 text-start">
           <CompanyName symbol={row.symbol} name={row.name} align="start" />

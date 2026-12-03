@@ -460,7 +460,7 @@ function CloseBoards({
   const accumulation = rows.filter((row) => row.signal_type === "الأكثر تجميعاً" || row.signal_kind === "bounce");
   const liquidity = rows.filter((row) => !accumulation.includes(row));
   return (
-    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+    <div className="grid items-stretch gap-5">
       <CloseBoard title="الأكثر تجميعاً" rows={accumulation} tone="border-emerald-500/25 bg-emerald-500/5" selected={selected} onSelect={onSelect} />
       <CloseBoard title="الأكثر سيولة عند الإغلاق" rows={liquidity} tone="border-amber-500/25 bg-amber-500/5" selected={selected} onSelect={onSelect} />
     </div>
@@ -489,13 +489,13 @@ function CloseBoard({
       {rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-3 py-8 text-center text-xs text-zinc-500">لا توجد أسماء في هذا الجانب</p>
       ) : (
-        <div className="grid gap-3">
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {rows.map((row) => (
             <button
               key={row.symbol}
               type="button"
               onClick={() => onSelect(row)}
-              className={`w-full rounded-2xl border bg-zinc-950/50 p-4 text-center transition hover:border-emerald-400/40 ${
+              className={`h-full min-w-0 w-full rounded-2xl border bg-zinc-950/50 p-4 text-center transition hover:border-emerald-400/40 ${
                 selected === row.symbol ? "border-emerald-400/50" : "border-zinc-800"
               }`}
             >

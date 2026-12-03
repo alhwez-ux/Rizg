@@ -205,7 +205,7 @@ export function LiquidityRadarCard({
     : statusLabel;
 
   return (
-    <article id={`radar-card-${symbol}`} className="relative rounded-2xl border border-zinc-800/80 bg-tape-panel/90 p-3 shadow-glow sm:p-4">
+    <article id={`radar-card-${symbol}`} className="relative h-full min-w-0 rounded-2xl border border-zinc-800/80 bg-tape-panel/90 p-3 shadow-glow sm:p-4">
       {onRemove ? (
         <button
           type="button"

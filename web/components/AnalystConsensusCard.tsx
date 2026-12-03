@@ -14,7 +14,7 @@ function PickCard({
 }) {
   if (!isValidLongPlan(row.entry_price, row.target_price, row.stop_loss)) return null;
   return (
-    <article className="min-h-[210px] rounded-2xl border border-violet-400/25 bg-zinc-950/50 p-4 text-start">
+    <article className="flex h-full min-h-[210px] min-w-0 flex-col rounded-2xl border border-violet-400/25 bg-zinc-950/50 p-4 text-start">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 text-start">
           <p className="font-bold text-zinc-50">{row.name}</p>
@@ -100,7 +100,7 @@ function ConsensusCard({
   const tone = exit ? "border-rose-400/35" : "border-emerald-400/30";
   const chip = exit ? "border-rose-400/30 bg-rose-500/10 text-rose-100" : "border-emerald-400/30 bg-emerald-500/10 text-emerald-100";
   return (
-    <article className={`rounded-2xl border bg-zinc-950/50 p-4 text-start ${tone}`}>
+    <article className={`flex h-full min-w-0 flex-col rounded-2xl border bg-zinc-950/50 p-4 text-start ${tone}`}>
       <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="w-full text-start">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <span className="min-w-0">
@@ -175,7 +175,7 @@ function ConsensusList({
       {rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-sm text-zinc-500">{empty}</p>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {rows.map((row) => (
             <ConsensusCard key={`${row.direction}-${row.symbol}`} row={row} onOpen={onOpen} />
           ))}
@@ -234,7 +234,7 @@ export function AnalystConsensusCard({
       ) : rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.analystEmpty}</p>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {rows.map((row) => (
             <PickCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
           ))}

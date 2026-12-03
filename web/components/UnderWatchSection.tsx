@@ -43,7 +43,7 @@ export function UnderWatchSection({
           {ar.underWatchEmpty}
         </p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {rows.map((row) => (
             <UnderWatchCard key={row.symbol} row={row} />
           ))}
@@ -89,7 +89,7 @@ function UnderWatchCard({ row }: { row: UnderWatchRow }) {
   const hidden = row.hidden_accumulation || row.flag === HIDDEN_ACCUM_FLAG;
   return (
     <article
-      className={`rounded-2xl border p-4 text-start ${
+      className={`h-full min-w-0 rounded-2xl border p-4 text-start ${
         explosive
           ? "border-amber-400/50 bg-amber-500/10 shadow-[0_0_22px_rgba(245,158,11,0.16)]"
           : hidden
@@ -103,7 +103,7 @@ function UnderWatchCard({ row }: { row: UnderWatchRow }) {
             <WatchPulse explosive={explosive} hidden={hidden} />
             {row.symbol}
           </p>
-          {title ? <p className="mt-0.5 truncate text-xs text-zinc-400">{title}</p> : null}
+          {title ? <p className="mt-0.5 break-words text-xs text-zinc-400">{title}</p> : null}
         </div>
         {hidden ? (
           <HiddenAccumBadge />

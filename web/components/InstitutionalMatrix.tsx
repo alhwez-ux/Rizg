@@ -108,7 +108,7 @@ export function InstitutionalMatrix({
         <p className="mt-1 text-xs text-zinc-400">{ar.matrixHint}</p>
       </div>
       {error ? <p className="text-center text-xs text-rose-300">{ar.radarLoadError}</p> : null}
-      <div className={`grid items-start gap-3 ${columns.length > 1 ? "md:grid-cols-2 xl:grid-cols-4" : ""}`}>
+      <div className={`grid items-stretch gap-4 ${columns.length > 1 ? "lg:grid-cols-2 xl:grid-cols-4" : ""}`}>
         {columns.map((column) => (
           <section
             key={column.id}
@@ -137,7 +137,7 @@ export function InstitutionalMatrix({
                       className="w-full rounded-xl border border-white/5 bg-zinc-950/50 px-3 py-2.5 text-start transition hover:border-white/15 hover:bg-zinc-950/80"
                     >
                       <span className="flex items-baseline justify-between gap-2">
-                        <span className="truncate text-sm font-bold text-zinc-50">
+                        <span className="min-w-0 break-words text-sm font-bold text-zinc-50">
                           {displayCompanyTitle(card.symbol, card.name)}
                         </span>
                         <span className="shrink-0 font-mono text-xs text-zinc-400" dir="ltr">
@@ -157,7 +157,7 @@ export function InstitutionalMatrix({
                           {card.metric}
                         </span>
                       </span>
-                      <span className="mt-1 line-clamp-2 block text-[11px] leading-4 text-zinc-500">{card.reason}</span>
+                      <span className="mt-1 block text-[11px] leading-4 text-zinc-500">{card.reason}</span>
                     </button>
                   </li>
                 ))}
