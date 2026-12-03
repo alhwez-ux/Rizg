@@ -38,6 +38,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     stop_loss: 82.5,
     timeframe: "3 أشهر",
     valid_until: "2026-12-31",
+    published_on: "2026-12-03",
     note: "إجماع شراء على السهم النقي",
   },
   {
@@ -48,6 +49,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     stop_loss: 26.4,
     timeframe: "شهران",
     valid_until: "2027-03-31",
+    published_on: "2026-12-03",
     note: "هدف فوق الدخول ووقف تحته",
   },
   {
@@ -58,6 +60,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     stop_loss: 25.6,
     timeframe: "6 أسابيع",
     valid_until: "2027-03-31",
+    published_on: "2026-12-02",
     note: "خطة شراء متوسطة",
   },
   {
@@ -68,6 +71,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     stop_loss: 25.1,
     timeframe: "شهر",
     valid_until: "2027-03-31",
+    published_on: "2026-12-02",
     note: "سهم مختلط — يختفي عند تفعيل فلتر النقي",
   },
   {
@@ -108,6 +112,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     stop_loss: 45.8,
     timeframe: "3 أشهر",
     valid_until: "2027-03-31",
+    published_on: "2026-12-01",
     note: "خطة شراء على السهم المختلط",
   },
   {
@@ -118,6 +123,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     stop_loss: 49.2,
     timeframe: "شهران",
     valid_until: "2027-03-31",
+    published_on: "2026-12-01",
     note: "إجماع شراء",
   },
   {
@@ -128,6 +134,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     stop_loss: 25.8,
     timeframe: "6 أسابيع",
     valid_until: "2027-03-31",
+    published_on: "2026-11-30",
     note: "هدف فوق الدخول ووقف تحته",
   },
   {
@@ -138,6 +145,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     stop_loss: 39.6,
     timeframe: "3 أشهر",
     valid_until: "2027-03-31",
+    published_on: "2026-11-30",
     note: "خطة شراء متوسطة",
   },
   {
@@ -148,6 +156,7 @@ export const ANALYST_BOOK: AnalystBookPick[] = [
     stop_loss: 111.5,
     timeframe: "شهر",
     valid_until: "2027-03-31",
+    published_on: "2026-11-29",
     note: "سهم مختلط — يختفي عند تفعيل فلتر النقي",
   },
 ];
@@ -204,7 +213,7 @@ export function buildRollingConsensus(
     exit_count: exits.length,
     as_of: today,
     window_days: span,
-    hint: `توصيات مؤرخة خلال آخر ${span} أيام. السعر الحالي من سعر الجلسة، ونطاق الدخول والهدف ووقف الخسارة تُحسب من هذا السعر لا من أرقام دفتر قديمة.`,
+    hint: `آخر ${span} أيام فقط، بتاريخ النشر. بلا تاريخ نشر داخل النافذة لا تظهر التوصية.`,
     data,
     exits,
   };
@@ -267,10 +276,7 @@ function reportPlans(item: AnalystBookPick, today: string, start: string, pureOn
   if (pureOnly && !isPureStock(symbol)) return null;
   const stance = (item.stance || (side === "buy" ? "buy" : "")).trim().toLowerCase();
   if (side === "exit" ? !EXIT_STANCES.has(stance) : stance !== "buy" && stance !== "entry") return null;
-  let published = (item.published_on || "").slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(published) && side === "buy" && item.valid_until >= today) {
-    published = today;
-  }
+  const published = (item.published_on || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(published) || published < start || published > today) return null;
   const houses = item.houses.map((name) => name.trim()).filter(Boolean);
   if (!houses.length) return null;

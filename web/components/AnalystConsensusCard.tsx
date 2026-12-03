@@ -68,6 +68,15 @@ function PickCard({
   );
 }
 
+function publishedLabel(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return "";
+  const months = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+  const month = months[Number(match[2]) - 1];
+  if (!month) return "";
+  return `${Number(match[3])} ${month} ${match[1]}`;
+}
+
 function rangeText(low: string, high: string): string {
   if (!low) return "—";
   if (!high || low === high) return low;
@@ -105,7 +114,10 @@ function ConsensusCard({
           </span>
         </div>
         <p className={`mt-3 text-sm font-semibold ${exit ? "text-rose-50" : "text-emerald-50"}`}>{houseLine(row.analyst_count || row.houses.length)}</p>
-        <p className="mt-1 text-[11px] text-zinc-500">{ar.analystConsensusWindow}</p>
+        <p className="mt-1 text-[11px] text-zinc-500">
+          {publishedLabel(row.published_on) ? <span>{publishedLabel(row.published_on)}</span> : null}
+          <span className={publishedLabel(row.published_on) ? "ms-2" : ""}>{ar.analystConsensusWindow}</span>
+        </p>
         <div className="mt-3 flex min-h-[28px] flex-wrap gap-1.5">
           {row.houses.map((house) => (
             <span key={house} className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${chip}`}>

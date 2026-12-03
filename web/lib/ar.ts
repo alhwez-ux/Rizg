@@ -649,7 +649,7 @@ export const ar = {
   analystDisclaimer: "سجل مُراجع داخل رزق وليس بثاً مباشراً من مواقع البحث. الخطة تختفي بعد انتهاء الأفق.",
   analystConsensusBadge: "⭐ إجماع المحللين",
   analystConsensusHint:
-    "توصيات مؤرخة خلال آخر 5 أيام. السعر الحالي من سعر الجلسة، ونطاق الدخول والهدف ووقف الخسارة تُحسب من هذا السعر.",
+    "آخر 5 أيام فقط. لا تظهر توصية بلا تاريخ نشر داخل هذه النافذة. السعر الحالي من سعر الجلسة، وتُحسب منه مستويات الدخول والهدف والوقف.",
   analystConsensusEmpty: "لا توجد توصية دخول بتاريخ نشر داخل آخر 5 أيام.",
   analystBuyTitle: "قائمة الدخول الإيجابي",
   analystExitTitle: "قائمة التخارج والحذر",
@@ -657,7 +657,7 @@ export const ar = {
   analystEntryBadge: "دخول آمن 🟢",
   analystExitBadge: "فرصة تخارج 🔴",
   analystReasonMissing: "لم يُرفق سبب مكتوب مع التوصية.",
-  analystConsensusWindow: "خلال الـ 5 أيام الماضية",
+  analystConsensusWindow: "ضمن آخر 5 أيام",
   analystConsensusEntry: "نطاق الدخول",
   analystConsensusTarget: "الهدف",
   analystConsensusStop: "وقف الخسارة",
