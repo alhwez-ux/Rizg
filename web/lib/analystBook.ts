@@ -1,6 +1,6 @@
 import { listedNameFor } from "@/lib/listedCompanies";
 import { lockScaledPlan, scaleLongPlan } from "@/lib/liveEntryPlan";
-import { isProhibitedStock, isPureStock, shariahStatus } from "@/lib/shariah";
+import { isDebtInstrument, isProhibitedStock, isPureStock, shariahStatus } from "@/lib/shariah";
 import { isValidLongPlan } from "@/lib/tradeGeometry";
 import { TASI_COMPLIANCE_UNIVERSE } from "@/prisma/tasiUniverse";
 
@@ -272,7 +272,7 @@ function isValidExitPlan(entry: number, target: number, stop: number): boolean {
 
 function reportPlans(item: AnalystBookPick, today: string, start: string, pureOnly: boolean, side: "buy" | "exit" = "buy") {
   const symbol = item.symbol.trim().toUpperCase();
-  if (!/^[1-8]\d{3}$/.test(symbol) || isProhibitedStock(symbol)) return null;
+  if (!/^[1-8]\d{3}$/.test(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol)) return null;
   if (pureOnly && !isPureStock(symbol)) return null;
   const stance = (item.stance || (side === "buy" ? "buy" : "")).trim().toLowerCase();
   if (side === "exit" ? !EXIT_STANCES.has(stance) : stance !== "buy" && stance !== "entry") return null;
@@ -418,7 +418,7 @@ function anchorBuyPlans(plans: ReportPlan[], live: number) {
 
 function publishPick(item: AnalystBookPick, today: string, pureOnly: boolean, live: number | undefined) {
   const symbol = item.symbol.trim().toUpperCase();
-  if (!/^[1-8]\d{3}$/.test(symbol) || isProhibitedStock(symbol)) return null;
+  if (!/^[1-8]\d{3}$/.test(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol)) return null;
   if (pureOnly && !isPureStock(symbol)) return null;
   if (!item.valid_until || item.valid_until < today) return null;
   const houses = item.houses.map((name) => name.trim()).filter(Boolean);
