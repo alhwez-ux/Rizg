@@ -1,5 +1,5 @@
 import { listedNameFor } from "@/lib/listedCompanies";
-import { lockScaledPlan } from "@/lib/liveEntryPlan";
+import { lockScaledPlan, scaleLongPlan } from "@/lib/liveEntryPlan";
 import { isProhibitedStock, isPureStock, shariahStatus } from "@/lib/shariah";
 import { isValidLongPlan } from "@/lib/tradeGeometry";
 import { TASI_COMPLIANCE_UNIVERSE } from "@/prisma/tasiUniverse";
@@ -204,7 +204,7 @@ export function buildRollingConsensus(
     exit_count: exits.length,
     as_of: today,
     window_days: span,
-    hint: `توصيات مؤرخة خلال آخر ${span} أيام: دخول عندما يغلب الشراء، وتخارج عندما تُسجَّل توصية حذر أو خروج. بلا تاريخ نشر لا تظهر التوصية. المستويات تبقى أرقام التقارير، والسعر الحالي من التسعير الحي إن وُجد.`,
+    hint: `توصيات مؤرخة خلال آخر ${span} أيام. السعر الحالي من سعر الجلسة، ونطاق الدخول والهدف ووقف الخسارة تُحسب من هذا السعر لا من أرقام دفتر قديمة.`,
     data,
     exits,
   };
@@ -330,7 +330,10 @@ function consensusRow(symbol: string, plans: ReportPlan[], live: number | undefi
   const status = shariahStatus(symbol);
   const stock = BY_SYMBOL.get(symbol);
   const money = (value: number) => value.toFixed(2);
-  const pricedRow = entries.length
+  const anchored = direction === "buy" && live != null && live > 0 ? anchorBuyPlans(priced, live) : null;
+  const pricedRow = anchored
+    ? anchored
+    : entries.length
     ? {
         entry_price: money(Math.min(...entries)),
         entry_low: money(Math.min(...entries)),
@@ -376,6 +379,34 @@ function consensusRow(symbol: string, plans: ReportPlan[], live: number | undefi
     entry_locked_at: null,
     shariah_status: status,
     shariah_label: status ? STATUS_AR[status] || "" : "",
+  };
+}
+
+function anchorBuyPlans(plans: ReportPlan[], live: number) {
+  const scaled = plans.flatMap((plan) => {
+    if (plan.entry == null || plan.target == null || plan.stop == null) return [];
+    const next = scaleLongPlan(plan.entry, plan.target, plan.stop, live);
+    return next ? [next] : [];
+  });
+  if (!scaled.length) return null;
+  const entries = scaled.map((plan) => Number(plan.entry_price));
+  const targets = scaled.map((plan) => Number(plan.target_price));
+  const stops = scaled.map((plan) => Number(plan.stop_loss));
+  const money = (value: number) => value.toFixed(2);
+  const entry = Math.min(...entries);
+  const target = Math.max(...targets);
+  const stop = Math.min(...stops);
+  return {
+    entry_price: money(entry),
+    entry_low: money(entry),
+    entry_high: money(Math.max(...entries)),
+    target_price: money(target),
+    target_low: money(Math.min(...targets)),
+    target_high: money(target),
+    stop_loss: money(stop),
+    stop_low: money(stop),
+    stop_high: money(Math.max(...stops)),
+    reward_ratio: reportReward(entry, target, stop),
   };
 }
 
