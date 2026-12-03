@@ -25,7 +25,7 @@ export function useWeeklyGift(pureOnly: boolean, enabled: boolean) {
       loaded.current = true;
     } catch (err) {
       if (!alive.current) return;
-      setError(err instanceof Error ? err.message : "تعذر جلب هدية رزق");
+      setError(err instanceof Error ? err.message : "تعذر جلب هدية الغد");
     } finally {
       if (alive.current) setLoading(false);
     }

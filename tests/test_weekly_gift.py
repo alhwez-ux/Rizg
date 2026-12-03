@@ -1,52 +1,88 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from app.services.tasi_clock import TASI_TZ
-from app.services.weekly_gift import reference_thursday, scan_weekly_gift
+from app.services.weekly_gift import reference_session, scan_weekly_gift
 
 
-def test_thursday_after_the_close_uses_that_session() -> None:
-    moment = datetime(2026, 12, 3, 16, 0, tzinfo=TASI_TZ)
-    assert reference_thursday(moment).isoformat() == "2026-12-03"
-    payload = scan_weekly_gift(snapshots=[_gift("1120"), _gift("1010"), _gift("5274")], moment=moment)
-    assert payload["active"] is True
-    assert payload["session_date"] == "2026-12-03"
-    assert payload["pick"]["symbol"] == "1120"
-    assert payload["pick"]["name"]
-    assert payload["pick"]["name"] != "1120"
-    close = payload["pick"]["close_price"]
-    assert close == 24.6
-    breakout = float(payload["pick"]["breakout_price"])
-    stop = float(payload["pick"]["stop_loss"])
-    targets = [float(payload["pick"][key]) for key in ("target_1", "target_2", "target_3")]
-    assert breakout < close
-    assert stop < close
-    assert close - stop <= close * 0.06 + 0.01
-    assert targets[0] < targets[1] < targets[2]
-    assert targets[0] > close
-    assert targets[2] <= round(close * 1.10, 2)
-    assert "تجميع" in payload["pick"]["accumulation"] or "سيولة" in payload["pick"]["accumulation"]
+def test_a_completed_close_returns_the_next_session_pick() -> None:
+    sunday = datetime(2026, 12, 6, 16, 0, tzinfo=TASI_TZ)
+    assert reference_session(sunday).isoformat() == "2026-12-06"
+    payload = scan_weekly_gift(snapshots=[_gift("1120", end=date(2026, 12, 6))], moment=sunday)
+    assert payload["session_date"] == "2026-12-06"
+    assert payload["next_session_date"] == "2026-12-07"
     assert payload["message"] == ""
+    pick = payload["pick"]
+    assert pick["symbol"] == "1120"
+    assert pick["qualified"] is True
+    assert pick["accumulation_met"] is True
+    assert pick["rebound_met"] is True
+    assert pick["breakout_met"] is True
+    assert "راجحي" in pick["name"]
+    assert pick["name"] != "1120"
+    _assert_plan(pick)
+    assert float(pick["breakout_price"]) < pick["close_price"]
+    assert "لم يتحقق" not in pick["accumulation"]
+    assert "لم يتحقق" not in pick["rebound"]
+    assert "لم يتحقق" not in pick["breakout"]
 
 
-def test_a_quiet_thursday_is_not_forced_into_a_pick() -> None:
+def test_several_full_pillars_are_ranked_and_capped() -> None:
     moment = datetime(2026, 12, 3, 16, 0, tzinfo=TASI_TZ)
-    quiet = _gift("1120")
-    for bar in quiet["bars"]:
-        bar["volume"] = 800_000
-    payload = scan_weekly_gift(snapshots=[quiet], moment=moment)
-    assert payload["pick"] is None
-    assert "لا يوجد سهم" in payload["message"]
+    names = [
+        ("1120", 5_000_000),
+        ("1140", 4_000_000),
+        ("1150", 3_000_000),
+        ("1020", 2_500_000),
+        ("1182", 2_200_000),
+    ]
+    payload = scan_weekly_gift(
+        snapshots=[_gift(symbol, last_volume=volume) for symbol, volume in names],
+        moment=moment,
+    )
+    symbols = [row["symbol"] for row in payload["picks"]]
+    assert symbols == ["1120", "1140", "1150", "1020"]
+    assert "1182" not in symbols
+    assert all(row["qualified"] is True for row in payload["picks"])
+    assert payload["pick"]["symbol"] == "1120"
+    _assert_plan(payload["pick"])
 
 
-def test_pure_filter_and_debt_names_stay_out() -> None:
+def test_fallback_is_the_single_highest_score_and_marks_the_miss() -> None:
     moment = datetime(2026, 12, 3, 16, 0, tzinfo=TASI_TZ)
-    sukuk = _gift("1120")
-    sukuk["name"] = "صكوك الراجحي"
-    payload = scan_weekly_gift(snapshots=[sukuk, _gift("2222")], pure_only=True, moment=moment)
-    assert payload["pick"] is None
+    stronger = _gift("1120", last_volume=850_000)
+    weaker = _gift("1140", last_volume=700_000)
+    payload = scan_weekly_gift(snapshots=[weaker, stronger], moment=moment)
+    assert len(payload["picks"]) == 1
+    pick = payload["picks"][0]
+    assert pick["symbol"] == "1120"
+    assert pick["qualified"] is False
+    assert pick["accumulation_met"] is False
+    assert "لم يتحقق" in pick["accumulation"]
+    assert pick["rebound_met"] is True
+    assert pick["breakout_met"] is True
+    assert payload["message"] == ""
+    _assert_plan(pick)
 
 
-def test_a_later_print_does_not_replace_thursday_close() -> None:
+def test_prohibited_debt_and_pure_filter() -> None:
+    moment = datetime(2026, 12, 3, 16, 0, tzinfo=TASI_TZ)
+    sukuk = _gift("2010")
+    sukuk["name"] = "صكوك سابك"
+    bond = _gift("5274")
+    bond["name"] = "سندات اختبار"
+    snapshots = [sukuk, bond, _gift("1010"), _gift("2222"), _gift("1120")]
+    mixed = scan_weekly_gift(snapshots=snapshots, pure_only=False, moment=moment)
+    symbols = [row["symbol"] for row in mixed["picks"]]
+    assert "1120" in symbols
+    assert "2222" in symbols
+    assert "1010" not in symbols
+    assert "2010" not in symbols
+    assert "5274" not in symbols
+    pure = scan_weekly_gift(snapshots=snapshots, pure_only=True, moment=moment)
+    assert [row["symbol"] for row in pure["picks"]] == ["1120"]
+
+
+def test_a_later_print_does_not_replace_the_reference_close() -> None:
     moment = datetime(2026, 12, 4, 11, 0, tzinfo=TASI_TZ)
     gift = _gift("1120")
     gift["bars"].append(
@@ -65,7 +101,13 @@ def test_a_later_print_does_not_replace_thursday_close() -> None:
             return gift["bars"]
 
         def get(self, symbol: str) -> dict:
-            return {"session_date": "2026-12-04", "last_price": 40, "volume": 9_000_000, "high": 41, "low": 39}
+            return {
+                "session_date": "2026-12-03",
+                "last_price": 40,
+                "volume": 9_000_000,
+                "high": 41,
+                "low": 39,
+            }
 
     class Feed:
         _quotes = Book()
@@ -76,20 +118,47 @@ def test_a_later_print_does_not_replace_thursday_close() -> None:
     payload = scan_weekly_gift(Feed(), moment=moment)
     assert payload["session_date"] == "2026-12-03"
     assert payload["pick"]["close_price"] == 24.6
+    assert payload["next_session_date"] == "2026-12-06"
 
 
-def test_before_thursday_close_the_new_session_is_not_used() -> None:
+def test_before_the_close_and_on_the_weekend_the_last_completed_session_stays() -> None:
     early = datetime(2026, 12, 3, 11, 0, tzinfo=TASI_TZ)
-    assert reference_thursday(early).isoformat() == "2026-11-26"
+    assert reference_session(early).isoformat() == "2026-12-02"
     payload = scan_weekly_gift(snapshots=[_gift("1120")], moment=early)
-    assert payload["session_date"] == "2026-11-26"
-    assert payload["pick"] is None
+    assert payload["session_date"] == "2026-12-02"
+    assert payload["pick"]["close_price"] != 24.6
+    reference = next(bar["close"] for bar in _gift("1120")["bars"] if bar["date"] == "2026-12-02")
+    assert payload["pick"]["close_price"] == reference
     weekend = scan_weekly_gift(snapshots=[_gift("1120")], moment=datetime(2026, 12, 5, 12, 0, tzinfo=TASI_TZ))
     assert weekend["session_date"] == "2026-12-03"
+    assert weekend["next_session_date"] == "2026-12-06"
     assert weekend["pick"]["symbol"] == "1120"
+    assert weekend["pick"]["close_price"] == 24.6
 
 
-def _gift(symbol: str) -> dict:
+def test_an_empty_feed_keeps_a_short_arabic_status() -> None:
+    class Feed:
+        def _universe_symbols(self) -> list[str]:
+            return []
+
+    payload = scan_weekly_gift(Feed(), moment=datetime(2026, 12, 3, 16, 0, tzinfo=TASI_TZ))
+    assert payload["picks"] == []
+    assert payload["pick"] is None
+    assert "لا تتوفر" in payload["message"]
+
+
+def _assert_plan(pick: dict) -> None:
+    close = pick["close_price"]
+    stop = float(pick["stop_loss"])
+    targets = [float(pick[key]) for key in ("target_1", "target_2", "target_3")]
+    assert stop < close
+    assert close - stop <= close * 0.06 + 0.01
+    assert targets[0] < targets[1] < targets[2]
+    assert targets[0] > close
+    assert targets[2] <= round(close * 1.10, 2)
+
+
+def _gift(symbol: str, *, end: date | None = None, last_volume: float = 2_000_000) -> dict:
     plan = [
         (21.4, 21.8, 21.2),
         (21.6, 21.9, 21.3),
@@ -110,7 +179,7 @@ def _gift(symbol: str) -> dict:
         (23.9, 24.0, 23.6),
         (24.6, 24.9, 24.2),
     ]
-    day = datetime(2026, 12, 3, tzinfo=TASI_TZ).date()
+    day = end or datetime(2026, 12, 3, tzinfo=TASI_TZ).date()
     bars = []
     for close, high, low in reversed(plan):
         while day.weekday() in {4, 5}:
@@ -122,7 +191,7 @@ def _gift(symbol: str) -> dict:
                 "high": high,
                 "low": low,
                 "close": close,
-                "volume": 2_000_000 if close == 24.6 else 800_000,
+                "volume": last_volume if close == 24.6 else 800_000,
             }
         )
         day -= timedelta(days=1)

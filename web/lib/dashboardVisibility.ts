@@ -93,7 +93,7 @@ export const VISIBILITY_GROUPS: VisibilityGroup[] = [
   {
     title: "الفرص والسيولة",
     items: [
-      { key: "weeklyGift", label: "هدية رزق" },
+      { key: "weeklyGift", label: "هدية الغد" },
       { key: "opportunitiesDaily", label: "فرص الجلسة" },
       { key: "expectedRatios", label: "النسب المتوقعة" },
       { key: "openingAlert", label: "تنبيه افتتاح الجلسة" },

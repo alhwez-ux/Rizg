@@ -680,6 +680,10 @@ class WeeklyGiftPick(BaseModel):
     accumulation: str
     rebound: str
     breakout: str
+    accumulation_met: bool = False
+    rebound_met: bool = False
+    breakout_met: bool = False
+    qualified: bool = False
     shariah_status: str | None = None
     shariah_label: str = ""
 
@@ -690,10 +694,12 @@ class WeeklyGiftResponse(BaseModel):
     session_phase: str
     session_label: str
     session_date: str = ""
+    next_session_date: str = ""
     hint: str = ""
     message: str = ""
     disclaimer: str = ""
     scanned_at: str
+    picks: list[WeeklyGiftPick] = Field(default_factory=list)
     pick: WeeklyGiftPick | None = None
 
 

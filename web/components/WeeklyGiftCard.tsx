@@ -33,9 +33,9 @@ export function WeeklyGiftCard({
   error?: string | null;
   shariahFilter?: ShariahFilter;
 }) {
-  const pick =
-    payload?.pick && passesShariahFilter(payload.pick.symbol, shariahFilter) ? payload.pick : null;
+  const picks = (payload?.picks ?? []).filter((pick) => passesShariahFilter(pick.symbol, shariahFilter));
   const session = payload?.sessionDate ? arabicSessionDate(payload.sessionDate) : "";
+  const next = payload?.nextSessionDate ? arabicSessionDate(payload.nextSessionDate) : "";
   const empty = payload?.message || ar.weeklyGiftEmpty;
 
   return (
@@ -52,34 +52,39 @@ export function WeeklyGiftCard({
           🎁
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-bold tracking-wide text-amber-200">هدية الأسبوع</p>
+          <p className="break-words text-[11px] font-bold tracking-wide text-amber-200">بعد إغلاق الجلسة</p>
           <h2 className="mt-0.5 break-words text-xl font-black text-zinc-50">{ar.weeklyGiftTitle}</h2>
           <p className="mt-1 break-words text-xs leading-relaxed text-zinc-300">{payload?.hint || ar.weeklyGiftHint}</p>
-          <p className="mt-2 min-h-4 break-words text-[11px] text-zinc-400">
+          <p className="mt-2 min-h-4 break-words text-[11px] leading-relaxed text-zinc-400">
             {payload?.sessionLabel || "\u00a0"}
-            {session ? ` · إغلاق الخميس ${session}` : ""}
+            {session ? ` · ${ar.weeklyGiftClose} ${session}` : ""}
+            {next ? ` · ${ar.weeklyGiftNext} ${next}` : ""}
           </p>
         </div>
       </div>
-      {error && !pick ? (
+      {error && !picks.length ? (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm leading-relaxed text-rose-200">{error}</p>
-      ) : loading && !pick ? (
+      ) : loading && !picks.length ? (
         <DataSkeleton kind="grid" rows={1} />
-      ) : !pick ? (
+      ) : !picks.length ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-sm leading-relaxed text-zinc-300">{empty}</p>
       ) : (
-        <GiftBody pick={pick} />
+        <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {picks.map((pick) => (
+            <GiftBody key={pick.symbol} pick={pick} />
+          ))}
+        </div>
       )}
-      {payload?.disclaimer ? <p className="mt-4 text-[11px] leading-relaxed text-zinc-500">{payload.disclaimer}</p> : null}
+      {payload?.disclaimer ? <p className="mt-4 break-words text-[11px] leading-relaxed text-zinc-500">{payload.disclaimer}</p> : null}
     </section>
   );
 }
 
 function GiftBody({ pick }: { pick: WeeklyGiftPick }) {
   const pillars = [
-    { label: ar.weeklyGiftAccumulation, text: pick.accumulation },
-    { label: ar.weeklyGiftRebound, text: pick.rebound },
-    { label: ar.weeklyGiftBreak, text: pick.breakout },
+    { label: ar.weeklyGiftAccumulation, text: pick.accumulation, met: pick.accumulationMet },
+    { label: ar.weeklyGiftRebound, text: pick.rebound, met: pick.reboundMet },
+    { label: ar.weeklyGiftBreak, text: pick.breakout, met: pick.breakoutMet },
   ];
   const levels = [
     { label: ar.weeklyGiftTarget1, value: pick.target1, tone: "text-emerald-200" },
@@ -88,21 +93,42 @@ function GiftBody({ pick }: { pick: WeeklyGiftPick }) {
     { label: ar.weeklyGiftStop, value: pick.stopLoss, tone: "text-rose-200" },
   ];
   return (
-    <article className="min-w-0 space-y-4">
-      <CompanyName symbol={pick.symbol} name={pick.name} align="start" />
+    <article dir="rtl" className="flex h-full min-w-0 flex-col gap-4 rounded-2xl border border-amber-300/25 bg-zinc-950/45 p-4">
+      <div className="flex min-w-0 items-start gap-3">
+        <span
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-300/40 bg-amber-400/15 text-2xl"
+          aria-hidden="true"
+        >
+          🎁
+        </span>
+        <div className="min-w-0 flex-1">
+          <CompanyName symbol={pick.symbol} name={pick.name} align="start" />
+          <p className={`mt-1 break-words text-[11px] font-bold leading-relaxed ${pick.qualified ? "text-emerald-200" : "text-amber-200"}`}>
+            {pick.qualified ? ar.weeklyGiftQualified : ar.weeklyGiftPartial}
+          </p>
+        </div>
+      </div>
       <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2">
         <Level label={ar.weeklyGiftClose} value={formatPrice(pick.closePrice)} />
         <Level label={ar.weeklyGiftBreakout} value={formatPrice(pick.breakoutPrice)} />
       </div>
-      <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-3">
+      <div className="grid grid-cols-1 items-stretch gap-3">
         {pillars.map((item) => (
-          <div key={item.label} className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950/50 px-3 py-3">
-            <p className="text-[11px] font-bold text-emerald-200">{item.label}</p>
+          <div
+            key={item.label}
+            className={`min-w-0 rounded-xl border px-3 py-3 ${item.met ? "border-emerald-400/30 bg-emerald-950/25" : "border-amber-400/40 bg-amber-950/25"}`}
+          >
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <p className="break-words text-[11px] font-bold text-zinc-100">{item.label}</p>
+              <span className={`break-words text-[11px] font-bold ${item.met ? "text-emerald-200" : "text-amber-200"}`}>
+                {item.met ? ar.weeklyGiftMet : ar.weeklyGiftMissed}
+              </span>
+            </div>
             <p className="mt-1 break-words text-sm leading-relaxed text-zinc-200">{item.text}</p>
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2">
         {levels.map((item) => (
           <Level key={item.label} label={item.label} value={formatPrice(item.value)} tone={item.tone} />
         ))}
@@ -114,7 +140,7 @@ function GiftBody({ pick }: { pick: WeeklyGiftPick }) {
 function Level({ label, value, tone = "text-zinc-50" }: { label: string; value: string; tone?: string }) {
   return (
     <div className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-3">
-      <p className="text-[11px] text-zinc-400">{label}</p>
+      <p className="break-words text-[11px] text-zinc-400">{label}</p>
       <p className={`mt-1 break-words text-lg font-bold ${tone}`}>{value}</p>
     </div>
   );

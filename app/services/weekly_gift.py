@@ -1,6 +1,9 @@
-"""Thursday-close weekly pick. A name must clear accumulation, a higher low, and a held breakout.
+"""Post-close pick for the next TASI session.
 
-Nothing is published when the week has no stock that meets every pillar.
+The reference is the latest completed Sunday–Thursday close (15:30 Asia/Riyadh).
+Names that clear accumulation, a higher low, and a held breakout are all returned,
+ranked, up to a small cap. When none clear every pillar, the single highest-scoring
+permissible name is still published with the missed pillar marked.
 """
 
 from __future__ import annotations
@@ -17,34 +20,25 @@ from app.services.shariah import (
     is_pure,
     shariah_label,
 )
-from app.services.tasi_clock import POST_CLOSE, now_riyadh, phase_label, session_phase
+from app.services.tasi_clock import latest_completed_session, next_tasi_session_date, now_riyadh, phase_label, session_phase
 
-THURSDAY = 3
 MIN_BARS = 16
 RVOL_MIN = 1.2
 CLV_MIN = 0.55
 MAX_EXTENSION = 0.06
 STOP_CAP = 0.06
 TARGET_CAPS = (0.04, 0.07, 0.10)
+MAX_PICKS = 4
 
-EMPTY_MESSAGE = (
-    "لا يوجد سهم استوفى شروط هدية رزق لهذا الأسبوع. "
-    "المطلوب معاً: تجميع مكتمل، ارتداد من قاع أعلى، واختراق مقاومة ثابت عند إغلاق الخميس."
-)
-HINT = "تُثبَّت هدية رزق عند إغلاق الخميس بتوقيت الرياض، وتبقى للأسبوع التالي."
+EMPTY_MESSAGE = "لا تتوفر بيانات إغلاق كافية لهدية الغد."
+HINT = "تُختار هدية الغد بعد إغلاق الجلسة بتوقيت الرياض للجلسة التالية، وتبقى حتى الإغلاق التالي."
 DISCLAIMER = "البيانات المعروضة للاستشراف والتحليل فقط، وليست توصية مالية معتمدة للشراء أو البيع."
 
 
-def reference_thursday(moment: datetime | None = None) -> date:
-    """Latest Thursday whose 15:30 close is already final."""
+def reference_session(moment: datetime | None = None) -> date:
+    """Latest Sun–Thu session whose 15:30 close is already final."""
 
-    current = now_riyadh(moment)
-    day = current.date()
-    while day.weekday() != THURSDAY:
-        day -= timedelta(days=1)
-    if day == current.date() and current.time().replace(microsecond=0) < POST_CLOSE:
-        day -= timedelta(days=7)
-    return day
+    return latest_completed_session(moment)
 
 
 def scan_weekly_gift(
@@ -55,34 +49,52 @@ def scan_weekly_gift(
     moment: datetime | None = None,
 ) -> dict[str, Any]:
     current = now_riyadh(moment)
-    thursday = reference_thursday(current)
+    session = reference_session(current)
     phase = session_phase(current)
-    best: dict[str, Any] | None = None
-    source = snapshots if snapshots is not None else _snapshots_from_feed(feed, thursday)
+    scored: list[dict[str, Any]] = []
+    seen: dict[str, dict[str, Any]] = {}
+    source = snapshots if snapshots is not None else _snapshots_from_feed(feed, session)
     for item in source:
         if not isinstance(item, Mapping):
             continue
-        scored = _score_snapshot(item, thursday, pure_only=pure_only)
-        if scored is None:
+        row = _score_snapshot(item, session, pure_only=pure_only)
+        if row is None:
             continue
-        if best is None or float(scored["score"]) > float(best["score"]):
-            best = scored
-    pick = None if best is None else {key: value for key, value in best.items() if key != "score"}
+        previous = seen.get(row["symbol"])
+        if previous is None or float(row["score"]) > float(previous["score"]):
+            seen[row["symbol"]] = row
+    scored = list(seen.values())
+    full = [row for row in scored if row["qualified"]]
+    full.sort(key=lambda row: (-float(row["score"]), str(row["symbol"])))
+    if full:
+        chosen = full[:MAX_PICKS]
+    elif scored:
+        scored.sort(key=lambda row: (-float(row["score"]), str(row["symbol"])))
+        chosen = scored[:1]
+    else:
+        chosen = []
+    picks = [_public_pick(row) for row in chosen]
     return {
         "success": True,
         "active": True,
         "session_phase": phase,
         "session_label": phase_label(phase),
-        "session_date": thursday.isoformat(),
+        "session_date": session.isoformat(),
+        "next_session_date": next_tasi_session_date(session + timedelta(days=1)).isoformat(),
         "hint": HINT,
-        "message": "" if pick else EMPTY_MESSAGE,
+        "message": "" if picks else EMPTY_MESSAGE,
         "disclaimer": DISCLAIMER,
         "scanned_at": current.isoformat(),
-        "pick": pick,
+        "picks": picks,
+        "pick": picks[0] if picks else None,
     }
 
 
-def _score_snapshot(snapshot: Mapping[str, Any], thursday: date, *, pure_only: bool) -> dict[str, Any] | None:
+def _public_pick(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in row.items() if key != "score"}
+
+
+def _score_snapshot(snapshot: Mapping[str, Any], session: date, *, pure_only: bool) -> dict[str, Any] | None:
     symbol = str(snapshot.get("symbol") or "").strip().upper()
     name = str(snapshot.get("name") or company_name_for(symbol) or symbol)
     if (
@@ -96,11 +108,11 @@ def _score_snapshot(snapshot: Mapping[str, Any], thursday: date, *, pure_only: b
     listed = company_name_for(symbol)
     if listed and listed != symbol:
         name = listed
-    bars = _bars_through(snapshot.get("bars") or snapshot.get("history") or [], thursday)
+    bars = _bars_through(snapshot.get("bars") or snapshot.get("history") or [], session)
     if len(bars) < MIN_BARS:
         return None
     today = bars[-1]
-    if str(today.get("date") or "")[:10] != thursday.isoformat():
+    if str(today.get("date") or "")[:10] != session.isoformat():
         return None
     close = _positive(today.get("close"))
     high = _positive(today.get("high"))
@@ -110,45 +122,142 @@ def _score_snapshot(snapshot: Mapping[str, Any], thursday: date, *, pure_only: b
         return None
     prior = bars[:-1]
     rvol = _relative_volume(volume, prior)
-    flow = _accumulation(bars)
-    if rvol is None or rvol < RVOL_MIN or not flow:
-        return None
+    obv_rising, close_up, flow = _flow_flags(bars)
     clv = (close - low) / (high - low) if high > low else 0.0
-    if clv < CLV_MIN:
-        return None
     higher_low = _higher_low(prior)
-    if higher_low is None or close <= higher_low:
-        return None
     resistance = _resistance(prior)
-    if resistance is None or close <= resistance:
-        return None
-    extension = (close - resistance) / resistance
-    if extension <= 0 or extension > MAX_EXTENSION:
-        return None
-    stop, targets = _plan(close, resistance, higher_low)
+    pivot = _pivot(prior)
+    extension = ((close - resistance) / resistance) if resistance else None
+    accumulation_met = bool(
+        rvol is not None and rvol >= RVOL_MIN and (obv_rising or close_up) and clv >= CLV_MIN
+    )
+    rebound_met = higher_low is not None and close > higher_low
+    breakout_met = bool(
+        resistance is not None and extension is not None and 0 < extension <= MAX_EXTENSION
+    )
+    support = _recent_support(prior, close)
+    anchor = resistance if resistance is not None and resistance < close else None
+    swing = higher_low if higher_low is not None and higher_low < close else None
+    stop, targets = _plan(close, anchor, swing, None if anchor or swing else support)
+    if stop is None or targets is None:
+        stop, targets = _capped_plan(close)
     if stop is None or targets is None:
         return None
     target_1, target_2, target_3 = targets
+    level = resistance if resistance is not None else pivot if pivot is not None else close
+    qualified = accumulation_met and rebound_met and breakout_met
     return {
-        "score": rvol * 10.0 + flow - extension * 20.0,
+        "score": _score(
+            rvol=rvol,
+            flow=flow,
+            extension=extension,
+            clv=clv,
+            obv_rising=obv_rising,
+            close_up=close_up,
+            accumulation_met=accumulation_met,
+            rebound_met=rebound_met,
+            breakout_met=breakout_met,
+            above_support=support is not None and close > support,
+            above_pivot=pivot is not None and close > pivot,
+        ),
         "symbol": symbol,
         "name": name,
         "close_price": round(close, 2),
-        "breakout_price": f"{resistance:.2f}",
+        "breakout_price": f"{level:.2f}",
         "target_1": f"{target_1:.2f}",
         "target_2": f"{target_2:.2f}",
         "target_3": f"{target_3:.2f}",
         "stop_loss": f"{stop:.2f}",
-        "accumulation": f"تدفق صاعد مع سيولة {rvol:.1f}× دون تصريف",
-        "rebound": f"قاع أعلى عند {higher_low:.2f} والسعر فوقه",
-        "breakout": f"إغلاق الخميس فوق المقاومة {resistance:.2f}",
+        "accumulation": _accumulation_text(accumulation_met, rvol, obv_rising, close_up, clv),
+        "rebound": _rebound_text(rebound_met, higher_low),
+        "breakout": _breakout_text(breakout_met, resistance, close),
+        "accumulation_met": accumulation_met,
+        "rebound_met": rebound_met,
+        "breakout_met": breakout_met,
+        "qualified": qualified,
         "shariah_status": classified_status(symbol),
         "shariah_label": shariah_label(symbol),
     }
 
 
-def _bars_through(rows: Any, thursday: date) -> list[dict[str, Any]]:
-    cutoff = thursday.isoformat()
+def _score(
+    *,
+    rvol: float | None,
+    flow: float | None,
+    extension: float | None,
+    clv: float,
+    obv_rising: bool,
+    close_up: bool,
+    accumulation_met: bool,
+    rebound_met: bool,
+    breakout_met: bool,
+    above_support: bool,
+    above_pivot: bool,
+) -> float:
+    score = 0.0
+    if accumulation_met:
+        score += 40.0 + (rvol or 0.0) * 10.0
+    elif rvol is not None:
+        score += min(rvol, RVOL_MIN) * 8.0
+    if obv_rising:
+        score += 6.0
+    if close_up:
+        score += 4.0
+    if clv >= CLV_MIN:
+        score += 3.0
+    if rebound_met:
+        score += 30.0
+    elif above_support:
+        score += 8.0
+    if breakout_met:
+        score += 30.0 - (extension or 0.0) * 20.0
+    elif above_pivot:
+        score += 8.0
+    if flow is not None and flow > 0:
+        score += min(flow / 1_000_000.0, 5.0)
+    return score
+
+
+def _accumulation_text(
+    met: bool,
+    rvol: float | None,
+    obv_rising: bool,
+    close_up: bool,
+    clv: float,
+) -> str:
+    if met and rvol is not None:
+        if obv_rising and close_up:
+            return f"تدفق صاعد مع سيولة {rvol:.1f}× دون تصريف"
+        if obv_rising:
+            return f"تدفق تراكمي صاعد مع سيولة {rvol:.1f}× دون تصريف"
+        return f"سيولة {rvol:.1f}× مع إغلاق صاعد دون تصريف"
+    if rvol is None:
+        return "لم يتحقق: لا توجد سيولة كافية لقياس التجميع"
+    if rvol < RVOL_MIN:
+        return f"لم يتحقق: السيولة {rvol:.1f}× دون عتبة التجميع"
+    if clv < CLV_MIN:
+        return "لم يتحقق: السيولة موجودة مع إغلاق في نطاق التصريف"
+    return "لم يتحقق: لا يوجد تدفق صاعد أو إغلاق إيجابي"
+
+
+def _rebound_text(met: bool, higher_low: float | None) -> str:
+    if met and higher_low is not None:
+        return f"قاع أعلى عند {higher_low:.2f} والسعر فوقه"
+    return "لم يتحقق: لا يوجد ارتداد مؤكد من قاع أعلى"
+
+
+def _breakout_text(met: bool, resistance: float | None, close: float) -> str:
+    if met and resistance is not None:
+        return f"إغلاق فوق المقاومة {resistance:.2f}"
+    if resistance is None:
+        return "لم يتحقق: لا توجد مقاومة واضحة للاختراق"
+    if close <= resistance:
+        return f"لم يتحقق: الإغلاق دون المقاومة {resistance:.2f}"
+    return f"لم يتحقق: الابتعاد عن المقاومة {resistance:.2f} تجاوز الحد المسموح"
+
+
+def _bars_through(rows: Any, session: date) -> list[dict[str, Any]]:
+    cutoff = session.isoformat()
     found: list[dict[str, Any]] = []
     if not isinstance(rows, list):
         return found
@@ -186,15 +295,15 @@ def _relative_volume(volume: float, prior: list[dict[str, Any]]) -> float | None
     return volume / average
 
 
-def _accumulation(bars: list[dict[str, Any]]) -> float | None:
-    """Positive when OBV is rising into Thursday and the breakout day itself closed up."""
+def _flow_flags(bars: list[dict[str, Any]]) -> tuple[bool, bool, float | None]:
+    """Rising OBV and/or an up close. The delta is only a ranking input."""
 
     series = _obv(bars)
-    if len(series) < 6 or series[-1] <= series[-5]:
-        return None
-    if bars[-1]["close"] <= bars[-2]["close"]:
-        return None
-    return series[-1] - series[-5]
+    close_up = len(bars) >= 2 and bars[-1]["close"] > bars[-2]["close"]
+    if len(series) < 6:
+        return False, close_up, None
+    delta = series[-1] - series[-5]
+    return series[-1] > series[-5], close_up, delta
 
 
 def _obv(bars: list[dict[str, Any]]) -> list[float]:
@@ -233,15 +342,59 @@ def _resistance(prior: list[dict[str, Any]]) -> float | None:
     return max(highs)
 
 
-def _plan(close: float, breakout: float, higher_low: float) -> tuple[float | None, tuple[float, float, float] | None]:
-    structural = [level for level in (breakout * 0.997, higher_low * 0.995) if 0 < level < close]
+def _pivot(prior: list[dict[str, Any]]) -> float | None:
+    if not prior:
+        return None
+    bar = prior[-1]
+    high = _positive(bar.get("high"))
+    low = _positive(bar.get("low"))
+    close = _positive(bar.get("close"))
+    if high is None or low is None or close is None or high < low:
+        return None
+    return (high + low + close) / 3.0
+
+
+def _recent_support(prior: list[dict[str, Any]], close: float) -> float | None:
+    lows = [bar["low"] for bar in prior[-6:] if 0 < bar["low"] < close]
+    if not lows:
+        return None
+    return min(lows)
+
+
+def _plan(
+    close: float,
+    breakout: float | None,
+    higher_low: float | None,
+    support: float | None,
+) -> tuple[float | None, tuple[float, float, float] | None]:
+    structural = [
+        level
+        for level in (
+            breakout * 0.997 if breakout else None,
+            higher_low * 0.995 if higher_low else None,
+            support * 0.995 if support else None,
+        )
+        if level is not None and 0 < level < close
+    ]
     if not structural:
-        return None, None
+        return _capped_plan(close)
     stop = max(structural)
     if close - stop > close * STOP_CAP:
         stop = close * (1 - STOP_CAP)
     if stop >= close:
-        stop = close * 0.985
+        stop = close * (1 - STOP_CAP)
+    return _targets_from_stop(close, stop)
+
+
+def _capped_plan(close: float) -> tuple[float | None, tuple[float, float, float] | None]:
+    if close <= 0:
+        return None, None
+    return _targets_from_stop(close, close * (1 - STOP_CAP))
+
+
+def _targets_from_stop(close: float, stop: float) -> tuple[float | None, tuple[float, float, float] | None]:
+    if stop >= close:
+        stop = close * (1 - STOP_CAP)
     risk = close - stop
     if risk <= 0:
         return None, None
@@ -253,19 +406,26 @@ def _plan(close: float, breakout: float, higher_low: float) -> tuple[float | Non
         if targets and price <= targets[-1]:
             price = min(ceiling, targets[-1] + close * 0.012)
         if price <= close:
+            price = ceiling
+        if price <= close:
             return None, None
         targets.append(round(price, 2))
     if not (targets[0] < targets[1] < targets[2]):
         return None, None
-    return round(stop, 2), (targets[0], targets[1], targets[2])
+    rounded_stop = round(stop, 2)
+    if rounded_stop >= close:
+        rounded_stop = round(close * (1 - STOP_CAP), 2)
+    if rounded_stop >= close:
+        return None, None
+    return rounded_stop, (targets[0], targets[1], targets[2])
 
 
-def _snapshots_from_feed(feed: Any, thursday: date) -> list[dict[str, Any]]:
+def _snapshots_from_feed(feed: Any, session: date) -> list[dict[str, Any]]:
     if feed is None:
         return []
     rows: list[dict[str, Any]] = []
     for symbol in _symbols(feed):
-        bars = _feed_bars(feed, symbol, thursday)
+        bars = _feed_bars(feed, symbol, session)
         if bars:
             rows.append({"symbol": symbol, "bars": bars})
     return rows
@@ -284,7 +444,9 @@ def _symbols(feed: Any) -> list[str]:
     return [str(item).strip().upper() for item in found if str(item).strip()]
 
 
-def _feed_bars(feed: Any, symbol: str, thursday: date) -> list[dict[str, Any]]:
+def _feed_bars(feed: Any, symbol: str, session: date) -> list[dict[str, Any]]:
+    """History through the completed session. A later print never replaces that close."""
+
     book = getattr(feed, "_quotes", None)
     history = getattr(book, "close_history", None)
     rows: list[Any] = []
@@ -295,6 +457,9 @@ def _feed_bars(feed: Any, symbol: str, thursday: date) -> list[dict[str, Any]]:
             loaded = []
         if isinstance(loaded, list):
             rows.extend(loaded)
+    cutoff = session.isoformat()
+    if any(str(row.get("date") or "")[:10] == cutoff for row in rows if isinstance(row, Mapping)):
+        return rows
     getter = getattr(book, "get", None)
     quote: dict[str, Any] = {}
     if callable(getter):
@@ -304,19 +469,21 @@ def _feed_bars(feed: Any, symbol: str, thursday: date) -> list[dict[str, Any]]:
             loaded_quote = None
         if isinstance(loaded_quote, dict):
             quote = loaded_quote
-    if str(quote.get("session_date") or "")[:10] == thursday.isoformat():
-        close = _positive(quote.get("last_price") or quote.get("close"))
-        if close is not None:
-            rows.append(
-                {
-                    "date": thursday.isoformat(),
-                    "open": quote.get("open") or quote.get("session_open") or close,
-                    "high": quote.get("high") or quote.get("session_high") or close,
-                    "low": quote.get("low") or quote.get("session_low") or close,
-                    "close": close,
-                    "volume": quote.get("volume") or quote.get("session_volume") or 0,
-                }
-            )
+    if str(quote.get("session_date") or "")[:10] != cutoff:
+        return rows
+    close = _positive(quote.get("last_price") or quote.get("close"))
+    if close is None:
+        return rows
+    rows.append(
+        {
+            "date": cutoff,
+            "open": quote.get("open") or quote.get("session_open") or close,
+            "high": quote.get("high") or quote.get("session_high") or close,
+            "low": quote.get("low") or quote.get("session_low") or close,
+            "close": close,
+            "volume": quote.get("volume") or quote.get("session_volume") or 0,
+        }
+    )
     return rows
 
 
