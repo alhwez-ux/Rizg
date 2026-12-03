@@ -1,5 +1,6 @@
 "use client";
 
+import { headerCellClass } from "@/components/HeaderCell";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useTasiCorrection } from "@/hooks/useTasiCorrection";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
@@ -81,38 +82,36 @@ export function TasiIndexBadge() {
     : ar.correctionTitle;
 
   return (
-    <div
-      className="mx-auto flex w-fit max-w-full min-w-0 flex-col items-stretch gap-2 md:flex-row md:flex-nowrap md:items-stretch md:justify-center"
-      data-tasi-lamp={lamp}
-    >
+    <>
       <div
         data-index-cell
-        className="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-zinc-100 md:w-auto"
+        className={headerCellClass({ mobileFull: true, className: "flex-wrap" })}
         title={ar.tasiIndexHint}
         aria-label={`${ar.tasiIndex} ${reading} ${signedPoints(quote.change)} ${formatPercent(quote.changePercent, 2)}`}
       >
         <span className="text-xs font-black tracking-wide">{ar.tasiIndex}</span>
-        <span className={`font-mono text-sm font-bold ${numberTone}`} dir="ltr">
+        <span className={`whitespace-nowrap font-mono text-sm font-bold ${numberTone}`} dir="ltr">
           {reading}
         </span>
-        <span className={`font-mono text-[11px] ${numberTone}`} dir="ltr">
+        <span className={`whitespace-nowrap font-mono text-[11px] ${numberTone}`} dir="ltr">
           {signedPoints(quote.change)}
           <span className="ms-1">{formatPercent(quote.changePercent, 2)}</span>
         </span>
       </div>
       <div
         data-alert-cell
-        className={`flex w-full min-w-0 items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-center md:w-auto md:max-w-xl ${shell}`}
+        data-tasi-lamp={lamp}
+        className={headerCellClass({ wide: true, mobileFull: true, surface: false, className: shell })}
         title={reasons ? `${ar.correctionTitle} — ${alertLabel}: ${reasons}` : alertLabel}
         aria-label={`${ar.correctionTitle} ${alertLabel}`}
       >
         <CorrectionLed lamp={lamp} />
-        <p className="min-w-0 break-words text-sm font-bold leading-relaxed">
+        <p className="min-w-0 whitespace-normal break-words text-sm font-bold leading-relaxed">
           <span className="mb-0.5 block text-[11px] font-black tracking-wide">{ar.correctionTitle}</span>
           {phrase ? regime : "—"}
         </p>
       </div>
-    </div>
+    </>
   );
 }
 

@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { HeaderCell } from "@/components/HeaderCell";
 import { TasiSchedulerChip } from "@/components/TasiSchedulerChip";
 import { ar } from "@/lib/ar";
 import { resolveListedCompany, searchListedCompanies, type ListedCompany } from "@/lib/listedCompanies";
@@ -190,10 +191,12 @@ export function TickChartSyncStatus({
   showStream = true,
   showSession = true,
   showStamp = true,
+  framed = false,
 }: {
   showStream?: boolean;
   showSession?: boolean;
   showStamp?: boolean;
+  framed?: boolean;
 }) {
   const model = useTickChartSyncModel();
   const { status, busy, linkLate, lastSyncAt, refresh } = model;
@@ -212,64 +215,98 @@ export function TickChartSyncStatus({
 
   if (!showStream && !showSession && !showStamp) return null;
 
+  const tone = live
+    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+    : local
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : lastClose
+        ? "border-sky-500/40 bg-sky-500/10 text-sky-200"
+        : "border-zinc-700 bg-zinc-900 text-zinc-300";
+  const dotHot = live || busy === "refresh" || local || (sessionHot && Boolean(status) && !linkLate);
+  const lateNote = linkLate ? <p className="w-full text-center text-[11px] leading-5 text-zinc-500">{ar.liveTicksUpdating}</p> : null;
+  const notes = model.showSearch ? null : <TickChartSyncNotes />;
+  const streamBody = (
+    <div className="flex max-w-full flex-wrap items-center justify-center gap-2 text-xs font-semibold" title={ar.tickchartSyncHint}>
+      <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+        {live || busy === "refresh" || (sessionHot && Boolean(status) && !linkLate) ? (
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
+        ) : null}
+        <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${dotHot ? "bg-emerald-400" : lastClose ? "bg-sky-400" : "bg-zinc-500"}`} />
+      </span>
+      <span className="whitespace-normal break-words">
+        {ar.tickchartStream}
+        <span className="font-medium opacity-80"> · {label}</span>
+      </span>
+    </div>
+  );
+  const sessionBody = (
+    <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
+      <button
+        type="button"
+        onClick={() => void refresh()}
+        disabled={busy !== null}
+        className="inline-flex min-h-10 max-w-full items-center justify-center whitespace-normal rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 text-center text-sm font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+      >
+        {busy === "refresh" ? ar.liveTicksUpdating : ar.tickchartRefresh}
+      </button>
+      <TasiSchedulerChip />
+    </div>
+  );
+  const stampBody = (
+    <p className="max-w-full whitespace-normal break-words text-center text-[11px] leading-5 text-zinc-500">
+      {ar.tickchartLastSync}
+      <span dir="ltr" className="ms-2 font-mono text-zinc-300">
+        {formatSyncTime(lastSyncAt || status?.last_sync_at)}
+      </span>
+    </p>
+  );
+
+  if (framed) {
+    const last = showStamp ? "stamp" : showSession ? "session" : "stream";
+    return (
+      <>
+        {showStream ? (
+          <HeaderCell surface={false} className={tone}>
+            <div className="flex w-full min-w-0 flex-col items-center gap-1">
+              {streamBody}
+              {lateNote}
+              {last === "stream" ? notes : null}
+            </div>
+          </HeaderCell>
+        ) : null}
+        {showSession ? (
+          <HeaderCell mobileFull>
+            <div className="flex w-full min-w-0 flex-col items-center gap-1">
+              {sessionBody}
+              {!showStream ? lateNote : null}
+              {last === "session" ? notes : null}
+            </div>
+          </HeaderCell>
+        ) : null}
+        {showStamp ? (
+          <HeaderCell mobileFull>
+            <div className="flex w-full min-w-0 flex-col items-center gap-1">
+              {stampBody}
+              {!showStream && !showSession ? lateNote : null}
+              {notes}
+            </div>
+          </HeaderCell>
+        ) : null}
+      </>
+    );
+  }
+
   return (
     <div className="flex w-full flex-col gap-3">
       {showStream ? (
         <div className="flex justify-center">
-          <div
-            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
-              live
-                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
-                : local
-                  ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
-                  : lastClose
-                    ? "border-sky-500/20 bg-sky-500/10 text-sky-300"
-                    : "border-zinc-700 bg-zinc-900 text-zinc-400"
-            }`}
-            title={ar.tickchartSyncHint}
-          >
-            <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-              {live || busy === "refresh" || (sessionHot && Boolean(status) && !linkLate) ? (
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
-              ) : null}
-              <span
-                className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
-                  live || busy === "refresh" || local || (sessionHot && Boolean(status) && !linkLate)
-                    ? "bg-emerald-400"
-                    : lastClose
-                      ? "bg-sky-400"
-                      : "bg-zinc-500"
-                }`}
-              />
-            </span>
-            {ar.tickchartStream}
-            <span className="font-medium opacity-80">· {label}</span>
-          </div>
+          <div className={`inline-flex items-center rounded-xl border px-3 py-1.5 ${tone}`}>{streamBody}</div>
         </div>
       ) : null}
-      {linkLate ? <p className="text-center text-xs text-zinc-500">{ar.liveTicksUpdating}</p> : null}
-      {showSession ? (
-        <div className="flex flex-row flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            disabled={busy !== null}
-            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-500/40 bg-sky-500/15 px-4 text-sm font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
-          >
-            {busy === "refresh" ? ar.liveTicksUpdating : ar.tickchartRefresh}
-          </button>
-          <TasiSchedulerChip />
-        </div>
-      ) : null}
-      {showStamp ? (
-        <p className="text-center text-[11px] leading-5 text-zinc-500">
-          {ar.tickchartLastSync}
-          <span dir="ltr" className="ms-2 font-mono text-zinc-300">
-            {formatSyncTime(lastSyncAt || status?.last_sync_at)}
-          </span>
-        </p>
-      ) : null}
-      {model.showSearch ? null : <TickChartSyncNotes />}
+      {lateNote}
+      {showSession ? sessionBody : null}
+      {showStamp ? stampBody : null}
+      {notes}
     </div>
   );
 }

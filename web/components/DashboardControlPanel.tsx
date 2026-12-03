@@ -21,7 +21,7 @@ export function DashboardControlPanel({
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="flex w-full flex-col items-center gap-2">
+    <div className="flex items-center justify-center">
       <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
         {leading}
         <button
@@ -37,8 +37,8 @@ export function DashboardControlPanel({
         {trailing}
       </div>
       {open ? (
-        <div className="w-full text-start">
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/80 p-4 shadow-glow">
+        <div className="fixed inset-x-3 top-16 z-40 max-h-[min(72vh,44rem)] overflow-y-auto text-start sm:inset-x-6 lg:inset-x-10">
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/95 p-4 shadow-glow backdrop-blur-md">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-zinc-400">{ar.controlPanelHint}</p>
             <button

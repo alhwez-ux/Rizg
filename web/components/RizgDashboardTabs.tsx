@@ -20,6 +20,7 @@ import { RizgLogo } from "@/components/RizgLogo";
 import { SectorHeatmapCard } from "@/components/SectorHeatmapCard";
 import { TickChartSyncProvider, TickChartSyncSearch, TickChartSyncStatus } from "@/components/TickChartSyncChip";
 import { DashboardControlPanel } from "@/components/DashboardControlPanel";
+import { HeaderCell } from "@/components/HeaderCell";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { PanelBoundary } from "@/components/PanelBoundary";
 import { TrustBar } from "@/components/TrustBar";
@@ -443,16 +444,20 @@ function DashboardShell() {
           replaceQuery({ tab: null, section: null, symbol: company.symbol, name: null, sector: null });
         }}
       >
-      <header className="flex w-full min-w-0 flex-col items-center gap-4 rounded-2xl border border-zinc-800/80 bg-tape-panel/90 p-5 text-center shadow-glow backdrop-blur-md sm:p-6">
-        <div className="flex w-full flex-col items-center gap-3">
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <RizgLogo iconClassName="h-12 w-12 sm:h-14 sm:w-14" withWordmark={false} title={ar.brand} tone={tone} />
-            <h1 className="text-3xl font-black tracking-wide text-zinc-50">{ar.brand}</h1>
+      <header className="flex w-full min-w-0 flex-col gap-2">
+        <div data-header-row="1" className="flex w-full min-w-0 flex-wrap items-stretch gap-2 lg:flex-nowrap">
+          <HeaderCell>
+            <div className="flex min-w-0 items-center justify-center gap-2">
+              <RizgLogo iconClassName="h-10 w-10" withWordmark={false} title={ar.brand} tone={tone} />
+              <h1 className="text-2xl font-black tracking-wide text-zinc-50">{ar.brand}</h1>
+            </div>
+          </HeaderCell>
+          <HeaderCell>
             <button
               type="button"
               onClick={() => setDigital(true)}
               aria-pressed={digital}
-              className={`rounded-full border px-4 py-2 text-sm font-bold transition ${
+              className={`max-w-full whitespace-normal rounded-full border px-4 py-2 text-sm font-bold transition ${
                 digital
                   ? "border-emerald-300/50 bg-emerald-400/20 text-emerald-50"
                   : "border-white/15 bg-white/5 text-zinc-100 hover:bg-white/10"
@@ -460,45 +465,63 @@ function DashboardShell() {
             >
               {ar.digitalDesk}
             </button>
-          </div>
-          <DashboardControlPanel
-            map={visible}
-            onToggle={toggleVisible}
-            onReset={resetVisible}
-            leading={visible.theme ? <ThemeToggle /> : null}
-            trailing={visible.auth ? <AuthControls showPassword={false} /> : null}
-          />
-        </div>
-        <div className="flex w-full flex-wrap items-center justify-center gap-3">
-          {visible.shariah ? (
-            <ShariahFilterBar
-              value={shariahFilter}
-              onChange={(next) => replaceQuery({ shariah: next === "pure" ? "pure" : null })}
-            />
+          </HeaderCell>
+          {visible.theme ? (
+            <HeaderCell compact>
+              <ThemeToggle />
+            </HeaderCell>
           ) : null}
-          {visible.password ? <AuthControls showLogout={false} /> : null}
-          {visible.install ? <InstallAppButton /> : null}
+          <HeaderCell compact>
+            <DashboardControlPanel map={visible} onToggle={toggleVisible} onReset={resetVisible} />
+          </HeaderCell>
+          {visible.auth ? (
+            <HeaderCell compact>
+              <AuthControls showPassword={false} />
+            </HeaderCell>
+          ) : null}
+          {visible.shariah ? (
+            <HeaderCell wide>
+              <ShariahFilterBar
+                value={shariahFilter}
+                onChange={(next) => replaceQuery({ shariah: next === "pure" ? "pure" : null })}
+              />
+            </HeaderCell>
+          ) : null}
+          {visible.password ? (
+            <HeaderCell compact>
+              <AuthControls showLogout={false} />
+            </HeaderCell>
+          ) : null}
+          {visible.install ? (
+            <HeaderCell>
+              <InstallAppButton />
+            </HeaderCell>
+          ) : null}
         </div>
-        <TickChartSyncStatus
-          showStream={visible.stream}
-          showSession={visible.sessionRow}
-          showStamp={visible.lastUpdate}
-        />
-        <TasiIndexBadge />
+        <div data-header-row="2" className="flex w-full min-w-0 flex-wrap items-stretch gap-2 lg:flex-nowrap">
+          <TickChartSyncStatus
+            framed
+            showStream={visible.stream}
+            showSession={visible.sessionRow}
+            showStamp={visible.lastUpdate}
+          />
+          <TasiIndexBadge />
+        </div>
       </header>
 
       <div className={digital ? "hidden" : "contents"}>
       {visible.search ? (
-        <div className="w-full min-w-0 rounded-2xl border border-zinc-800/80 bg-tape-panel/90 p-4 text-start shadow-glow">
+        <div data-watch-add className="w-full min-w-0 rounded-2xl border border-zinc-800/80 bg-tape-panel/90 p-4 text-start shadow-glow">
           <TickChartSyncSearch />
         </div>
       ) : null}
 
-      <div className={`grid w-full min-w-0 items-start gap-4 ${visible.tabs && railItems.length ? "lg:grid-cols-[16.5rem_minmax(0,1fr)]" : ""}`}>
+      <div className={`grid w-full min-w-0 items-start gap-4 ${visible.tabs && railItems.length ? "lg:grid-cols-[13rem_minmax(0,1fr)]" : ""}`}>
       {visible.tabs && railItems.length ? (
         <nav
           aria-label={ar.brand}
-          className="flex w-full min-w-0 gap-2 overflow-x-auto overscroll-x-contain pb-1 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:pb-0"
+          data-section-rail
+          className="flex w-full min-w-0 flex-wrap content-start items-stretch gap-1 overflow-visible lg:sticky lg:top-2 lg:flex-col lg:flex-nowrap lg:gap-1 lg:overflow-visible"
         >
           {railItems.map((item) => {
             const selected = focus === item.id;
@@ -509,13 +532,13 @@ function DashboardShell() {
                 data-rail={item.id}
                 aria-current={selected ? "page" : undefined}
                 onClick={() => selectRail(item.id)}
-                className={`flex min-h-11 shrink-0 items-center justify-start gap-2 whitespace-nowrap rounded-xl px-3 py-2.5 text-start text-sm font-bold transition-colors lg:w-full lg:whitespace-normal ${
+                className={`flex min-h-0 shrink-0 items-center justify-start gap-1.5 overflow-visible rounded-lg px-2.5 py-1 text-start text-[13px] font-bold leading-snug transition-colors max-lg:whitespace-nowrap lg:w-full lg:whitespace-normal lg:py-1.5 ${
                   selected
-                    ? "bg-sky-600 text-white shadow-lg shadow-sky-900/30"
+                    ? "bg-sky-600 text-white shadow-md shadow-sky-900/30"
                     : "border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
                 }`}
               >
-                <span aria-hidden="true" className="shrink-0 text-base leading-none">{item.icon}</span>
+                <span aria-hidden="true" className="shrink-0 text-sm leading-none">{item.icon}</span>
                 <span className="min-w-0 break-words">{item.label}</span>
               </button>
             );
