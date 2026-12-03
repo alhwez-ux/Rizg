@@ -331,3 +331,71 @@ body {
   width: min(22rem, calc(100vw - 1rem));
   max-width: calc(100vw - 1rem);
 }
+
+/* Phone stacks. From 720px up (a 1440px screen at 150% scaling is 960 CSS px,
+   under Tailwind's 1024px lg cutoff) the header is a fixed 4-column row and a
+   fixed 3-column row, and section titles are a vertical rail on the start side. */
+[data-header-row] {
+  display: grid;
+  grid-auto-flow: row;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+[data-desk] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+[data-section-rail] {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: stretch;
+  overflow: visible;
+}
+
+@media (min-width: 720px) {
+  [data-header-row="1"] {
+    display: grid !important;
+    grid-auto-flow: row !important;
+    grid-template-rows: auto !important;
+    grid-auto-columns: minmax(0, 1fr) !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+  [data-header-row="2"] {
+    display: grid !important;
+    grid-auto-flow: row !important;
+    grid-template-rows: auto !important;
+    grid-auto-columns: minmax(0, 1fr) !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  [data-header-row] > * {
+    min-width: 0 !important;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    align-self: stretch;
+  }
+  [data-header-row] .whitespace-nowrap {
+    white-space: normal;
+  }
+  [data-desk]:has([data-section-rail]) {
+    display: grid !important;
+    grid-auto-flow: row !important;
+    grid-template-columns: max-content minmax(0, 1fr) !important;
+    align-items: start;
+  }
+  [data-section-rail] {
+    display: flex !important;
+    flex-direction: column !important;
+    flex-wrap: nowrap !important;
+    align-items: stretch;
+    width: max-content;
+    max-width: 100%;
+    max-height: none !important;
+    overflow: visible !important;
+    position: static !important;
+  }
+  [data-section-rail] > * {
+    width: 100%;
+  }
+}

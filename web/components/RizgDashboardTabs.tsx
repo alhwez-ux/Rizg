@@ -444,12 +444,9 @@ function DashboardShell() {
         }}
       >
       <header className="flex w-full flex-col gap-2">
-        <div
-          data-header-row="1"
-          className="grid w-full items-stretch gap-2 max-lg:grid-cols-1 lg:grid-rows-1 lg:grid-cols-none lg:grid-flow-col lg:auto-cols-[minmax(max-content,1fr)]"
-        >
+        <div data-header-row="1" className="grid w-full min-w-0 items-stretch gap-2">
           <HeaderCell>
-            <div data-header-frame="brand" className="flex flex-nowrap items-center justify-center gap-2">
+            <div data-header-frame="brand" className="flex min-w-0 flex-wrap items-center justify-center gap-2">
               <RizgLogo iconClassName="h-10 w-10" withWordmark={false} title={ar.brand} tone={tone} />
               <h1 className="whitespace-nowrap text-2xl font-black tracking-wide text-zinc-50">{ar.brand}</h1>
               <button
@@ -468,7 +465,7 @@ function DashboardShell() {
           </HeaderCell>
           <TasiIndexBadge />
           <HeaderCell>
-            <div data-header-frame="controls" className="flex flex-nowrap items-center justify-center gap-1.5">
+            <div data-header-frame="controls" className="flex min-w-0 flex-wrap items-center justify-center gap-1.5">
               {visible.theme ? <ThemeToggle /> : null}
               <DashboardControlPanel map={visible} onToggle={toggleVisible} onReset={resetVisible} />
               <TickChartRefreshButton />
@@ -481,10 +478,7 @@ function DashboardShell() {
             </div>
           </HeaderCell>
         </div>
-        <div
-          data-header-row="2"
-          className="grid w-full items-stretch gap-2 max-lg:grid-cols-1 lg:grid-rows-1 lg:grid-cols-none lg:grid-flow-col lg:auto-cols-[minmax(max-content,1fr)]"
-        >
+        <div data-header-row="2" className="grid w-full min-w-0 items-stretch gap-2">
           {visible.shariah ? (
             <HeaderCell>
               <div data-header-frame="shariah" className="flex w-full items-center justify-center">
@@ -511,12 +505,12 @@ function DashboardShell() {
         </div>
       ) : null}
 
-      <div className={`grid w-full min-w-0 items-start gap-4 ${visible.tabs && railItems.length ? "lg:grid-cols-[16.5rem_minmax(0,1fr)]" : ""}`}>
+      <div data-desk className="grid w-full min-w-0 items-start gap-4">
       {visible.tabs && railItems.length ? (
         <nav
           aria-label={ar.brand}
           data-section-rail
-          className="flex w-full flex-wrap content-start items-stretch gap-1 overflow-visible lg:sticky lg:top-2 lg:max-h-none lg:flex-col lg:flex-nowrap lg:gap-1 lg:overflow-x-visible lg:overflow-y-visible"
+          className="flex w-full min-w-0 content-start items-stretch gap-1 overflow-visible"
         >
           {railItems.map((item) => {
             const selected = focus === item.id;

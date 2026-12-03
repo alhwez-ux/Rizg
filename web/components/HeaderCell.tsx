@@ -12,7 +12,7 @@ export function headerCellClass({
 } = {}) {
   const face = surface ? "border-zinc-800/80 bg-tape-panel/90" : "";
   return [
-    "flex h-full w-full min-h-14 items-center justify-center gap-2 overflow-visible rounded-2xl border px-3 py-2 text-center shadow-glow",
+    "flex h-auto min-h-14 w-full min-w-0 self-stretch items-center justify-center gap-2 overflow-visible rounded-2xl border px-3 py-2 text-center shadow-glow",
     "lg:min-h-[4.75rem] lg:px-3 lg:py-2.5",
     face,
     className,
