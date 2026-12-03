@@ -333,8 +333,9 @@ body {
 }
 
 /* Phone stacks. From 720px up (a 1440px screen at 150% scaling is 960 CSS px,
-   under Tailwind's 1024px lg cutoff) the header is a fixed 4-column row and a
-   fixed 3-column row, and section titles are a vertical rail on the start side. */
+   under Tailwind's 1024px lg cutoff) row 1 is three equal frames, row 2 stays
+   three frames, row 3 is watchlist ~70% and quick tools ~30%, and section
+   titles are a vertical rail on the start side. */
 [data-header-row] {
   display: grid;
   grid-auto-flow: row;
@@ -359,7 +360,7 @@ body {
     grid-auto-flow: row !important;
     grid-template-rows: auto !important;
     grid-auto-columns: minmax(0, 1fr) !important;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   }
   [data-header-row="2"] {
     display: grid !important;
@@ -368,6 +369,16 @@ body {
     grid-auto-columns: minmax(0, 1fr) !important;
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   }
+  [data-header-row="3"] {
+    display: grid !important;
+    grid-auto-flow: row !important;
+    grid-template-rows: auto !important;
+    grid-template-columns: minmax(max-content, 3fr) !important;
+    justify-content: stretch;
+  }
+  [data-header-row="3"]:has([data-header-frame="watch"]) {
+    grid-template-columns: minmax(0, 7fr) minmax(max-content, 3fr) !important;
+  }
   [data-header-row] > * {
     min-width: 0 !important;
     width: auto;
@@ -375,8 +386,33 @@ body {
     height: auto;
     align-self: stretch;
   }
+  [data-header-row="3"] > *:has([data-header-frame="controls"]) {
+    min-width: max-content !important;
+    width: auto;
+    max-width: none;
+  }
+  [data-header-frame="controls"] {
+    display: flex;
+    flex-flow: row nowrap;
+    align-items: center;
+    justify-content: center;
+    width: max-content;
+    max-width: none;
+  }
+  [data-header-frame="controls"] > *,
+  [data-header-frame="controls"] .flex-wrap {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+  }
   [data-header-row] .whitespace-nowrap {
     white-space: normal;
+  }
+  [data-header-row="1"] .whitespace-nowrap,
+  [data-header-frame="shariah"] .whitespace-nowrap,
+  [data-header-frame="feed"] .whitespace-nowrap,
+  [data-header-frame="update"] .whitespace-nowrap,
+  [data-header-frame="controls"] .whitespace-nowrap {
+    white-space: nowrap;
   }
   [data-desk]:has([data-section-rail]) {
     display: grid !important;
