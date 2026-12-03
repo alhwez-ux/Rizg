@@ -47,9 +47,32 @@ export function TasiIndexBadge() {
       ? "—"
       : quote.value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  const regime =
+    state === "range" && levelText && highText ? (
+      <>
+        {phrase} {ar.tasiLampBetween}{" "}
+        <span dir="ltr" className="font-mono tabular-nums">
+          {levelText}
+        </span>{" "}
+        {ar.tasiLampAnd}{" "}
+        <span dir="ltr" className="font-mono tabular-nums">
+          {highText}
+        </span>
+      </>
+    ) : levelText ? (
+      <>
+        {phrase} {ar.tasiLampAt}{" "}
+        <span dir="ltr" className="font-mono tabular-nums">
+          {levelText}
+        </span>
+      </>
+    ) : (
+      phrase
+    );
+
   return (
     <div
-      className={`inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-full border px-3 py-1 ${shell}`}
+      className={`flex w-full max-w-xl basis-full flex-col items-stretch gap-1.5 rounded-2xl border px-3 py-2 sm:mx-auto sm:min-w-80 ${shell}`}
       data-tasi-lamp={lamp}
       title={reasons ? `${ar.tasiIndexHint} — ${phrase}: ${reasons}` : ar.tasiIndexHint}
       aria-label={
@@ -64,40 +87,23 @@ export function TasiIndexBadge() {
           : `${ar.tasiIndex} ${reading}`
       }
     >
-      <span className="flex items-center gap-1.5 text-xs font-black tracking-wide">
-        <CorrectionLed lamp={lamp} />
-        {ar.tasiIndex}
-      </span>
-      <span className={`font-mono text-sm font-bold ${numberTone}`} dir="ltr">
-        {reading}
-      </span>
-      <span className={`font-mono text-[11px] ${numberTone}`} dir="ltr">
-        {signedPoints(quote.change)}
-        <span className="ms-1">{formatPercent(quote.changePercent, 2)}</span>
-      </span>
-      {phrase ? (
-        <span className="max-w-full text-[11px] font-bold leading-tight">
-          {phrase}
-          {state === "range" && levelText && highText ? (
-            <span className="ms-1">
-              {ar.tasiLampBetween}{" "}
-              <span dir="ltr" className="font-mono tabular-nums">
-                {levelText}
-              </span>{" "}
-              {ar.tasiLampAnd}{" "}
-              <span dir="ltr" className="font-mono tabular-nums">
-                {highText}
-              </span>
-            </span>
-          ) : levelText ? (
-            <span className="ms-1 whitespace-nowrap">
-              {ar.tasiLampAt}{" "}
-              <span dir="ltr" className="font-mono tabular-nums">
-                {levelText}
-              </span>
-            </span>
-          ) : null}
+      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+        <span className="flex items-center gap-1.5 text-xs font-black tracking-wide">
+          <CorrectionLed lamp={lamp} />
+          {ar.tasiIndex}
         </span>
+        <span className={`font-mono text-sm font-bold ${numberTone}`} dir="ltr">
+          {reading}
+        </span>
+        <span className={`font-mono text-[11px] ${numberTone}`} dir="ltr">
+          {signedPoints(quote.change)}
+          <span className="ms-1">{formatPercent(quote.changePercent, 2)}</span>
+        </span>
+      </div>
+      {phrase ? (
+        <p className="border-t border-white/15 pt-1.5 text-center text-[11px] font-bold leading-relaxed break-words">
+          {regime}
+        </p>
       ) : null}
     </div>
   );
