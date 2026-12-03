@@ -396,13 +396,24 @@ body {
     flex-flow: row nowrap;
     align-items: center;
     justify-content: center;
+    gap: 1px !important;
     width: max-content;
     max-width: none;
   }
-  [data-header-frame="controls"] > *,
-  [data-header-frame="controls"] .flex-wrap {
+  [data-header-frame="controls"] > * {
     flex: 0 0 auto;
+  }
+  [data-header-frame="controls"] > * > .flex-wrap {
     flex-wrap: nowrap;
+  }
+  [data-header-frame="controls"] > button,
+  [data-header-frame="controls"] > * > button,
+  [data-header-frame="controls"] > * > * > button {
+    width: 2.125rem !important;
+    height: 2.125rem !important;
+    min-width: 2.125rem !important;
+    padding: 0 !important;
+    flex: 0 0 2.125rem !important;
   }
   [data-header-row] .whitespace-nowrap {
     white-space: normal;
