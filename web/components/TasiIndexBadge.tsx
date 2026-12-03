@@ -71,8 +71,9 @@ export function TasiIndexBadge() {
     );
 
   return (
+    <div className="flex w-full min-w-0 basis-full justify-center">
     <div
-      className={`flex w-full max-w-xl basis-full flex-col items-stretch gap-1.5 rounded-2xl border px-3 py-2 sm:mx-auto sm:min-w-80 ${shell}`}
+      className={`flex w-fit max-w-full flex-col items-stretch gap-1.5 rounded-2xl border px-4 py-2.5 ${shell}`}
       data-tasi-lamp={lamp}
       title={reasons ? `${ar.tasiIndexHint} — ${phrase}: ${reasons}` : ar.tasiIndexHint}
       aria-label={
@@ -105,6 +106,7 @@ export function TasiIndexBadge() {
           {regime}
         </p>
       ) : null}
+    </div>
     </div>
   );
 }

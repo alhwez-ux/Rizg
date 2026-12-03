@@ -23,7 +23,7 @@ const BADGE_TONE: Record<CorrectionKind, string> = {
 };
 
 const SORT_CLASS =
-  "h-6 max-w-[7.5rem] cursor-pointer rounded-md border border-zinc-700 bg-zinc-950 px-1 text-[10px] font-semibold text-zinc-200 outline-none focus:border-orange-400/70 sm:max-w-[8.5rem]";
+  "h-6 w-full max-w-full cursor-pointer rounded-md border border-zinc-700 bg-zinc-950 px-1 text-[10px] font-semibold text-zinc-200 outline-none focus:border-orange-400/70 sm:max-w-[8.5rem]";
 
 function ColumnSort({ label, children }: { label: string; children: ReactNode }) {
   return <span className="inline-flex max-w-full flex-wrap items-center gap-1">{label}{children}</span>;
@@ -58,7 +58,7 @@ function ariaSort(sort: CorrectionSort, column: "company" | "price" | "alert"): 
 function AlertBadge({ row }: { row: CorrectionRadarRow }) {
   const label = row.signal_kind === "approach" ? ar.correctionApproach : ar.correctionRebound;
   return (
-    <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold leading-5 ${BADGE_TONE[row.signal_kind]}`}>
+    <span className={`inline-block max-w-full whitespace-normal break-words rounded-full border px-2.5 py-1 text-center text-xs font-bold leading-5 ${BADGE_TONE[row.signal_kind]}`}>
       {label}
     </span>
   );
@@ -87,7 +87,7 @@ export function CorrectionRadarCard({
   const reboundCount = scoped.filter((row) => row.signal_kind === "rebound").length;
 
   return (
-    <section className="rounded-2xl border border-orange-500/20 bg-tape-panel/90 p-5 text-zinc-100 shadow-glow sm:p-6">
+    <section className="w-full min-w-0 max-w-full rounded-2xl border border-orange-500/20 bg-tape-panel/90 p-4 text-zinc-100 shadow-glow sm:p-5">
       <div className="mb-5 border-b border-zinc-800 pb-4 text-center">
         <h2 className="text-xl font-bold text-zinc-50">{ar.correctionTitle}</h2>
         <p className="mx-auto mt-1 max-w-2xl text-xs leading-relaxed text-zinc-400">{payload?.hint || ar.correctionHint}</p>
@@ -132,11 +132,17 @@ export function CorrectionRadarCard({
           {visible.length === 0 ? (
             <p className="py-8 text-center text-sm text-zinc-500">{ar.correctionEmpty}</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse text-start">
+            <div className="min-w-0 max-w-full overflow-x-auto">
+              <table className="w-full table-fixed border-collapse text-start">
+                <colgroup>
+                  <col className="w-[20%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[30%]" />
+                  <col className="w-[32%]" />
+                </colgroup>
                 <thead>
                   <tr className="border-b border-zinc-800 text-xs text-zinc-500">
-                    <th className="p-3 font-medium" aria-sort={ariaSort(sort, "company")}>
+                    <th className="p-2 font-medium break-words sm:p-3" aria-sort={ariaSort(sort, "company")}>
                       <ColumnSort label={ar.correctionColCompany}>
                         <SortMenu
                           id="correction-company-sort"
@@ -159,7 +165,7 @@ export function CorrectionRadarCard({
                         </SortMenu>
                       </ColumnSort>
                     </th>
-                    <th className="p-3 font-medium" aria-sort={ariaSort(sort, "price")}>
+                    <th className="p-2 font-medium break-words sm:p-3" aria-sort={ariaSort(sort, "price")}>
                       <ColumnSort label={ar.correctionColPrice}>
                         <SortMenu
                           id="correction-price-sort"
@@ -173,7 +179,7 @@ export function CorrectionRadarCard({
                         </SortMenu>
                       </ColumnSort>
                     </th>
-                    <th className="p-3 font-medium" aria-sort={ariaSort(sort, "alert")}>
+                    <th className="p-2 font-medium break-words sm:p-3" aria-sort={ariaSort(sort, "alert")}>
                       <ColumnSort label={ar.correctionColAlert}>
                         <SortMenu
                           id="correction-alert-sort"
@@ -191,28 +197,28 @@ export function CorrectionRadarCard({
                         </SortMenu>
                       </ColumnSort>
                     </th>
-                    <th className="p-3 font-medium">{ar.correctionColReasons}</th>
+                    <th className="p-2 font-medium break-words sm:p-3">{ar.correctionColReasons}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visible.map((row) => (
                     <tr key={row.symbol} className="border-b border-zinc-800/80 align-top">
-                      <td className="p-3">
+                      <td className="p-2 break-words sm:p-3">
                         <button
                           type="button"
                           onClick={() => onOpenSymbol?.({ symbol: row.symbol, name: row.name })}
-                          className="text-start"
+                          className="max-w-full text-start"
                         >
                           <CompanyName symbol={row.symbol} name={row.name} align="start" />
                         </button>
                       </td>
-                      <td className="p-3 font-mono text-sm tabular-nums text-zinc-100" dir="ltr">
+                      <td className="whitespace-nowrap px-1 py-2 font-mono text-xs tabular-nums text-zinc-100 sm:p-3 sm:text-sm" dir="ltr">
                         {formatPrice(row.last_price)}
                       </td>
-                      <td className="p-3">
+                      <td className="p-2 break-words sm:p-3">
                         <AlertBadge row={row} />
                       </td>
-                      <td className="p-3 text-xs leading-5 text-zinc-400">{row.reasons.join(" · ")}</td>
+                      <td className="p-2 text-xs leading-5 break-words text-zinc-400 sm:p-3">{row.reasons.join(" · ")}</td>
                     </tr>
                   ))}
                 </tbody>
