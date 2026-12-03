@@ -1,0 +1,59 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
+import { fetchWeeklyGift, type WeeklyGiftResponse } from "@/lib/weeklyGift";
+
+const REFRESH_MS = 5 * 60_000;
+
+export function useWeeklyGift(pureOnly: boolean, enabled: boolean) {
+  const [payload, setPayload] = useState<WeeklyGiftResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const alive = useRef(true);
+  const loaded = useRef(false);
+  const { isConnected } = useConnectionGuard();
+
+  const refresh = useCallback(async () => {
+    try {
+      const next = await fetchWeeklyGift(pureOnly);
+      if (!alive.current || !next) return;
+      setPayload(next);
+      setError(null);
+      loaded.current = true;
+    } catch (err) {
+      if (!alive.current) return;
+      setError(err instanceof Error ? err.message : "تعذر جلب هدية رزق");
+    } finally {
+      if (alive.current) setLoading(false);
+    }
+  }, [pureOnly]);
+
+  useEffect(() => {
+    alive.current = true;
+    if (!enabled || !isConnected) {
+      setLoading(false);
+      return () => {
+        alive.current = false;
+      };
+    }
+    if (!loaded.current) setLoading(true);
+    void refresh();
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, REFRESH_MS);
+    const onRefresh = () => {
+      void refresh();
+    };
+    window.addEventListener(SESSION_REFRESHED_EVENT, onRefresh);
+    return () => {
+      alive.current = false;
+      window.clearInterval(timer);
+      window.removeEventListener(SESSION_REFRESHED_EVENT, onRefresh);
+    };
+  }, [enabled, isConnected, refresh]);
+
+  return { payload, loading, error, refresh };
+}

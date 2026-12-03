@@ -661,6 +661,35 @@ class OpeningBreakoutResponse(BaseModel):
     data: list[OpeningBreakoutRow] = Field(default_factory=list)
 
 
+class WeeklyGiftPick(BaseModel):
+    symbol: str
+    name: str
+    close_price: float
+    breakout_price: str
+    target_1: str
+    target_2: str
+    target_3: str
+    stop_loss: str
+    accumulation: str
+    rebound: str
+    breakout: str
+    shariah_status: str | None = None
+    shariah_label: str = ""
+
+
+class WeeklyGiftResponse(BaseModel):
+    success: bool = True
+    active: bool = False
+    session_phase: str
+    session_label: str
+    session_date: str = ""
+    hint: str = ""
+    message: str = ""
+    disclaimer: str = ""
+    scanned_at: str
+    pick: WeeklyGiftPick | None = None
+
+
 class AnalystPickRow(BaseModel):
     symbol: str
     name: str

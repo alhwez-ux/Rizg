@@ -9,6 +9,7 @@ import { AnalystConsensusCard } from "@/components/AnalystConsensusCard";
 import { DailyLiquidityCard } from "@/components/DailyLiquidityCard";
 import { DailyOpportunitiesCard } from "@/components/DailyOpportunitiesCard";
 import { ExpectedRatiosCard } from "@/components/ExpectedRatiosCard";
+import { WeeklyGiftCard } from "@/components/WeeklyGiftCard";
 import { OpeningBreakoutStrip } from "@/components/OpeningBreakoutStrip";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { InstallAppButton } from "@/components/InstallAppButton";
@@ -37,6 +38,7 @@ import NotificationCenter from "./NotificationCenter";
 import { useAnalystConsensus } from "@/hooks/useAnalystConsensus";
 import { useDailyOpportunities } from "@/hooks/useDailyOpportunities";
 import { useExpectedRatios } from "@/hooks/useExpectedRatios";
+import { useWeeklyGift } from "@/hooks/useWeeklyGift";
 import { useOpeningBreakout } from "@/hooks/useOpeningBreakout";
 import { useMarketRadarList } from "@/hooks/useMarketRadarList";
 import { useUnderWatch } from "@/hooks/useUnderWatch";
@@ -153,11 +155,17 @@ function DashboardShell() {
   }, [shariahFilter, underWatchRows, watchHoldTick]);
   const [watchOpen, setWatchOpen] = useState(false);
   const showExpectedRatios = visible.expectedRatios && activeTab === "opportunities" && !watchOpen;
+  const showWeeklyGift = visible.weeklyGift && activeTab === "opportunities" && !watchOpen;
   const {
     payload: expectedPayload,
     loading: expectedLoading,
     error: expectedError,
   } = useExpectedRatios(shariahFilter === "pure", showExpectedRatios);
+  const {
+    payload: giftPayload,
+    loading: giftLoading,
+    error: giftError,
+  } = useWeeklyGift(shariahFilter === "pure", showWeeklyGift);
   const {
     payload: openingPayload,
     loading: openingLoading,
@@ -508,6 +516,16 @@ function DashboardShell() {
         {!watchOpen && activeTab === "opportunities" ? (
           <div className="space-y-6">
             <p className="text-center text-xs text-zinc-400">{ar.opportunitiesHint}</p>
+            {visible.weeklyGift ? (
+              <PanelBoundary>
+                <WeeklyGiftCard
+                  payload={giftPayload}
+                  loading={giftLoading}
+                  error={giftError}
+                  shariahFilter={shariahFilter}
+                />
+              </PanelBoundary>
+            ) : null}
             {visible.expectedRatios ? (
               <PanelBoundary>
                 <ExpectedRatiosCard

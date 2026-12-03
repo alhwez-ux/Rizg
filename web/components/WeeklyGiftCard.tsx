@@ -1,0 +1,116 @@
+"use client";
+
+import { CompanyName } from "@/components/CompanyName";
+import { DataSkeleton } from "@/components/DataSkeleton";
+import { ar } from "@/lib/ar";
+import { formatPrice } from "@/lib/liquidity";
+import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import type { WeeklyGiftPick, WeeklyGiftResponse } from "@/lib/weeklyGift";
+
+const MONTHS = [
+  "يناير",
+  "فبراير",
+  "مارس",
+  "أبريل",
+  "مايو",
+  "يونيو",
+  "يوليو",
+  "أغسطس",
+  "سبتمبر",
+  "أكتوبر",
+  "نوفمبر",
+  "ديسمبر",
+];
+
+export function WeeklyGiftCard({
+  payload,
+  loading,
+  error,
+  shariahFilter = "all",
+}: {
+  payload: WeeklyGiftResponse | null;
+  loading?: boolean;
+  error?: string | null;
+  shariahFilter?: ShariahFilter;
+}) {
+  const pick =
+    payload?.pick && passesShariahFilter(payload.pick.symbol, shariahFilter) ? payload.pick : null;
+  const session = payload?.sessionDate ? arabicSessionDate(payload.sessionDate) : "";
+  const empty = payload?.message || ar.weeklyGiftEmpty;
+
+  return (
+    <section dir="rtl" className="rounded-2xl border border-emerald-500/25 bg-tape-panel/90 p-5 text-right text-zinc-100 shadow-glow sm:p-6">
+      <div className="mb-5 border-b border-zinc-800 pb-4">
+        <h2 className="text-xl font-bold text-zinc-50">{ar.weeklyGiftTitle}</h2>
+        <p className="mt-1 text-xs leading-relaxed text-zinc-400">{payload?.hint || ar.weeklyGiftHint}</p>
+        <p className="mt-2 min-h-4 text-[11px] text-zinc-500">
+          {payload?.sessionLabel || "\u00a0"}
+          {session ? ` · إغلاق الخميس ${session}` : ""}
+        </p>
+      </div>
+      {error && !pick ? (
+        <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm leading-relaxed text-rose-200">{error}</p>
+      ) : loading && !pick ? (
+        <DataSkeleton kind="grid" rows={1} />
+      ) : !pick ? (
+        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-sm leading-relaxed text-zinc-300">{empty}</p>
+      ) : (
+        <GiftBody pick={pick} />
+      )}
+      {payload?.disclaimer ? <p className="mt-4 text-[11px] leading-relaxed text-zinc-500">{payload.disclaimer}</p> : null}
+    </section>
+  );
+}
+
+function GiftBody({ pick }: { pick: WeeklyGiftPick }) {
+  const pillars = [
+    { label: ar.weeklyGiftAccumulation, text: pick.accumulation },
+    { label: ar.weeklyGiftRebound, text: pick.rebound },
+    { label: ar.weeklyGiftBreak, text: pick.breakout },
+  ];
+  const levels = [
+    { label: ar.weeklyGiftTarget1, value: pick.target1, tone: "text-emerald-200" },
+    { label: ar.weeklyGiftTarget2, value: pick.target2, tone: "text-emerald-200" },
+    { label: ar.weeklyGiftTarget3, value: pick.target3, tone: "text-emerald-200" },
+    { label: ar.weeklyGiftStop, value: pick.stopLoss, tone: "text-rose-200" },
+  ];
+  return (
+    <article className="min-w-0 space-y-4">
+      <CompanyName symbol={pick.symbol} name={pick.name} align="start" />
+      <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2">
+        <Level label={ar.weeklyGiftClose} value={formatPrice(pick.closePrice)} />
+        <Level label={ar.weeklyGiftBreakout} value={formatPrice(pick.breakoutPrice)} />
+      </div>
+      <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-3">
+        {pillars.map((item) => (
+          <div key={item.label} className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950/50 px-3 py-3">
+            <p className="text-[11px] font-bold text-emerald-200">{item.label}</p>
+            <p className="mt-1 break-words text-sm leading-relaxed text-zinc-200">{item.text}</p>
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {levels.map((item) => (
+          <Level key={item.label} label={item.label} value={formatPrice(item.value)} tone={item.tone} />
+        ))}
+      </div>
+    </article>
+  );
+}
+
+function Level({ label, value, tone = "text-zinc-50" }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950/40 px-3 py-3">
+      <p className="text-[11px] text-zinc-400">{label}</p>
+      <p className={`mt-1 break-words text-lg font-bold ${tone}`}>{value}</p>
+    </div>
+  );
+}
+
+function arabicSessionDate(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!match) return iso;
+  const month = MONTHS[Number(match[2]) - 1];
+  if (!month) return iso;
+  return `${Number(match[3])} ${month} ${match[1]}`;
+}

@@ -7,6 +7,7 @@ from app.models.schemas import (
     ExpectedRatiosResponse,
     IntradayScalpResponse,
     OpeningBreakoutResponse,
+    WeeklyGiftResponse,
 )
 from app.services.daily_opportunities import scan_daily_opportunities
 from app.services.expected_calibration import learn
@@ -16,6 +17,7 @@ from app.services.shariah import is_debt_instrument, is_prohibited
 from app.services.intraday_scalp import scan_intraday_scalps
 from app.services.opening_breakout import scan_opening_breakout
 from app.services.tasi_clock import now_riyadh, session_phase
+from app.services.weekly_gift import scan_weekly_gift
 from app.services.tickchart_integration import warm_public_quotes
 
 router = APIRouter(prefix="/api/v1/opportunities", tags=["opportunities"])
@@ -82,6 +84,22 @@ async def get_expected_ratios(
         payload["surprises"] = [row for row in payload.get("surprises") or [] if _row_allowed(row, pure_only=False)]
         payload["count"] = len(payload["data"])
     return ExpectedRatiosResponse.model_validate(payload)
+
+
+@router.get("/weekly-gift", response_model=WeeklyGiftResponse)
+async def get_weekly_gift(
+    request: Request,
+    pure_only: bool = Query(default=False, description="الأسهم النقية فقط"),
+) -> WeeklyGiftResponse:
+    """One Thursday-close pick. Empty when no name clears every pillar."""
+
+    feed = getattr(request.app.state, "tickchart", None)
+    payload = scan_weekly_gift(feed, pure_only=pure_only)
+    pick = payload.get("pick")
+    if isinstance(pick, dict) and not _row_allowed(pick, pure_only=pure_only):
+        payload["pick"] = None
+        payload["message"] = payload["message"] or "لا يوجد سهم استوفى شروط هدية رزق لهذا الأسبوع."
+    return WeeklyGiftResponse.model_validate(payload)
 
 
 @router.get("/opening-breakout", response_model=OpeningBreakoutResponse)

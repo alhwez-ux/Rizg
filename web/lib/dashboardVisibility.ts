@@ -21,6 +21,7 @@ export const VISIBILITY_KEYS = [
   "heatmap",
   "followedRadar",
   "opportunitiesDaily",
+  "weeklyGift",
   "expectedRatios",
   "openingAlert",
   "opportunitiesReco",
@@ -92,6 +93,7 @@ export const VISIBILITY_GROUPS: VisibilityGroup[] = [
   {
     title: "الفرص والسيولة",
     items: [
+      { key: "weeklyGift", label: "هدية رزق" },
       { key: "opportunitiesDaily", label: "فرص الجلسة" },
       { key: "expectedRatios", label: "النسب المتوقعة" },
       { key: "openingAlert", label: "تنبيه افتتاح الجلسة" },
