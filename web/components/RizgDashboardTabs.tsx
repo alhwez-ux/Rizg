@@ -615,16 +615,6 @@ function DashboardShell() {
         {visible.underWatch && visibleWatchRows.length ? (
           <UnderWatchBanner count={visibleWatchRows.length} active={watchOpen} onOpen={revealWatch} />
         ) : null}
-        {visible.openingAlert ? (
-          <PanelBoundary>
-            <OpeningBreakoutStrip
-              payload={openingPayload}
-              loading={openingLoading}
-              error={openingError}
-              shariahFilter={shariahFilter}
-            />
-          </PanelBoundary>
-        ) : null}
         {watchOpen && activeTab !== "home" ? (
           <UnderWatchSection rows={watchRows} onClose={closeWatch} />
         ) : null}
@@ -869,6 +859,16 @@ function DashboardShell() {
               </>
             )}
           </div>
+        ) : null}
+        {visible.openingAlert ? (
+          <PanelBoundary>
+            <OpeningBreakoutStrip
+              payload={openingPayload}
+              loading={openingLoading}
+              error={openingError}
+              shariahFilter={shariahFilter}
+            />
+          </PanelBoundary>
         ) : null}
       </div>
       </div>

@@ -329,7 +329,7 @@ export const ar = {
   followedColChange: "النسبة",
   followedColHigh: "أعلى سعر",
   followedColLow: "أدنى سعر",
-  followedColIchimoku: "قراءة الإيشيموكو",
+  followedColIchimoku: "الأشيميكو",
   followedColDirection: "التوجيه",
   marketRadarHint: "شركات المتابعة تُحفظ على حسابك وتظهر على أي جهاز بدون إعادة إدخال",
   tabsTitle: "رادار السيولة وفرص السوق-رزق",

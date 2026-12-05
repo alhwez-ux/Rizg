@@ -13,7 +13,6 @@ import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
-import { ichimokuTone } from "@/lib/followedGuidance";
 import { classifyRankingRows, type FinancialGrade } from "@/lib/rankingGrade";
 import { isTasiLiveSession } from "@/lib/tasiClock";
 
@@ -22,33 +21,38 @@ export interface FollowedCompany {
   symbolName: string;
 }
 
-const CELL = "whitespace-nowrap px-3 py-2 align-middle";
+const CELL = "whitespace-nowrap px-1.5 py-1.5 align-middle text-[12px]";
 
 function money(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
   return formatPrice(value);
 }
 
-function ichimokuReading(report: LiveRadarReport | null): string {
-  if (!report) return "—";
-  const trend =
-    report.ichimoku_trend === "up"
-      ? ar.ichimokuUp
-      : report.ichimoku_trend === "range"
-        ? ar.ichimokuRange
-        : report.ichimoku_trend === "down"
-          ? ar.ichimokuDown
+function ichimokuSignalLabel(report: LiveRadarReport | null): string {
+  if (report?.ichimoku_signal === "watch") return "مراقبة";
+  if (report?.ichimoku_signal === "entry") return ar.ichimokuEntry;
+  if (report?.ichimoku_signal === "exit") return ar.ichimokuExit;
+  return "";
+}
+
+function IchimokuMark({ report }: { report: LiveRadarReport | null }) {
+  const trend = report?.ichimoku_trend;
+  const dot =
+    trend === "up"
+      ? "bg-emerald-400"
+      : trend === "down"
+        ? "bg-rose-500"
+        : trend === "range"
+          ? "bg-orange-400"
           : "";
-  const signal =
-    report.ichimoku_signal === "entry"
-      ? ar.ichimokuEntry
-      : report.ichimoku_signal === "exit"
-        ? ar.ichimokuExit
-        : report.ichimoku_signal === "watch"
-          ? ar.ichimokuWatch
-          : "";
-  const text = [trend, signal].filter(Boolean).join(" · ");
-  return text || "—";
+  const signal = ichimokuSignalLabel(report);
+  if (!dot && !signal) return <>—</>;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {dot ? <span aria-hidden className={`ichimoku-dot inline-block h-3 w-3 shrink-0 rounded-full ${dot}`} /> : null}
+      {signal ? <span className="font-bold text-zinc-100">{signal}</span> : null}
+    </span>
+  );
 }
 
 function closeVersusOpen(report: LiveRadarReport | null): "up" | "down" | "flat" {
@@ -134,7 +138,6 @@ function FollowedStockRow({
   const dash = pending ? "…" : "—";
   const priceTone = closeVersusOpen(report);
   const changeTone = percentTone(report?.change_percent);
-  const cloudTone = ichimokuTone(report);
   const openRow = () => onOpen({ symbol: company.symbol, name });
 
   return (
@@ -148,33 +151,33 @@ function FollowedStockRow({
           openRow();
         }
       }}
-      className="cursor-pointer border-b border-zinc-800/80 transition hover:bg-sky-500/10 focus-visible:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+      className="cursor-pointer transition hover:bg-sky-500/10 focus-visible:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
     >
       <td className={CELL}>
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <span className="text-[13px] font-bold text-zinc-50">{name}</span>
+          <span className="text-[12px] font-bold text-zinc-50">{name}</span>
           <GradeMark grade={grade} />
         </span>
       </td>
-      <Cell className="font-mono text-[13px] font-semibold text-zinc-300">
+      <Cell className="font-mono font-semibold text-zinc-300">
         <span dir="ltr">{company.symbol}</span>
       </Cell>
-      <Cell className="font-mono text-[13px] font-semibold tabular-nums text-zinc-100">
+      <Cell className="font-mono font-semibold tabular-nums text-zinc-100">
         <span dir="ltr">{pending ? dash : money(report?.session_open)}</span>
       </Cell>
-      <Cell className={`font-mono text-[13px] font-semibold tabular-nums ${toneClass(priceTone)}`}>
+      <Cell className={`font-mono font-semibold tabular-nums ${toneClass(priceTone)}`}>
         <span dir="ltr">{pending ? dash : money(report?.last_price)}</span>
       </Cell>
-      <Cell className={`font-mono text-[13px] font-semibold tabular-nums ${toneClass(changeTone)}`}>
+      <Cell className={`font-mono font-semibold tabular-nums ${toneClass(changeTone)}`}>
         <span dir="ltr">{pending ? dash : formatPercent(report?.change_percent ?? null, 2)}</span>
       </Cell>
-      <Cell className="font-mono text-[13px] font-semibold tabular-nums text-zinc-100">
+      <Cell className="font-mono font-semibold tabular-nums text-zinc-100">
         <span dir="ltr">{pending ? dash : money(report?.session_high)}</span>
       </Cell>
-      <Cell className="font-mono text-[13px] font-semibold tabular-nums text-zinc-100">
+      <Cell className="font-mono font-semibold tabular-nums text-zinc-100">
         <span dir="ltr">{pending ? dash : money(report?.session_low)}</span>
       </Cell>
-      <Cell className={`text-[12px] font-bold ${toneClass(cloudTone)}`}>{pending ? dash : ichimokuReading(report)}</Cell>
+      <Cell>{pending ? dash : <IchimokuMark report={report} />}</Cell>
       <Cell>{pending || !report ? dash : <GuidanceBadge report={report} />}</Cell>
     </tr>
   );
@@ -206,10 +209,10 @@ export function FollowedStocksBoard({
       {companies.length === 0 ? (
         <p className="text-center text-sm text-zinc-500">{emptyLabel}</p>
       ) : (
-        <div className="w-full overflow-x-auto">
-          <table className="w-max table-auto border-collapse text-start">
+        <div className="w-full overflow-x-hidden">
+          <table className="w-max max-w-full table-auto border-collapse text-start">
             <thead>
-              <tr className="border-b border-zinc-700 text-[12px] font-bold text-zinc-400">
+              <tr className="text-[11px] font-bold text-zinc-300">
                 <th className={`${CELL} text-start font-bold`}>{ar.followedColCompany}</th>
                 <th className={`${CELL} text-start font-bold`}>{ar.followedColSymbol}</th>
                 <th className={`${CELL} text-start font-bold`}>{ar.followedColOpen}</th>
