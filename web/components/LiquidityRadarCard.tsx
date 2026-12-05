@@ -89,11 +89,13 @@ export function LiquidityRadarCard({
   symbolName,
   onRemove,
   shariahFilter = "all",
+  highlighted = false,
 }: {
   symbol: string;
   symbolName?: string;
   onRemove?: () => void;
   shariahFilter?: ShariahFilter;
+  highlighted?: boolean;
 }) {
   const [targetOpen, setTargetOpen] = useState(false);
   const [techOpen, setTechOpen] = useState(false);
@@ -205,7 +207,15 @@ export function LiquidityRadarCard({
     : statusLabel;
 
   return (
-    <article id={`radar-card-${symbol}`} className="relative h-full min-w-0 rounded-2xl border border-zinc-800/80 bg-tape-panel/90 p-3 shadow-glow sm:p-4">
+    <article
+      id={`radar-card-${symbol}`}
+      data-radar-card={symbol}
+      className={`relative h-full min-w-0 rounded-2xl border bg-tape-panel/90 p-3 shadow-glow sm:p-4 lg:h-auto lg:self-start ${
+        highlighted
+          ? "rizg-radar-focus border-sky-400 ring-2 ring-sky-400 ring-offset-2 ring-offset-zinc-950"
+          : "border-zinc-800/80"
+      }`}
+    >
       {onRemove ? (
         <button
           type="button"
@@ -220,87 +230,15 @@ export function LiquidityRadarCard({
           <span className="text-[11px] font-semibold">{ar.marketRadarRemove}</span>
         </button>
       ) : null}
-      <header className={`flex items-start justify-between gap-3 ${onRemove ? "pe-16" : ""}`}>
-        <div className="min-w-0 text-start">
-          <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-lg font-semibold text-zinc-50">
-            {title ? <span>{title}</span> : null}
-            <span className="font-mono text-sm text-zinc-400" dir="ltr">
-              {symbol}
-            </span>
-            <IchimokuBadge trend={report?.ichimoku_trend} signal={report?.ichimoku_signal} />
-          </h3>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            {report ? (
-              <>
-                <PathBadge price={report.last_price} vwap={report.session_vwap} change={report.change_percent} />
-                <ContinuationBadge
-                  price={report.last_price}
-                  vwap={report.session_vwap}
-                  high={report.session_high}
-                  low={report.session_low}
-                  change={report.change_percent}
-                />
-              </>
-            ) : null}
-            {report ? <RegimePill regime={regime} /> : null}
-            {report ? (
-              <SignalPill
-                report={{
-                  ...report,
-                  quote_mode: report.quote_mode as "live" | "waiting" | "last_close" | undefined,
-                }}
-              />
-            ) : null}
-            <button
-              id={`radar-target-btn-${symbol}`}
-              type="button"
-              aria-expanded={targetOpen}
-              aria-controls={`radar-target-${symbol}`}
-              onClick={() => setTargetOpen((open) => !open)}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                targetOpen
-                  ? "border-emerald-400/70 bg-emerald-500/20 text-emerald-100"
-                  : "border-emerald-400/40 bg-emerald-500/10 text-emerald-200 hover:border-emerald-300/70 hover:bg-emerald-500/15"
-              }`}
-            >
-              {ar.target}
-              <svg
-                aria-hidden
-                viewBox="0 0 16 16"
-                className={`h-3 w-3 transition-transform ${targetOpen ? "rotate-180" : ""}`}
-                fill="none"
-              >
-                <path d="M4 6.25 8 10.25 12 6.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-            {techAllowed ? (
-              <button
-                id={`radar-tech-btn-${symbol}`}
-                type="button"
-                aria-expanded={techOpen}
-                aria-controls={`radar-tech-${symbol}`}
-                onClick={() => setTechOpen((open) => !open)}
-                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                  techOpen
-                    ? "border-sky-300/70 bg-sky-500/20 text-sky-100"
-                    : "border-sky-400/40 bg-sky-500/10 text-sky-200 hover:border-sky-300/70 hover:bg-sky-500/15"
-                }`}
-              >
-                {ar.techAi}
-                <svg
-                  aria-hidden
-                  viewBox="0 0 16 16"
-                  className={`h-3 w-3 transition-transform ${techOpen ? "rotate-180" : ""}`}
-                  fill="none"
-                >
-                  <path d="M4 6.25 8 10.25 12 6.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-            ) : null}
-            <CompanyStrengthLine symbol={symbol} />
-          </div>
-        </div>
-        <div className="shrink-0 text-end">
+      <header className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 ${onRemove ? "pe-16" : ""}`}>
+        <h3 className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-lg font-semibold text-zinc-50">
+          {title ? <span className="whitespace-nowrap">{title}</span> : null}
+          <span className="whitespace-nowrap font-mono text-sm text-zinc-400" dir="ltr">
+            {symbol}
+          </span>
+          <IchimokuBadge trend={report?.ichimoku_trend} signal={report?.ichimoku_signal} />
+        </h3>
+        <div className="inline-flex items-baseline gap-2 whitespace-nowrap">
           <p className="text-[10px] text-zinc-500">{priceLabel}</p>
           <p dir="ltr" className="font-mono text-xl font-semibold tabular-nums text-zinc-50">
             {report ? priceText(report.last_price) : "—"}
@@ -313,7 +251,77 @@ export function LiquidityRadarCard({
               {formatPercent(report.change_percent, 2)}
             </p>
           ) : null}
-          <RetryButton onRetry={retry} className="mt-1" />
+          <RetryButton onRetry={retry} />
+        </div>
+        <div className="flex w-full flex-wrap items-center gap-1.5">
+          {report ? (
+            <>
+              <PathBadge price={report.last_price} vwap={report.session_vwap} change={report.change_percent} />
+              <ContinuationBadge
+                price={report.last_price}
+                vwap={report.session_vwap}
+                high={report.session_high}
+                low={report.session_low}
+                change={report.change_percent}
+              />
+            </>
+          ) : null}
+          {report ? <RegimePill regime={regime} /> : null}
+          {report ? (
+            <SignalPill
+              report={{
+                ...report,
+                quote_mode: report.quote_mode as "live" | "waiting" | "last_close" | undefined,
+              }}
+            />
+          ) : null}
+          <button
+            id={`radar-target-btn-${symbol}`}
+            type="button"
+            aria-expanded={targetOpen}
+            aria-controls={`radar-target-${symbol}`}
+            onClick={() => setTargetOpen((open) => !open)}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+              targetOpen
+                ? "border-emerald-400/70 bg-emerald-500/20 text-emerald-100"
+                : "border-emerald-400/40 bg-emerald-500/10 text-emerald-200 hover:border-emerald-300/70 hover:bg-emerald-500/15"
+            }`}
+          >
+            {ar.target}
+            <svg
+              aria-hidden
+              viewBox="0 0 16 16"
+              className={`h-3 w-3 transition-transform ${targetOpen ? "rotate-180" : ""}`}
+              fill="none"
+            >
+              <path d="M4 6.25 8 10.25 12 6.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          {techAllowed ? (
+            <button
+              id={`radar-tech-btn-${symbol}`}
+              type="button"
+              aria-expanded={techOpen}
+              aria-controls={`radar-tech-${symbol}`}
+              onClick={() => setTechOpen((open) => !open)}
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                techOpen
+                  ? "border-sky-300/70 bg-sky-500/20 text-sky-100"
+                  : "border-sky-400/40 bg-sky-500/10 text-sky-200 hover:border-sky-300/70 hover:bg-sky-500/15"
+              }`}
+            >
+              {ar.techAi}
+              <svg
+                aria-hidden
+                viewBox="0 0 16 16"
+                className={`h-3 w-3 transition-transform ${techOpen ? "rotate-180" : ""}`}
+                fill="none"
+              >
+                <path d="M4 6.25 8 10.25 12 6.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          ) : null}
+          <CompanyStrengthLine symbol={symbol} />
         </div>
       </header>
 
@@ -588,28 +596,21 @@ function ReportBody({
           </p>
         ) : null}
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="flex flex-wrap items-stretch gap-1.5">
           <Metric
             label={ar.netFlow}
             value={formatMoney(report.net_flow)}
             tone={positive ? "up" : negative ? "down" : "flat"}
           />
           <Metric label={ar.atr} value={priceText(report.atr)} />
+          {report.bid != null || report.ask != null ? (
+            <>
+              <Metric label={ar.bid} value={priceText(report.bid)} />
+              <Metric label={ar.ask} value={priceText(report.ask)} />
+              <Metric label={ar.spread} value={priceText(report.spread)} />
+            </>
+          ) : null}
         </div>
-
-        {report.bid != null || report.ask != null ? (
-          <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
-            <span>
-              {ar.bid} <span dir="ltr">{priceText(report.bid)}</span>
-            </span>
-            <span>
-              {ar.ask} <span dir="ltr">{priceText(report.ask)}</span>
-            </span>
-            <span>
-              {ar.spread} <span dir="ltr">{priceText(report.spread)}</span>
-            </span>
-          </p>
-        ) : null}
 
         {report.exit && report.suggested_exit != null ? (
           <p className="text-sm font-semibold text-amber-200">
@@ -707,7 +708,7 @@ function DossierStrip({ dossier, price }: { dossier: StockDossier; price: number
   const stance = valuationStance(price, dossier.fairValue);
   return (
     <section className="mt-2 rounded-lg border border-zinc-800 bg-zinc-950/40 px-2 py-1.5">
-      <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <DossierMetric label={ar.dossierShariah} value={shariah} valueClass={tone} />
         <DossierMetric label={ar.dossierPe} value={fixed(dossier.peRatio, 2)} state={dossier.peState} />
         <DossierMetric
@@ -752,7 +753,7 @@ function DossierMetric({
   const missing = state !== "ready" || value === "" || value === "—";
   const shown = missing ? (state === "updating" ? ar.dossierUpdating : ar.dossierMissing) : value;
   return (
-    <div className="flex items-baseline justify-between gap-2 py-0.5">
+    <div className="inline-flex items-baseline gap-1 whitespace-nowrap py-0.5">
       <p className="text-[11px] text-zinc-500">{label}</p>
       <p
         dir={missing ? "rtl" : "ltr"}
@@ -853,7 +854,7 @@ function Metric({
 }) {
   const color = tone === "up" ? "text-emerald-400" : tone === "down" ? "text-rose-400" : "text-zinc-100";
   return (
-    <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 px-2 py-1.5">
+    <div className="min-w-[7.5rem] flex-1 rounded-lg border border-zinc-800 bg-zinc-950/60 px-2 py-1.5 lg:flex-none">
       <p className="text-[10px] text-zinc-500">{label}</p>
       <p dir="ltr" className={`mt-0.5 text-xs ${color}`}>
         {value}

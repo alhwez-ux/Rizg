@@ -87,13 +87,13 @@ export const VISIBILITY_GROUPS: VisibilityGroup[] = [
     title: "الشاشة الرئيسية",
     items: [
       { key: "heatmap", label: "خريطة السيولة القطاعية" },
-      { key: "followedRadar", label: "رادار الأسهم المتابعة" },
+      { key: "followedRadar", label: "أسهم المتابعة ورادار الأسهم" },
     ],
   },
   {
     title: "الفرص والسيولة",
     items: [
-      { key: "weeklyGift", label: "هدية الغد" },
+      { key: "weeklyGift", label: "هدية رزق" },
       { key: "opportunitiesDaily", label: "فرص الجلسة" },
       { key: "expectedRatios", label: "النسب المتوقعة" },
       { key: "openingAlert", label: "تنبيه افتتاح الجلسة" },

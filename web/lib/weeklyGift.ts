@@ -74,7 +74,7 @@ export async function fetchWeeklyGift(pureOnly = false): Promise<WeeklyGiftRespo
   if (response.status === 204) return null;
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload) {
-    throw new Error("تعذر جلب هدية الغد");
+    throw new Error("تعذر جلب هدية رزق");
   }
   return parseWeeklyGift(payload);
 }

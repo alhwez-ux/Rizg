@@ -51,26 +51,30 @@ import { companyIdentity, listedNameFor } from "@/lib/listedCompanies";
 import { isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
 import { holdDisplayedRows, nextDisplayWake, type HeldRow } from "@/lib/radarHold";
 import type { UnderWatchRow } from "@/lib/underWatch";
-import { parseShariahFilter, passesShariahFilter } from "@/lib/shariah";
+import { parseShariahFilter, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { FollowedStocksBoard } from "@/components/FollowedStocksBoard";
 import { useTasiTone } from "@/hooks/useTasiTone";
 import { useDashboardVisibility } from "@/hooks/useDashboardVisibility";
 import { ar } from "@/lib/ar";
+import { recommendationsNavLabel } from "@/lib/tasiClock";
 import type { VisibilityMap } from "@/lib/dashboardVisibility";
 
 type PrimaryTab = "home" | "opportunities" | "consensus" | "tools";
 type ToolId = "preopen" | "funds" | "analysts" | "recovery" | "dividends" | "ranking" | "correction" | "scalp";
 type RailId =
-  | "weeklyGift"
-  | "funds"
+  | "followed"
+  | "radar"
   | "expectedRatios"
   | "scalp"
   | "correction"
   | "analysts"
   | "consensus"
   | "recommendations"
+  | "funds"
+  | "weeklyGift"
   | "ranking"
-  | "recovery"
-  | "dividends";
+  | "dividends"
+  | "recovery";
 type Focus = "home" | "daily" | "flow" | RailId | ToolId;
 
 function parseTool(value: string | null): ToolId | null {
@@ -90,21 +94,26 @@ function parseTool(value: string | null): ToolId | null {
 }
 
 const RAIL: { id: RailId; icon: string }[] = [
-  { id: "weeklyGift", icon: "🎁" },
-  { id: "funds", icon: "🏦" },
+  { id: "followed", icon: "★" },
+  { id: "radar", icon: "📡" },
   { id: "expectedRatios", icon: "📈" },
   { id: "scalp", icon: "⚡" },
   { id: "correction", icon: "🔔" },
   { id: "analysts", icon: "👁" },
   { id: "consensus", icon: "⭐" },
   { id: "recommendations", icon: "📌" },
+  { id: "funds", icon: "🏦" },
+  { id: "weeklyGift", icon: "🎁" },
   { id: "ranking", icon: "🏅" },
-  { id: "recovery", icon: "🧮" },
   { id: "dividends", icon: "💵" },
+  { id: "recovery", icon: "🧮" },
 ];
 
 function railShown(id: RailId, visible: VisibilityMap): boolean {
   switch (id) {
+    case "followed":
+    case "radar":
+      return visible.followedRadar;
     case "weeklyGift":
       return visible.weeklyGift;
     case "funds":
@@ -130,30 +139,34 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
   }
 }
 
-function railLabel(id: RailId): string {
+function railLabel(id: RailId, recoLabel: string): string {
   switch (id) {
+    case "followed":
+      return ar.railFollowed;
+    case "radar":
+      return ar.railRadar;
     case "weeklyGift":
       return ar.weeklyGiftTitle;
     case "funds":
-      return ar.homeFunds;
+      return ar.railFunds;
     case "expectedRatios":
-      return ar.expectedRatiosTitle;
+      return ar.railExpected;
     case "scalp":
-      return ar.scalpTitle;
+      return ar.railScalp;
     case "correction":
-      return ar.correctionTitle;
+      return ar.railCorrection;
     case "analysts":
-      return ar.tabsAnalysts;
+      return ar.railAnalysts;
     case "consensus":
-      return ar.tabsConsensus;
+      return ar.railConsensus;
     case "recommendations":
-      return ar.recoTitle;
+      return recoLabel;
     case "ranking":
-      return ar.homeRanking;
+      return ar.railRanking;
     case "recovery":
-      return ar.tabsRecovery;
+      return ar.railRecovery;
     case "dividends":
-      return ar.tabsDividends;
+      return ar.railDividends;
   }
 }
 
@@ -164,6 +177,8 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "weeklyGift" || section === "gift") return "weeklyGift";
   if (section === "expectedRatios" || section === "expected" || section === "ratios") return "expectedRatios";
   if (section === "recommendations") return "recommendations";
+  if (section === "followed" || tab === "followed") return "followed";
+  if (section === "radar" || tab === "radar") return "radar";
   if (section === "flow") return "flow";
   if (tab === "daily") return "daily";
   if (tab === "opportunities") return "weeklyGift";
@@ -172,7 +187,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
 }
 
 function tabForFocus(focus: Focus): PrimaryTab {
-  if (focus === "home") return "home";
+  if (focus === "home" || focus === "followed" || focus === "radar") return "home";
   if (focus === "consensus") return "consensus";
   if (focus === "weeklyGift" || focus === "expectedRatios" || focus === "recommendations" || focus === "flow" || focus === "daily") {
     return "opportunities";
@@ -194,6 +209,48 @@ function toolForFocus(focus: Focus): ToolId | null {
     return focus;
   }
   return null;
+}
+
+function RadarCardGrid({
+  cards,
+  listEmpty,
+  shariahFilter,
+  highlightSymbol,
+  onRemove,
+}: {
+  cards: { symbol: string; symbolName: string }[];
+  listEmpty: boolean;
+  shariahFilter: ShariahFilter;
+  highlightSymbol: string;
+  onRemove: (symbol: string) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="text-center">
+        <h3 className="whitespace-nowrap text-lg font-bold text-zinc-100">{ar.railRadar}</h3>
+        <p className="mt-1 text-xs text-zinc-400">{ar.marketRadarHint}</p>
+      </div>
+      <div id="radar-card-grid" className="grid w-full min-w-0 grid-cols-1 items-stretch gap-5 [overflow-anchor:none] md:grid-cols-2 xl:grid-cols-3">
+        {listEmpty ? (
+          <p className="text-center text-sm text-zinc-500 md:col-span-2 xl:col-span-3">{ar.marketRadarEmpty}</p>
+        ) : cards.length === 0 ? (
+          <p className="text-center text-sm text-zinc-500 md:col-span-2 xl:col-span-3">{ar.shariahFilterEmpty}</p>
+        ) : (
+          cards.map((item) => (
+            <PanelBoundary key={item.symbol}>
+              <LiquidityRadarCard
+                symbol={item.symbol}
+                symbolName={item.symbolName}
+                shariahFilter={shariahFilter}
+                highlighted={highlightSymbol === item.symbol.toUpperCase()}
+                onRemove={() => onRemove(item.symbol)}
+              />
+            </PanelBoundary>
+          ))
+        )}
+      </div>
+    </div>
+  );
 }
 
 function DashboardShell() {
@@ -274,9 +331,16 @@ function DashboardShell() {
   );
   const place = `${activeTab}:${activeTool ?? ""}`;
   const placeRef = useRef(place);
+  const [navClock, setNavClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNavClock(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const recoNavLabel = recommendationsNavLabel(new Date(navClock));
+  const preOpenReco = recoNavLabel === "توصيات ما قبل الافتتاح";
   const railItems = useMemo(
-    () => RAIL.filter((item) => railShown(item.id, visible)).map((item) => ({ ...item, label: railLabel(item.id) })),
-    [visible],
+    () => RAIL.filter((item) => railShown(item.id, visible)).map((item) => ({ ...item, label: railLabel(item.id, recoNavLabel) })),
+    [recoNavLabel, visible],
   );
 
   const replaceQuery = useCallback(
@@ -318,6 +382,10 @@ function DashboardShell() {
       }
       if (id === "recommendations") {
         replaceQuery({ tab: "opportunities", section: "recommendations", sector: null, symbol: null, name: null });
+        return;
+      }
+      if (id === "followed" || id === "radar") {
+        replaceQuery({ tab: null, section: id, sector: null, symbol: null, name: null });
         return;
       }
       replaceQuery({ tab: "tools", section: id, sector: null, symbol: null, name: null });
@@ -372,13 +440,13 @@ function DashboardShell() {
         /* the scroll effect falls back to the in-memory nudge */
       }
       setRadarScroll((value) => value + 1);
-      replaceQuery({ tab: null, section: null, symbol: identity.symbol, name: identity.name, sector: null });
+      replaceQuery({ tab: null, section: "radar", symbol: identity.symbol, name: identity.name, sector: null });
     },
     [addCompany, closeWatch, replaceQuery],
   );
 
   useEffect(() => {
-    if (activeTab !== "home" || !radarReady || !radarSymbol) return;
+    if ((focus !== "home" && focus !== "radar") || !radarReady || !radarSymbol) return;
     const ticker = radarSymbol.trim().toUpperCase();
     let pending = "";
     try {
@@ -430,7 +498,7 @@ function DashboardShell() {
       window.removeEventListener("wheel", stopForUser);
       window.removeEventListener("touchmove", stopForUser);
     };
-  }, [activeTab, radarReady, radarScroll, radarSymbol, visibleRadarCards.length]);
+  }, [focus, radarReady, radarScroll, radarSymbol, visibleRadarCards.length]);
 
   return (
     <section className="mx-auto flex w-full min-w-0 max-w-[100rem] flex-col items-stretch gap-4 px-4 pb-28 pt-6 text-center text-zinc-100 sm:px-6 lg:px-6">
@@ -440,7 +508,13 @@ function DashboardShell() {
         onFollow={(company) => {
           closeWatch();
           addCompany(company);
-          replaceQuery({ tab: null, section: null, symbol: company.symbol, name: null, sector: null });
+          try {
+            sessionStorage.setItem("rizg-radar-focus", company.symbol.trim().toUpperCase());
+          } catch {
+            /* the scroll effect falls back to the in-memory nudge */
+          }
+          setRadarScroll((value) => value + 1);
+          replaceQuery({ tab: null, section: "radar", symbol: company.symbol, name: null, sector: null });
         }}
       >
       <header className="flex w-full flex-col gap-2">
@@ -524,7 +598,7 @@ function DashboardShell() {
                 data-rail={item.id}
                 aria-current={selected ? "page" : undefined}
                 onClick={() => selectRail(item.id)}
-                className={`flex min-h-0 shrink-0 items-center justify-start gap-1.5 overflow-visible rounded-lg px-2.5 py-1 text-start text-[13px] font-bold leading-snug transition-colors max-lg:whitespace-nowrap lg:w-full lg:whitespace-nowrap lg:py-1.5 ${
+                className={`flex min-h-0 w-max min-w-full shrink-0 items-center justify-start gap-1.5 overflow-visible whitespace-nowrap rounded-lg px-2.5 py-1.5 text-start text-[13px] font-bold leading-none transition-colors ${
                   selected
                     ? "bg-sky-600 text-white shadow-md shadow-sky-900/30"
                     : "border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
@@ -589,7 +663,17 @@ function DashboardShell() {
         ) : null}
         {!watchOpen && focus === "recommendations" && visible.opportunitiesReco ? (
           <PanelBoundary>
-            <RecommendationsCard shariahFilter={shariahFilter} />
+            {preOpenReco ? (
+              <PreOpenCard
+                payload={preopenPayload}
+                loading={preopenLoading}
+                error={preopenError}
+                shariahFilter={shariahFilter}
+                onOpenSymbol={openWatchedCompany}
+              />
+            ) : (
+              <RecommendationsCard shariahFilter={shariahFilter} />
+            )}
           </PanelBoundary>
         ) : null}
         {!watchOpen && focus === "flow" && visible.opportunitiesFlow ? (
@@ -669,15 +753,32 @@ function DashboardShell() {
 
         {activeTab === "home" ? (
           <div className="space-y-6">
-            {visible.heatmap || visible.followedRadar ? (
+            {focus === "home" && (visible.heatmap || visible.followedRadar) ? (
               <p className="text-center text-xs text-zinc-400">{ar.liveDashboardHint}</p>
             ) : null}
             {watchOpen ? (
               <PanelBoundary>
                 <UnderWatchSection rows={watchRows} onClose={closeWatch} />
               </PanelBoundary>
-            ) : null}
-            {!watchOpen ? (
+            ) : focus === "followed" ? (
+              visible.followedRadar ? (
+                <FollowedStocksBoard
+                  companies={visibleRadarCards}
+                  emptyLabel={radarCards.length === 0 ? ar.marketRadarEmpty : ar.shariahFilterEmpty}
+                  onOpen={openWatchedCompany}
+                />
+              ) : null
+            ) : focus === "radar" ? (
+              visible.followedRadar ? (
+                <RadarCardGrid
+                  cards={visibleRadarCards}
+                  listEmpty={radarCards.length === 0}
+                  shariahFilter={shariahFilter}
+                  highlightSymbol={(radarSymbol || "").trim().toUpperCase()}
+                  onRemove={removeRadarCompany}
+                />
+              ) : null
+            ) : (
               <>
                 {visible.matrix ? (
                   <PanelBoundary>
@@ -701,43 +802,42 @@ function DashboardShell() {
                   radarName={radarName}
                   shariahFilter={shariahFilter}
                   onSelectSector={(sector) => replaceQuery({ tab: null, section: null, sector, symbol: null, name: null })}
-                  onOpenRadar={(company) =>
+                  onOpenRadar={(company) => {
+                    if (!company?.symbol) {
+                      replaceQuery({
+                        tab: null,
+                        section: null,
+                        sector: selectedSector,
+                        symbol: null,
+                        name: null,
+                      });
+                      return;
+                    }
+                    try {
+                      sessionStorage.setItem("rizg-radar-focus", company.symbol.trim().toUpperCase());
+                    } catch {
+                      /* the scroll effect falls back to the in-memory nudge */
+                    }
+                    setRadarScroll((value) => value + 1);
                     replaceQuery({
                       tab: null,
-                      section: null,
+                      section: "radar",
                       sector: selectedSector,
-                      symbol: company?.symbol ?? null,
-                      name: company?.name ?? null,
-                    })
-                  }
+                      symbol: company.symbol,
+                      name: company.name ?? null,
+                    });
+                  }}
                 />
                 </PanelBoundary>
                 ) : null}
                 {visible.followedRadar ? (
-                <div className="space-y-4">
-                  <div className="text-center">
-                    <h3 className="text-lg font-bold text-zinc-100">{ar.marketRadarTitle}</h3>
-                    <p className="mt-1 text-xs text-zinc-400">{ar.marketRadarHint}</p>
-                  </div>
-                  <div id="radar-card-grid" className="grid w-full min-w-0 grid-cols-1 items-stretch gap-5 [overflow-anchor:none] md:grid-cols-2 xl:grid-cols-3">
-                    {radarCards.length === 0 ? (
-                      <p className="text-center text-sm text-zinc-500 md:col-span-2 xl:col-span-3">{ar.marketRadarEmpty}</p>
-                    ) : visibleRadarCards.length === 0 ? (
-                      <p className="text-center text-sm text-zinc-500 md:col-span-2 xl:col-span-3">{ar.shariahFilterEmpty}</p>
-                    ) : (
-                      visibleRadarCards.map((item) => (
-                        <PanelBoundary key={item.symbol}>
-                        <LiquidityRadarCard
-                          symbol={item.symbol}
-                          symbolName={item.symbolName}
-                          shariahFilter={shariahFilter}
-                          onRemove={() => removeRadarCompany(item.symbol)}
-                        />
-                        </PanelBoundary>
-                      ))
-                    )}
-                  </div>
-                </div>
+                  <RadarCardGrid
+                    cards={visibleRadarCards}
+                    listEmpty={radarCards.length === 0}
+                    shariahFilter={shariahFilter}
+                    highlightSymbol={(radarSymbol || "").trim().toUpperCase()}
+                    onRemove={removeRadarCompany}
+                  />
                 ) : null}
                 {visible.opportunitiesDaily ? (
                   <PanelBoundary>
@@ -767,7 +867,7 @@ function DashboardShell() {
                   </PanelBoundary>
                 ) : null}
               </>
-            ) : null}
+            )}
           </div>
         ) : null}
       </div>
