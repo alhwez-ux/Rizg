@@ -12,8 +12,8 @@ import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
+import { followedGuidance, guidanceTone, ichimokuTone } from "@/lib/followedGuidance";
 import { classifyRankingRows, type FinancialGrade } from "@/lib/rankingGrade";
-import { PATH_DOWN_LABEL, PATH_UP_LABEL, sessionPath } from "@/lib/sessionPath";
 import { isTasiLiveSession } from "@/lib/tasiClock";
 
 export interface FollowedCompany {
@@ -21,7 +21,7 @@ export interface FollowedCompany {
   symbolName: string;
 }
 
-const GRID = "grid w-full grid-cols-9 items-center gap-x-3";
+const CELL = "whitespace-nowrap px-3 py-2 align-middle";
 
 function money(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
@@ -50,30 +50,6 @@ function ichimokuReading(report: LiveRadarReport | null): string {
   return text || "—";
 }
 
-function ichimokuTone(report: LiveRadarReport | null): "up" | "down" | "mixed" | "none" {
-  if (!report?.ichimoku_trend && !report?.ichimoku_signal) return "none";
-  const trend = report.ichimoku_trend;
-  const signal = report.ichimoku_signal;
-  if (trend === "range" || signal === "watch" || (trend === "up" && signal === "exit") || (trend === "down" && signal === "entry")) {
-    return "mixed";
-  }
-  if (trend === "up" || signal === "entry") return "up";
-  if (trend === "down" || signal === "exit") return "down";
-  return "mixed";
-}
-
-function pathReading(report: LiveRadarReport | null): string {
-  if (!report) return "—";
-  const path = sessionPath({
-    price: report.last_price,
-    vwap: report.session_vwap ?? report.vwap,
-    change: report.change_percent,
-  });
-  if (path === "up") return PATH_UP_LABEL.replace("نوع المسار: ", "");
-  if (path === "down") return PATH_DOWN_LABEL.replace("نوع المسار: ", "");
-  return "—";
-}
-
 function closeVersusOpen(report: LiveRadarReport | null): "up" | "down" | "flat" {
   const open = report?.session_open;
   const close = report?.last_price;
@@ -85,9 +61,17 @@ function closeVersusOpen(report: LiveRadarReport | null): "up" | "down" | "flat"
   return "flat";
 }
 
-function toneClass(tone: "up" | "down" | "flat" | "mixed" | "none"): string {
-  if (tone === "up") return "text-emerald-300";
-  if (tone === "down") return "text-rose-300";
+function percentTone(value: number | null | undefined): "up" | "down" | "flat" {
+  if (value == null || !Number.isFinite(value) || value === 0) return "flat";
+  return value > 0 ? "up" : "down";
+}
+
+function toneClass(tone: "up" | "down" | "flat" | "mixed" | "none" | "safe" | "cautious-entry" | "watch" | "cautious-exit" | "exit"): string {
+  if (tone === "up" || tone === "safe") return "text-emerald-300";
+  if (tone === "down" || tone === "exit") return "text-rose-300";
+  if (tone === "cautious-entry") return "text-lime-200";
+  if (tone === "cautious-exit") return "text-orange-300";
+  if (tone === "watch") return "text-sky-200";
   if (tone === "mixed") return "text-amber-200";
   return "text-zinc-100";
 }
@@ -128,7 +112,7 @@ function GradeMark({ grade }: { grade: FinancialGrade | null }) {
 }
 
 function Cell({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <span className={`min-w-0 whitespace-nowrap ${className}`}>{children}</span>;
+  return <td className={`${CELL} ${className}`}>{children}</td>;
 }
 
 function FollowedStockRow({
@@ -151,21 +135,30 @@ function FollowedStockRow({
   const pending = loading && !report;
   const dash = pending ? "…" : "—";
   const priceTone = closeVersusOpen(report);
+  const changeTone = percentTone(report?.change_percent);
   const cloudTone = ichimokuTone(report);
-  const path = pathReading(report);
-  const pathTone = path.startsWith("صاعد") ? "up" : path.startsWith("هابط") ? "down" : "flat";
+  const guidance = followedGuidance(report);
+  const openRow = () => onOpen({ symbol: company.symbol, name });
 
   return (
-    <button
-      type="button"
+    <tr
       data-followed-row={company.symbol}
-      onClick={() => onOpen({ symbol: company.symbol, name })}
-      className={`${GRID} border-b border-zinc-800/80 px-1 py-2 text-start transition hover:bg-sky-500/10 focus-visible:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400`}
+      tabIndex={0}
+      onClick={openRow}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          openRow();
+        }
+      }}
+      className="cursor-pointer border-b border-zinc-800/80 transition hover:bg-sky-500/10 focus-visible:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
     >
-      <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-        <span className="truncate text-[13px] font-bold text-zinc-50">{name}</span>
-        <GradeMark grade={grade} />
-      </span>
+      <td className={CELL}>
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span className="text-[13px] font-bold text-zinc-50">{name}</span>
+          <GradeMark grade={grade} />
+        </span>
+      </td>
       <Cell className="font-mono text-[13px] font-semibold text-zinc-300">
         <span dir="ltr">{company.symbol}</span>
       </Cell>
@@ -175,7 +168,7 @@ function FollowedStockRow({
       <Cell className={`font-mono text-[13px] font-semibold tabular-nums ${toneClass(priceTone)}`}>
         <span dir="ltr">{pending ? dash : money(report?.last_price)}</span>
       </Cell>
-      <Cell className={`font-mono text-[13px] font-semibold tabular-nums ${toneClass(priceTone)}`}>
+      <Cell className={`font-mono text-[13px] font-semibold tabular-nums ${toneClass(changeTone)}`}>
         <span dir="ltr">{pending ? dash : formatPercent(report?.change_percent ?? null, 2)}</span>
       </Cell>
       <Cell className="font-mono text-[13px] font-semibold tabular-nums text-zinc-100">
@@ -185,8 +178,10 @@ function FollowedStockRow({
         <span dir="ltr">{pending ? dash : money(report?.session_low)}</span>
       </Cell>
       <Cell className={`text-[12px] font-bold ${toneClass(cloudTone)}`}>{pending ? dash : ichimokuReading(report)}</Cell>
-      <Cell className={`text-[12px] font-bold ${toneClass(pathTone)}`}>{pending ? dash : path}</Cell>
-    </button>
+      <Cell className={`text-[12px] font-bold ${toneClass(pending ? "none" : guidanceTone(guidance))}`}>
+        {pending ? dash : guidance}
+      </Cell>
+    </tr>
   );
 }
 
@@ -217,19 +212,21 @@ export function FollowedStocksBoard({
         <p className="text-center text-sm text-zinc-500">{emptyLabel}</p>
       ) : (
         <div className="w-full overflow-x-auto">
-          <div role="table" className="w-full min-w-[72rem]">
-            <div role="row" className={`${GRID} border-b border-zinc-700 px-1 py-2 text-[12px] font-bold text-zinc-400`}>
-              <span className="whitespace-nowrap">{ar.followedColCompany}</span>
-              <span className="whitespace-nowrap">{ar.followedColSymbol}</span>
-              <span className="whitespace-nowrap">{ar.followedColOpen}</span>
-              <span className="whitespace-nowrap">{closeHeader}</span>
-              <span className="whitespace-nowrap">{ar.followedColChange}</span>
-              <span className="whitespace-nowrap">{ar.followedColHigh}</span>
-              <span className="whitespace-nowrap">{ar.followedColLow}</span>
-              <span className="whitespace-nowrap">{ar.followedColIchimoku}</span>
-              <span className="whitespace-nowrap">{ar.followedColDirection}</span>
-            </div>
-            <div role="rowgroup">
+          <table className="w-max table-auto border-collapse text-start">
+            <thead>
+              <tr className="border-b border-zinc-700 text-[12px] font-bold text-zinc-400">
+                <th className={`${CELL} text-start font-bold`}>{ar.followedColCompany}</th>
+                <th className={`${CELL} text-start font-bold`}>{ar.followedColSymbol}</th>
+                <th className={`${CELL} text-start font-bold`}>{ar.followedColOpen}</th>
+                <th className={`${CELL} text-start font-bold`}>{closeHeader}</th>
+                <th className={`${CELL} text-start font-bold`}>{ar.followedColChange}</th>
+                <th className={`${CELL} text-start font-bold`}>{ar.followedColHigh}</th>
+                <th className={`${CELL} text-start font-bold`}>{ar.followedColLow}</th>
+                <th className={`${CELL} text-start font-bold`}>{ar.followedColIchimoku}</th>
+                <th className={`${CELL} text-start font-bold`}>{ar.followedColDirection}</th>
+              </tr>
+            </thead>
+            <tbody>
               {companies.map((company) => (
                 <FollowedStockRow
                   key={company.symbol}
@@ -238,8 +235,8 @@ export function FollowedStocksBoard({
                   onOpen={onOpen}
                 />
               ))}
-            </div>
-          </div>
+            </tbody>
+          </table>
         </div>
       )}
     </section>

@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+
+import { followedGuidance, type GuidanceReading } from "./followedGuidance";
+
+const aligned: GuidanceReading = {
+  signal: "entry",
+  entry: true,
+  flow_verified: true,
+  net_flow: 10,
+  change_percent: 1.2,
+  last_price: 20,
+  vwap: 19,
+  ichimoku_trend: "up",
+  ichimoku_signal: "entry",
+};
+
+assert.equal(followedGuidance(aligned), "دخول آمن");
+assert.equal(followedGuidance({ ...aligned, flow_verified: false }), "دخول حذر");
+assert.equal(followedGuidance({ ...aligned, ichimoku_signal: "watch" }), "دخول حذر");
+assert.equal(
+  followedGuidance({
+    signal: "neutral",
+    change_percent: 0.4,
+    last_price: 20,
+    vwap: 19,
+    ichimoku_trend: "up",
+  }),
+  "دخول حذر",
+);
+
+assert.equal(
+  followedGuidance({
+    signal: "exit",
+    exit: true,
+    flow_verified: true,
+    net_flow: -10,
+    change_percent: -1.4,
+    last_price: 18,
+    vwap: 19,
+    ichimoku_trend: "down",
+    ichimoku_signal: "exit",
+  }),
+  "خروج كلي",
+);
+assert.equal(
+  followedGuidance({
+    signal: "exit",
+    exit: true,
+    change_percent: -0.8,
+    last_price: 18,
+    vwap: 19,
+    ichimoku_trend: "up",
+    ichimoku_signal: "entry",
+  }),
+  "خروج حذر",
+);
+assert.equal(
+  followedGuidance({
+    signal: "trap",
+    change_percent: -0.2,
+    ichimoku_trend: "range",
+    ichimoku_signal: "watch",
+  }),
+  "خروج حذر",
+);
+assert.equal(followedGuidance(null), "مراقبة");
+assert.equal(followedGuidance({ signal: "neutral", change_percent: 0.2 }), "مراقبة");

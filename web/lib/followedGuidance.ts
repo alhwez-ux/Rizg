@@ -1,0 +1,108 @@
+import type { LiveRadarReport, LiveRadarSignal } from "@/lib/liveRadar";
+import { sessionPath } from "@/lib/sessionPath";
+
+export const GUIDANCE_SAFE_ENTRY = "دخول آمن";
+export const GUIDANCE_CAUTIOUS_ENTRY = "دخول حذر";
+export const GUIDANCE_WATCH = "مراقبة";
+export const GUIDANCE_CAUTIOUS_EXIT = "خروج حذر";
+export const GUIDANCE_FULL_EXIT = "خروج كلي";
+
+export type FollowedGuidance =
+  | typeof GUIDANCE_SAFE_ENTRY
+  | typeof GUIDANCE_CAUTIOUS_ENTRY
+  | typeof GUIDANCE_WATCH
+  | typeof GUIDANCE_CAUTIOUS_EXIT
+  | typeof GUIDANCE_FULL_EXIT;
+
+type Vote = 1 | 0 | -1 | null;
+
+export interface GuidanceReading {
+  signal?: LiveRadarSignal | null;
+  entry?: boolean;
+  exit?: boolean;
+  flow_verified?: boolean;
+  net_flow?: number | null;
+  change_percent?: number | null;
+  last_price?: number | null;
+  session_vwap?: number | null;
+  vwap?: number | null;
+  ichimoku_trend?: LiveRadarReport["ichimoku_trend"];
+  ichimoku_signal?: LiveRadarReport["ichimoku_signal"];
+}
+
+/** Same cloud reading the followed table already colors. Mixed stays neither vote. */
+export function ichimokuTone(report: GuidanceReading | null): "up" | "down" | "mixed" | "none" {
+  if (!report?.ichimoku_trend && !report?.ichimoku_signal) return "none";
+  const trend = report.ichimoku_trend;
+  const signal = report.ichimoku_signal;
+  if (trend === "range" || signal === "watch" || (trend === "up" && signal === "exit") || (trend === "down" && signal === "entry")) {
+    return "mixed";
+  }
+  if (trend === "up" || signal === "entry") return "up";
+  if (trend === "down" || signal === "exit") return "down";
+  return "mixed";
+}
+
+function flowVote(report: GuidanceReading): Vote {
+  if (report.entry || report.signal === "entry") return 1;
+  if (report.exit || report.signal === "exit" || report.signal === "trap") return -1;
+  if (report.flow_verified && report.net_flow != null && Number.isFinite(report.net_flow)) {
+    if (report.net_flow > 0) return 1;
+    if (report.net_flow < 0) return -1;
+  }
+  return 0;
+}
+
+function momentumVote(change: number | null | undefined): Vote {
+  if (change == null || !Number.isFinite(change)) return null;
+  if (change > 0) return 1;
+  if (change < 0) return -1;
+  return 0;
+}
+
+function cloudVote(report: GuidanceReading): Vote {
+  const tone = ichimokuTone(report);
+  if (tone === "up") return 1;
+  if (tone === "down") return -1;
+  if (tone === "mixed") return 0;
+  return null;
+}
+
+function priceVote(report: GuidanceReading): Vote {
+  const path = sessionPath({
+    price: report.last_price,
+    vwap: report.session_vwap ?? report.vwap,
+  });
+  if (path === "up") return 1;
+  if (path === "down") return -1;
+  return null;
+}
+
+/**
+ * Labels the agreement of readings the radar already publishes.
+ * Liquidity keeps its entry/exit/trap decision, momentum is the signed change,
+ * the cloud keeps its existing tone, and price keeps the session path.
+ */
+export function followedGuidance(report: GuidanceReading | null): FollowedGuidance {
+  if (!report) return GUIDANCE_WATCH;
+  const flow = flowVote(report);
+  const votes = [flow, momentumVote(report.change_percent), cloudVote(report), priceVote(report)].filter(
+    (vote): vote is 1 | 0 | -1 => vote != null,
+  );
+  const bull = votes.filter((vote) => vote === 1).length;
+  const bear = votes.filter((vote) => vote === -1).length;
+  const agreed = votes.length > 0 && (bull === votes.length || bear === votes.length);
+  if (agreed && bull >= 3 && flow === 1 && report.flow_verified) return GUIDANCE_SAFE_ENTRY;
+  if (bull > bear && bull >= 2 && flow !== -1) return GUIDANCE_CAUTIOUS_ENTRY;
+  if (agreed && bear >= 3 && flow === -1) return GUIDANCE_FULL_EXIT;
+  if (bear > bull && bear >= 2 && flow !== 1) return GUIDANCE_CAUTIOUS_EXIT;
+  return GUIDANCE_WATCH;
+}
+
+export function guidanceTone(guidance: FollowedGuidance): "safe" | "cautious-entry" | "watch" | "cautious-exit" | "exit" {
+  if (guidance === GUIDANCE_SAFE_ENTRY) return "safe";
+  if (guidance === GUIDANCE_CAUTIOUS_ENTRY) return "cautious-entry";
+  if (guidance === GUIDANCE_CAUTIOUS_EXIT) return "cautious-exit";
+  if (guidance === GUIDANCE_FULL_EXIT) return "exit";
+  return "watch";
+}
