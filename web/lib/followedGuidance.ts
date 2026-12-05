@@ -106,3 +106,12 @@ export function guidanceTone(guidance: FollowedGuidance): "safe" | "cautious-ent
   if (guidance === GUIDANCE_FULL_EXIT) return "exit";
   return "watch";
 }
+
+/** Shared badge paint for the followed table and the radar cards. */
+export function guidanceBadgeClass(guidance: FollowedGuidance): string {
+  if (guidance === GUIDANCE_SAFE_ENTRY) return "border-emerald-400/70 bg-emerald-500/20 text-emerald-100";
+  if (guidance === GUIDANCE_CAUTIOUS_ENTRY) return "border-cyan-400/30 bg-cyan-500/10 text-cyan-100";
+  if (guidance === GUIDANCE_CAUTIOUS_EXIT) return "border-orange-400/50 bg-orange-500/15 text-orange-100";
+  if (guidance === GUIDANCE_FULL_EXIT) return "border-rose-400/70 bg-rose-500/20 text-rose-100";
+  return "border-amber-400/50 bg-amber-500/20 text-amber-100";
+}

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 
+import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { gradeBadgeClass } from "@/components/GradeBadge";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useHeldReport } from "@/hooks/useHeldReport";
@@ -12,7 +13,7 @@ import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
-import { followedGuidance, guidanceTone, ichimokuTone } from "@/lib/followedGuidance";
+import { ichimokuTone } from "@/lib/followedGuidance";
 import { classifyRankingRows, type FinancialGrade } from "@/lib/rankingGrade";
 import { isTasiLiveSession } from "@/lib/tasiClock";
 
@@ -66,12 +67,9 @@ function percentTone(value: number | null | undefined): "up" | "down" | "flat" {
   return value > 0 ? "up" : "down";
 }
 
-function toneClass(tone: "up" | "down" | "flat" | "mixed" | "none" | "safe" | "cautious-entry" | "watch" | "cautious-exit" | "exit"): string {
-  if (tone === "up" || tone === "safe") return "text-emerald-300";
-  if (tone === "down" || tone === "exit") return "text-rose-300";
-  if (tone === "cautious-entry") return "text-lime-200";
-  if (tone === "cautious-exit") return "text-orange-300";
-  if (tone === "watch") return "text-sky-200";
+function toneClass(tone: "up" | "down" | "flat" | "mixed" | "none"): string {
+  if (tone === "up") return "text-emerald-300";
+  if (tone === "down") return "text-rose-300";
   if (tone === "mixed") return "text-amber-200";
   return "text-zinc-100";
 }
@@ -137,7 +135,6 @@ function FollowedStockRow({
   const priceTone = closeVersusOpen(report);
   const changeTone = percentTone(report?.change_percent);
   const cloudTone = ichimokuTone(report);
-  const guidance = followedGuidance(report);
   const openRow = () => onOpen({ symbol: company.symbol, name });
 
   return (
@@ -178,9 +175,7 @@ function FollowedStockRow({
         <span dir="ltr">{pending ? dash : money(report?.session_low)}</span>
       </Cell>
       <Cell className={`text-[12px] font-bold ${toneClass(cloudTone)}`}>{pending ? dash : ichimokuReading(report)}</Cell>
-      <Cell className={`text-[12px] font-bold ${toneClass(pending ? "none" : guidanceTone(guidance))}`}>
-        {pending ? dash : guidance}
-      </Cell>
+      <Cell>{pending || !report ? dash : <GuidanceBadge report={report} />}</Cell>
     </tr>
   );
 }
