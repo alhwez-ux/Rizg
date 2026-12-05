@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
+import { gradeBadgeClass } from "@/components/GradeBadge";
 import { useHeldReport } from "@/hooks/useHeldReport";
 import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
-import { formatPrice } from "@/lib/liquidity";
+import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { LiveRadarReport } from "@/lib/liveRadar";
+import { companyRankFor } from "@/lib/rankingMatrix";
+import { financialGrade, type FinancialGrade } from "@/lib/rankingGrade";
 import { PATH_DOWN_LABEL, PATH_UP_LABEL, sessionPath } from "@/lib/sessionPath";
 import { isTasiLiveSession } from "@/lib/tasiClock";
 
@@ -16,6 +19,9 @@ export interface FollowedCompany {
   symbol: string;
   symbolName: string;
 }
+
+const TABLE_COLS =
+  "lg:grid-cols-[minmax(8.5rem,1.45fr)_3.4rem_4.4rem_4.6rem_4rem_4.6rem_4.6rem_minmax(8.75rem,1.25fr)_minmax(4.75rem,0.85fr)]";
 
 function money(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
@@ -44,6 +50,18 @@ function ichimokuReading(report: LiveRadarReport | null): string {
   return text || "—";
 }
 
+function ichimokuTone(report: LiveRadarReport | null): "up" | "down" | "mixed" | "none" {
+  if (!report?.ichimoku_trend && !report?.ichimoku_signal) return "none";
+  const trend = report.ichimoku_trend;
+  const signal = report.ichimoku_signal;
+  if (trend === "range" || signal === "watch" || (trend === "up" && signal === "exit") || (trend === "down" && signal === "entry")) {
+    return "mixed";
+  }
+  if (trend === "up" || signal === "entry") return "up";
+  if (trend === "down" || signal === "exit") return "down";
+  return "mixed";
+}
+
 function pathReading(report: LiveRadarReport | null): string {
   if (!report) return "—";
   const path = sessionPath({
@@ -56,20 +74,57 @@ function pathReading(report: LiveRadarReport | null): string {
   return "—";
 }
 
-function closeCaption(report: LiveRadarReport | null, sessionLive: boolean): string {
-  const trading = sessionLive || report?.quote_mode === "live" || report?.session_phase === "open";
-  return trading ? ar.followedLive : ar.followedClose;
+function closeVersusOpen(report: LiveRadarReport | null): "up" | "down" | "flat" {
+  const open = report?.session_open;
+  const close = report?.last_price;
+  if (open == null || close == null || !Number.isFinite(open) || !Number.isFinite(close) || open <= 0 || close <= 0) {
+    return "flat";
+  }
+  if (close > open) return "up";
+  if (close < open) return "down";
+  return "flat";
 }
 
-function Field({ label, value }: { label: string; value: string }) {
+function toneClass(tone: "up" | "down" | "flat" | "mixed" | "none"): string {
+  if (tone === "up") return "text-emerald-300";
+  if (tone === "down") return "text-rose-300";
+  if (tone === "mixed") return "text-amber-200";
+  return "text-zinc-100";
+}
+
+function useGradeLetter(symbol: string): FinancialGrade | null {
+  const [grade, setGrade] = useState<FinancialGrade | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    companyRankFor(symbol)
+      .then((row) => {
+        if (alive) setGrade(row ? financialGrade(row) : null);
+      })
+      .catch(() => {
+        if (alive) setGrade(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [symbol]);
+
+  return grade;
+}
+
+function GradeMark({ grade }: { grade: FinancialGrade | null }) {
+  if (!grade) return null;
   return (
-    <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-      <span className="text-[11px] font-medium text-zinc-500">{label}</span>
-      <span dir="ltr" className="font-mono text-[13px] font-semibold tabular-nums text-zinc-100">
-        {value}
-      </span>
+    <span
+      className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md border px-1 font-mono text-[11px] font-black leading-none ${gradeBadgeClass(grade)}`}
+    >
+      {grade}
     </span>
   );
+}
+
+function Cell({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <span className={`min-w-0 whitespace-nowrap ${className}`}>{children}</span>;
 }
 
 function FollowedStockRow({
@@ -89,40 +144,71 @@ function FollowedStockRow({
   useEffect(() => () => clearRadarShownPrice(company.symbol), [company.symbol]);
 
   const name = displayCompanyTitle(company.symbol, company.symbolName) || company.symbolName || company.symbol;
-  const caption = closeCaption(report, sessionLive);
+  const grade = useGradeLetter(company.symbol);
+  const pending = loading && !report;
+  const dash = pending ? "…" : "—";
+  const priceTone = closeVersusOpen(report);
+  const cloudTone = ichimokuTone(report);
+  const path = pathReading(report);
+  const pathTone = path.startsWith("صاعد") ? "up" : path.startsWith("هابط") ? "down" : "flat";
+  const openText = pending ? dash : money(report?.session_open);
+  const closeText = pending ? dash : money(report?.last_price);
+  const changeText = pending ? dash : formatPercent(report?.change_percent ?? null, 2);
+  const highText = pending ? dash : money(report?.session_high);
+  const lowText = pending ? dash : money(report?.session_low);
+  const cloudText = pending ? dash : ichimokuReading(report);
+  const openCompany = () => onOpen({ symbol: company.symbol, name });
 
   return (
-    <li>
+    <>
       <button
         type="button"
-        onClick={() => onOpen({ symbol: company.symbol, name })}
-        className="flex w-full flex-col items-stretch gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-start transition hover:border-sky-400/60 hover:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+        onClick={openCompany}
+        className={`hidden w-full items-center gap-x-2 border-b border-zinc-800/80 px-2 py-2 text-start transition hover:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 lg:grid ${TABLE_COLS}`}
       >
-        <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="whitespace-nowrap text-sm font-bold text-zinc-50">{name}</span>
-          <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-            <span className="text-[11px] font-medium text-zinc-500">{ar.followedSymbol}</span>
-            <span dir="ltr" className="font-mono text-[13px] font-semibold text-zinc-300">
-              {company.symbol}
-            </span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-[13px] font-bold text-zinc-50">{name}</span>
+          <GradeMark grade={grade} />
+        </span>
+        <Cell className="font-mono text-[13px] font-semibold text-zinc-300" >
+          <span dir="ltr">{company.symbol}</span>
+        </Cell>
+        <Cell className="font-mono text-[13px] font-semibold tabular-nums text-zinc-100">
+          <span dir="ltr">{openText}</span>
+        </Cell>
+        <Cell className={`font-mono text-[13px] font-semibold tabular-nums ${toneClass(priceTone)}`}>
+          <span dir="ltr">{closeText}</span>
+        </Cell>
+        <Cell className={`font-mono text-[13px] font-semibold tabular-nums ${toneClass(priceTone)}`}>
+          <span dir="ltr">{changeText}</span>
+        </Cell>
+        <Cell className="font-mono text-[13px] font-semibold tabular-nums text-zinc-100">
+          <span dir="ltr">{highText}</span>
+        </Cell>
+        <Cell className="font-mono text-[13px] font-semibold tabular-nums text-zinc-100">
+          <span dir="ltr">{lowText}</span>
+        </Cell>
+        <Cell className={`text-[12px] font-bold ${toneClass(cloudTone)}`}>{cloudText}</Cell>
+        <Cell className={`text-[12px] font-bold ${toneClass(pathTone)}`}>{pending ? dash : path}</Cell>
+      </button>
+      <button
+        type="button"
+        onClick={openCompany}
+        className="flex w-full flex-col gap-1 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-start lg:hidden"
+      >
+        <span className="flex items-center gap-2">
+          <span className="truncate text-sm font-bold text-zinc-50">{name}</span>
+          <GradeMark grade={grade} />
+          <span dir="ltr" className="font-mono text-xs text-zinc-400">
+            {company.symbol}
           </span>
         </span>
-        <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <Field label={ar.followedOpen} value={loading && !report ? "…" : money(report?.session_open)} />
-          <Field label={caption} value={loading && !report ? "…" : money(report?.last_price)} />
-          <Field label={ar.followedTo} value={loading && !report ? "…" : money(report?.target_price)} />
-          <Field label={ar.followedLow} value={loading && !report ? "…" : money(report?.session_low)} />
-          <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-            <span className="text-[11px] font-medium text-zinc-500">{ar.followedIchimoku}</span>
-            <span className="text-[13px] font-semibold text-zinc-100">{loading && !report ? "…" : ichimokuReading(report)}</span>
-          </span>
-          <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
-            <span className="text-[11px] font-medium text-zinc-500">{ar.followedPath}</span>
-            <span className="text-[13px] font-semibold text-zinc-100">{loading && !report ? "…" : pathReading(report)}</span>
-          </span>
+        <span className="flex flex-wrap gap-x-3 text-xs">
+          <span className={toneClass(priceTone)}>{sessionLive ? ar.followedLive : ar.followedColClose} {closeText}</span>
+          <span className={toneClass(priceTone)}>{changeText}</span>
         </span>
       </button>
-    </li>
+    </>
   );
 }
 
@@ -140,6 +226,7 @@ export function FollowedStocksBoard({
     const timer = window.setInterval(() => setSessionLive(isTasiLiveSession()), 15_000);
     return () => window.clearInterval(timer);
   }, []);
+  const closeHeader = sessionLive ? ar.followedLive : ar.followedColClose;
 
   return (
     <section className="space-y-3 text-start">
@@ -150,11 +237,29 @@ export function FollowedStocksBoard({
       {companies.length === 0 ? (
         <p className="text-center text-sm text-zinc-500">{emptyLabel}</p>
       ) : (
-        <ul className="grid items-stretch gap-2">
-          {companies.map((company) => (
-            <FollowedStockRow key={company.symbol} company={company} sessionLive={sessionLive} onOpen={onOpen} />
-          ))}
-        </ul>
+        <div className="overflow-x-auto lg:overflow-visible">
+          <div role="table" className="min-w-[52rem] lg:min-w-0">
+            <div
+              role="row"
+              className={`hidden items-center gap-x-2 border-b border-zinc-700 px-2 py-2 text-[11px] font-bold text-zinc-400 lg:grid ${TABLE_COLS}`}
+            >
+              <span>{ar.followedColCompany}</span>
+              <span>{ar.followedColSymbol}</span>
+              <span>{ar.followedColOpen}</span>
+              <span className="whitespace-nowrap">{closeHeader}</span>
+              <span>{ar.followedColChange}</span>
+              <span>{ar.followedColHigh}</span>
+              <span>{ar.followedColLow}</span>
+              <span className="whitespace-nowrap">{ar.followedColIchimoku}</span>
+              <span>{ar.followedColDirection}</span>
+            </div>
+            <div role="rowgroup">
+              {companies.map((company) => (
+                <FollowedStockRow key={company.symbol} company={company} sessionLive={sessionLive} onOpen={onOpen} />
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </section>
   );
