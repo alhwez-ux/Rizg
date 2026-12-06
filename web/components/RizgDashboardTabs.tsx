@@ -183,7 +183,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (tab === "daily") return "daily";
   if (tab === "opportunities") return "weeklyGift";
   if (tab === "tools") return "preopen";
-  return "home";
+  return "followed";
 }
 
 function tabForFocus(focus: Focus): PrimaryTab {
@@ -507,7 +507,7 @@ function DashboardShell() {
         showSearch={visible.search}
         onFollow={(company) => {
           closeWatch();
-          addCompany(company, focus === "followed" ? { keepOrder: true } : undefined);
+          addCompany(company);
           if (focus === "followed") return;
           try {
             sessionStorage.setItem("rizg-radar-focus", company.symbol.trim().toUpperCase());
@@ -754,8 +754,8 @@ function DashboardShell() {
             ) : focus === "followed" ? (
               visible.followedRadar ? (
                 <FollowedStocksBoard
-                  companies={visibleRadarCards}
-                  emptyLabel={radarCards.length === 0 ? ar.marketRadarEmpty : ar.shariahFilterEmpty}
+                  companies={radarCards}
+                  emptyLabel={ar.marketRadarEmpty}
                   onOpen={openWatchedCompany}
                   onRemove={removeRadarCompany}
                 />
@@ -763,7 +763,7 @@ function DashboardShell() {
             ) : focus === "radar" ? (
               visible.followedRadar ? (
                 <RadarCardGrid
-                  cards={visibleRadarCards}
+                  cards={radarCards}
                   listEmpty={radarCards.length === 0}
                   shariahFilter={shariahFilter}
                   highlightSymbol={(radarSymbol || "").trim().toUpperCase()}
@@ -824,7 +824,7 @@ function DashboardShell() {
                 ) : null}
                 {visible.followedRadar ? (
                   <RadarCardGrid
-                    cards={visibleRadarCards}
+                    cards={radarCards}
                     listEmpty={radarCards.length === 0}
                     shariahFilter={shariahFilter}
                     highlightSymbol={(radarSymbol || "").trim().toUpperCase()}

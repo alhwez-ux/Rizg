@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+
+import { mergeKeptLists, type RadarCompany } from "./useMarketRadarList";
+
+const kept = (symbol: string): RadarCompany => ({ symbol, symbolName: symbol });
+
+const shortened = mergeKeptLists(
+  [kept("2222"), kept("1120")],
+  [kept("6012"), kept("1831"), kept("2222")],
+  new Set(),
+);
+assert.deepEqual(
+  shortened.map((item) => item.symbol),
+  ["2222", "1120", "6012", "1831"],
+);
+
+const deleted = mergeKeptLists([kept("2222")], [kept("6012"), kept("2222")], new Set(["6012"]));
+assert.deepEqual(
+  deleted.map((item) => item.symbol),
+  ["2222"],
+);
+
+const newest = mergeKeptLists([kept("1831"), kept("2222"), kept("1120")], [kept("2222"), kept("1120")], new Set());
+assert.deepEqual(
+  newest.map((item) => item.symbol),
+  ["1831", "2222", "1120"],
+);

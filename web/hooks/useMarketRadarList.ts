@@ -20,6 +20,7 @@ export const DEFAULT_MARKET_RADAR: RadarCompany[] = [
 ];
 
 const STORAGE_KEY = "rizg-market-radar";
+const PINS_KEY = "rizg-followed-pins";
 const REMOVED_KEY = "rizg-market-radar-removed";
 
 function normalizeCompany(value: unknown): RadarCompany | null {
@@ -68,6 +69,50 @@ function unionPinned(primary: RadarCompany[], extra: RadarCompany[]): RadarCompa
     merged.push(item);
   }
   return merged;
+}
+
+/** Keep every stored symbol the next list omitted, unless the user deleted it. */
+export function mergeKeptLists(
+  next: RadarCompany[],
+  stored: RadarCompany[],
+  removed: Set<string>,
+): RadarCompany[] {
+  const seen = new Set<string>();
+  const merged: RadarCompany[] = [];
+  for (const item of [...next, ...stored]) {
+    if (removed.has(item.symbol) || seen.has(item.symbol)) continue;
+    seen.add(item.symbol);
+    merged.push(item);
+  }
+  return merged;
+}
+
+function sameCompanies(left: RadarCompany[], right: RadarCompany[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => item.symbol === right[index]?.symbol && item.symbolName === right[index]?.symbolName)
+  );
+}
+
+function readPins(): RadarCompany[] {
+  return parseList(window.localStorage.getItem(PINS_KEY)) ?? [];
+}
+
+function writePins(companies: RadarCompany[]): void {
+  try {
+    window.localStorage.setItem(PINS_KEY, JSON.stringify(companies));
+  } catch {
+    /* the in-memory list still holds the stocks for this visit */
+  }
+}
+
+function readDurable(): { present: boolean; companies: RadarCompany[] } {
+  const rawList = window.localStorage.getItem(STORAGE_KEY);
+  const rawPins = window.localStorage.getItem(PINS_KEY);
+  return {
+    present: rawList != null || rawPins != null,
+    companies: mergeKeptLists(parseList(rawList) ?? [], parseList(rawPins) ?? [], readRemoved()),
+  };
 }
 
 function storedCount(raw: string | null): number {
@@ -127,14 +172,16 @@ export function useMarketRadarList() {
   const dirty = useRef(false);
   const publish = useRef(false);
   const fromServer = useRef(false);
+  const companiesRef = useRef(companies);
+  companiesRef.current = companies;
 
   useEffect(() => {
     let alive = true;
-    const rawLocal = window.localStorage.getItem(STORAGE_KEY);
-    const local = parseList(rawLocal);
-    const localKept = local ? withoutRemoved(local) : null;
+    const durable = readDurable();
+    const localKept = durable.present ? durable.companies : null;
     if (localKept) {
-      if (!local || storedCount(rawLocal) > localKept.length) publish.current = true;
+      const rawLocal = window.localStorage.getItem(STORAGE_KEY);
+      if (rawLocal == null || storedCount(rawLocal) > localKept.length) publish.current = true;
       setCompanies(localKept);
     }
 
@@ -147,7 +194,11 @@ export function useMarketRadarList() {
         if (payload.saved) {
           const cleaned = withoutRemoved(parseCompanies(payload.companies));
           const incoming = Array.isArray(payload.companies) ? payload.companies.length : 0;
-          const merged = localKept ? unionPinned(localKept, cleaned) : cleaned;
+          const merged = mergeKeptLists(
+            localKept ? unionPinned(localKept, cleaned) : cleaned,
+            readPins(),
+            readRemoved(),
+          );
           const serverSymbols = new Set(cleaned.map((item) => item.symbol));
           if (incoming > cleaned.length || merged.some((item) => !serverSymbols.has(item.symbol))) publish.current = true;
           fromServer.current = true;
@@ -172,15 +223,23 @@ export function useMarketRadarList() {
 
   useEffect(() => {
     if (!ready) return;
+    const locked = mergeKeptLists(companies, readDurable().companies, readRemoved());
+    if (!sameCompanies(locked, companies)) {
+      publish.current = true;
+      setCompanies(locked);
+      return;
+    }
     if (publish.current || fromServer.current) {
       try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(companies));
+        const payload = JSON.stringify(locked);
+        window.localStorage.setItem(STORAGE_KEY, payload);
+        window.localStorage.setItem(PINS_KEY, payload);
       } catch {
         /* quota / private mode */
       }
     }
     if (!publish.current) return;
-    void saveFollowed(companies).catch(() => {
+    void saveFollowed(locked).catch(() => {
       /* keep the local copy until the server is reachable again */
     });
   }, [companies, ready]);
@@ -195,19 +254,27 @@ export function useMarketRadarList() {
     if (removed.delete(next.symbol)) writeRemoved(removed);
     dirty.current = true;
     publish.current = true;
-    setCompanies((current) => {
-      const existing = current.find((item) => item.symbol === next.symbol);
-      if (options?.keepOrder) {
-        if (!existing) return [...current, next];
-        if (existing.symbolName === next.symbolName) return current;
-        return current.map((item) => (item.symbol === next.symbol ? next : item));
-      }
-      const rest = current.filter((item) => item.symbol !== next.symbol);
-      if (current[0]?.symbol === next.symbol && current[0]?.symbolName === next.symbolName) {
-        return current;
-      }
-      return [next, ...rest];
-    });
+    const current = companiesRef.current;
+    const existing = current.find((item) => item.symbol === next.symbol);
+    let nextList: RadarCompany[];
+    if (existing && options?.keepOrder) {
+      nextList =
+        existing.symbolName === next.symbolName
+          ? current
+          : current.map((item) => (item.symbol === next.symbol ? next : item));
+    } else if (current[0]?.symbol === next.symbol && current[0]?.symbolName === next.symbolName) {
+      nextList = current;
+    } else {
+      nextList = [next, ...current.filter((item) => item.symbol !== next.symbol)];
+    }
+    const locked = mergeKeptLists(nextList, readDurable().companies, readRemoved());
+    writePins(locked);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(locked));
+    } catch {
+      /* the pin list still restores the stocks on the next visit */
+    }
+    setCompanies(locked);
   }, []);
 
   const removeCompany = useCallback((symbol: string) => {
@@ -217,7 +284,18 @@ export function useMarketRadarList() {
     writeRemoved(removed);
     dirty.current = true;
     publish.current = true;
-    setCompanies((current) => current.filter((item) => item.symbol !== ticker));
+    const locked = mergeKeptLists(
+      companiesRef.current.filter((item) => item.symbol !== ticker),
+      readDurable().companies,
+      removed,
+    );
+    writePins(locked);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(locked));
+    } catch {
+      /* the pin list still restores the stocks on the next visit */
+    }
+    setCompanies(locked);
   }, []);
 
   return { companies, addCompany, removeCompany, ready };

@@ -8,7 +8,7 @@ from app.models.screener import normalize_tasi_symbol
 from app.services.shariah import is_debt_instrument, is_prohibited, is_unlisted_symbol
 
 _DEFAULT_PATH = Path("data/followed.json")
-_MAX_SYMBOLS = 40
+_MAX_SYMBOLS = 500
 
 
 class FollowedCompanies:
