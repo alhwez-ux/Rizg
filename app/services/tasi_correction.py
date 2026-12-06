@@ -2,6 +2,8 @@
 
 Missing volume, EMA history, institutional flow, or block prints stay silent.
 The index is never marked safe until twenty measured closes exist.
+An approach alert needs two independent signs at a developed swing high.
+A confirmed correction needs price weakness plus a second down close or leader outflow.
 """
 
 from __future__ import annotations
@@ -181,6 +183,19 @@ def _baseline_vwap(closes: list[float], volumes: list[float]) -> float | None:
     return sum(close * volume for close, volume in zip(window_closes, window_volumes)) / total
 
 
+def _meaningful_peaks(closes: list[float], volumes: list[float]) -> bool:
+    """Three rising closes on fading volume, and a climb large enough to be a swing."""
+
+    if len(closes) < 4 or len(volumes) < 4:
+        return False
+    if not (closes[-1] > closes[-2] > closes[-3] and volumes[-1] < volumes[-2] < volumes[-3]):
+        return False
+    base = closes[-4]
+    if base <= 0:
+        return False
+    return (closes[-1] - base) / base >= _STRONG
+
+
 def _index_cooling(closes: list[float]) -> bool:
     if len(closes) < 4:
         return False
@@ -283,7 +298,7 @@ def classify_tasi_index(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     change = ((last - previous) / previous) * 100.0 if previous else None
     reasons: list[str] = []
 
-    peaks = closes[-1] > closes[-2] > closes[-3] and volumes[-1] < volumes[-2] < volumes[-3]
+    peaks = _meaningful_peaks(closes, volumes)
     prior_high = max(closes[-21:-1]) if len(closes) >= 4 else None
     at_swing_high = prior_high is not None and last >= prior_high * (1 - _TOUCH) and last <= prior_high * (1 + _TOUCH)
     atr = _close_atr(closes)
@@ -356,6 +371,9 @@ def classify_tasi_index(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     structural = fortnight_down and drawdown >= 0.03 and ema_now is not None and last < ema_now
 
     state: str | None = None
+    approach_signs = sum(1 for flag in (peaks, cooling, stretched) if flag)
+    confirmed_break = support_break and two_down and heavy_out
+    confirmed_structure = structural and (two_down or heavy_out)
     if strong and tested_zone and improving and not late and not fortnight_down:
         state = STATE_REBOUND
         reasons.append(REASON_CANDLE)
@@ -375,13 +393,17 @@ def classify_tasi_index(snapshot: dict[str, Any]) -> dict[str, Any] | None:
             reasons.append(REASON_BREADTH)
         if leaders["blocks"] >= 1:
             reasons.append(REASON_BLOCKS)
-    elif (support_break and two_down and heavy_out) or structural:
+    elif confirmed_break or confirmed_structure:
         state = STATE_CONFIRMED
-        if support_break and two_down and heavy_out:
+        if confirmed_break:
             reasons.extend([REASON_SUPPORT, REASON_TWO_DOWN, REASON_OUTFLOW])
         if structural:
             reasons.append(REASON_FORTNIGHT)
-    elif at_swing_high and (peaks or cooling or stretched):
+            if two_down and not confirmed_break:
+                reasons.append(REASON_TWO_DOWN)
+            if heavy_out and not confirmed_break:
+                reasons.append(REASON_OUTFLOW)
+    elif len(closes) >= 20 and at_swing_high and approach_signs >= 2:
         state = STATE_APPROACH
         reasons.append(REASON_HIGH)
         if peaks:

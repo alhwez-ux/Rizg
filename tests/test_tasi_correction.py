@@ -31,18 +31,21 @@ def _leaders(net: str) -> list[dict]:
     return rows
 
 
-def test_rising_peaks_with_fading_volume_are_an_approach() -> None:
+def test_a_short_fading_rise_is_not_an_index_alert() -> None:
     row = classify_tasi_index(
         {
             "history": _history([100, 101, 102, 103], [400_000, 300_000, 200_000, 100_000]),
         }
     )
+    assert row is None or row["alert"] is False
+
+
+def test_a_single_session_drop_is_not_a_confirmed_correction() -> None:
+    closes = [110.0] * 20 + [106.0]
+    row = classify_tasi_index({"history": _history(closes)})
     assert row is not None
-    assert row["state"] == STATE_APPROACH
-    assert row["alert"] is True
-    assert "قمم صاعدة بأحجام متناقصة" in row["reasons"]
-    assert row["level"] == 102.0
-    assert abs(row["level"] - row["value"]) / row["value"] < 0.05
+    assert row["state"] != STATE_CONFIRMED
+    assert row["alert"] is False
 
 
 def test_fresh_break_of_ema20_is_not_an_approach_from_the_highs() -> None:
