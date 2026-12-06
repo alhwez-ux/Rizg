@@ -63,7 +63,6 @@ export function dataCompleteness(symbol: string, report: CompletenessReading | n
   const sheet = financialSheetGaps(symbol);
   missing.push(...sheet);
   if (!missing.length) return null;
-  const ticker = symbol.trim().toUpperCase();
-  const label = sheet.length > 0 ? `${ticker} ناقص` : "بيانات ناقصة";
+  const label = sheet.length > 0 ? "ناقص" : "بيانات ناقصة";
   return { label, title: `ناقص: ${missing.join("، ")}` };
 }

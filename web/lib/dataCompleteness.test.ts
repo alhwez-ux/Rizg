@@ -22,11 +22,11 @@ assert.deepEqual(financialSheetGaps("4147"), ["مكرر الربحية", "دين
 assert.deepEqual(financialSheetGaps("6012"), ["مكرر الربحية", "دين الفائدة", "صافي الدخل"]);
 
 const reedan = dataCompleteness("6012", complete);
-assert.equal(reedan?.label, "6012 ناقص");
+assert.equal(reedan?.label, "ناقص");
 assert.equal(reedan?.title, "ناقص: مكرر الربحية، دين الفائدة، صافي الدخل");
 
 const cgs = dataCompleteness("4147", complete);
-assert.equal(cgs?.label, "4147 ناقص");
+assert.equal(cgs?.label, "ناقص");
 assert.equal(cgs?.title, "ناقص: مكرر الربحية، دين الفائدة، صافي الدخل");
 
 const partial = dataCompleteness("1120", {
@@ -58,7 +58,7 @@ const held = dataCompleteness("1120", { ...complete, session_high: null, book_hi
 assert.equal(held, null);
 
 const maharah = dataCompleteness("1831", complete);
-assert.equal(maharah?.label, "1831 ناقص");
+assert.equal(maharah?.label, "ناقص");
 assert.match(maharah?.title ?? "", /مكرر الربحية/);
 assert.match(maharah?.title ?? "", /صافي الدخل/);
 assert.doesNotMatch(maharah?.title ?? "", /دين الفائدة/);
