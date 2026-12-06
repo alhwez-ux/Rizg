@@ -1,6 +1,6 @@
-"""Immediate intraday alert when a stock is up at least 3% with elevated liquidity.
+"""Immediate intraday alert when a stock is up at least 2.5% with elevated liquidity.
 
-Block prints are not required. Relative volume of 1.5x qualifies on its own.
+Block prints are not required. Relative volume of 1.3x qualifies on its own.
 When those prints and the explicit flow fields are missing, a volume-versus-average
 multiple or a strong positive flow reading is enough, and a name is never dropped
 only because the block tape is empty.
@@ -15,8 +15,8 @@ from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import classified_status, company_name_for, is_debt_instrument, is_prohibited, shariah_label
 from app.services.tasi_clock import TASI_TZ
 
-MIN_CHANGE = 3.0
-MIN_RVOL = 1.5
+MIN_CHANGE = 2.5
+MIN_RVOL = 1.3
 FLOW_SHARE_MIN = 0.62
 COOLDOWN_SECONDS = 15 * 60
 
@@ -104,7 +104,7 @@ class SurgeCooldown:
 
 
 def _elevated_liquidity(row: dict[str, Any]) -> tuple[float | None, str | None]:
-    """1.5x relative volume, or a buy-side flow surge when the block tape is not required."""
+    """1.3x relative volume, or a buy-side flow surge when the block tape is not required."""
 
     multiple = _relative_volume(row)
     if multiple is not None and multiple >= MIN_RVOL:

@@ -139,6 +139,34 @@ def test_parse_spark_bars_keeps_main_market_sessions_before_today() -> None:
     assert all(row["symbol"] != "9510" for row in quotes)
 
 
+def test_spark_quote_keeps_the_official_day_range() -> None:
+    stamp = int(datetime(2026, 12, 6, 12, tzinfo=_RIYADH).timestamp())
+    payload = {
+        "spark": {
+            "result": [
+                {
+                    "symbol": "6012.SR",
+                    "response": [
+                        {
+                            "meta": {
+                                "regularMarketDayHigh": 13.49,
+                                "regularMarketDayLow": 12.88,
+                                "regularMarketOpen": 13.06,
+                            },
+                            "timestamp": [stamp],
+                            "indicators": {"quote": [{"close": [13.29], "high": [13.06], "low": [13.03], "open": [13.06], "volume": [1000]}]},
+                        }
+                    ],
+                }
+            ]
+        }
+    }
+    _bars, quotes = parse_spark_market(payload, today=date(2026, 12, 6), sessions=5)
+    assert quotes[0]["high"] == 13.49
+    assert quotes[0]["low"] == 12.88
+    assert quotes[0]["open"] == 13.06
+
+
 def test_missing_daily_close_uses_regular_market_price() -> None:
     sunday = int(datetime(2026, 10, 4, 12, 0, tzinfo=_RIYADH).timestamp())
     monday = int(datetime(2026, 10, 5, 12, 0, tzinfo=_RIYADH).timestamp())

@@ -843,18 +843,14 @@ class TickChartFeed:
             report["vwap"] = session_vwap
         report["session_open"] = None if stale_tape else _json_number(stored.get("open"))
         report["book_open"] = _json_number(stored.get("open")) or self._history_open(ticker)
-        report["session_high"] = None if stale_tape else (_json_number(stored.get("high")) or _json_number(levels.session_high))
-        report["session_low"] = None if stale_tape else (_json_number(stored.get("low")) or _json_number(levels.session_low))
-        report["book_high"] = (
-            _json_number(stored.get("high"))
-            or _json_number(levels.session_high)
-            or self._history_quote(ticker, "high")
-        )
-        report["book_low"] = (
-            _json_number(stored.get("low"))
-            or _json_number(levels.session_low)
-            or self._history_quote(ticker, "low")
-        )
+        level_high = None if stale_tape else _json_number(levels.session_high)
+        level_low = None if stale_tape else _json_number(levels.session_low)
+        day_high = _json_number(stored.get("high")) or level_high
+        day_low = _json_number(stored.get("low")) or level_low
+        report["session_high"] = day_high
+        report["session_low"] = day_low
+        report["book_high"] = day_high or self._history_quote(ticker, "high")
+        report["book_low"] = day_low or self._history_quote(ticker, "low")
         report["book_change"] = change if change is not None else _json_number(stored.get("change_percent"))
         report.update(self._ichimoku_fields(ticker, stored))
         return report
@@ -1983,10 +1979,8 @@ class TickChartFeed:
         if phase not in {"preopen", "open", "auction"}:
             return
         today = self._quotes.session_last(ticker)
-        if today is not None and self._quotes.previous_session_close(ticker, today) is not None:
-            return
         now = time.monotonic()
-        gap = 4 if phase in {"preopen", "open", "auction"} else 45
+        gap = 45.0 if today is not None else 4.0
         if now - self._symbol_quote_at.get(ticker, 0.0) < gap:
             return
         self._symbol_quote_at[ticker] = now

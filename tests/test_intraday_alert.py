@@ -29,10 +29,10 @@ def test_three_percent_with_relative_volume_alerts_the_live_print() -> None:
     assert "(1120)" in notice["message"]
 
 
-def test_the_trigger_rejects_a_move_under_three_percent_or_thin_volume() -> None:
-    assert classify_intraday_surge(_row(change=2.99, volume_ratio=4.0)) is None
-    assert classify_intraday_surge(_row(change=3.0, volume_ratio=1.49)) is None
-    assert classify_intraday_surge(_row(change=3.0, volume_ratio=1.5)) is not None
+def test_the_trigger_rejects_a_move_under_the_early_threshold_or_thin_volume() -> None:
+    assert classify_intraday_surge(_row(change=2.49, volume_ratio=4.0)) is None
+    assert classify_intraday_surge(_row(change=2.5, volume_ratio=1.29)) is None
+    assert classify_intraday_surge(_row(change=2.5, volume_ratio=1.3)) is not None
 
 
 def test_missing_block_and_flow_fields_still_use_the_volume_baseline() -> None:

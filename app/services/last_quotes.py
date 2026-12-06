@@ -110,6 +110,7 @@ class LastQuoteBook:
                         row["volume"] = prev_volume
                 elif row.get("volume") is None and previous.get("volume") is not None:
                     row["volume"] = previous["volume"]
+                _fit_session_range(row, previous, number, new_session=new_session)
                 self._quotes[ticker] = row
                 bars = list(self._history.get(ticker) or [])
                 if bars and str(bars[-1].get("date")) == day:
@@ -367,6 +368,44 @@ class LastQuoteBook:
         tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self._path)
         self._dirty = False
+
+
+_RANGE_BAND = 0.10
+
+
+def _plausible_session_print(value: float | None, price: float | None) -> bool:
+    if value is None or value <= 0:
+        return False
+    if price is None or price <= 0:
+        return True
+    return price * (1 - _RANGE_BAND) <= value <= price * (1 + _RANGE_BAND)
+
+
+def _fit_session_range(row: dict[str, Any], previous: dict[str, Any], price: float, *, new_session: bool) -> None:
+    """Keep the widest same-session high and low. A print far from the last price is dropped."""
+
+    kept_high = None if new_session else _positive(previous.get("high"))
+    kept_low = None if new_session else _positive(previous.get("low"))
+    high = _session_extreme(_positive(row.get("high")), kept_high, price, higher=True)
+    low = _session_extreme(_positive(row.get("low")), kept_low, price, higher=False)
+    if high is None:
+        row.pop("high", None)
+    else:
+        row["high"] = high
+    if low is None:
+        row.pop("low", None)
+    else:
+        row["low"] = low
+
+
+def _session_extreme(incoming: float | None, kept: float | None, price: float, *, higher: bool) -> float | None:
+    published = [value for value in (incoming, kept) if value is not None and value > 0]
+    if not published:
+        return None
+    values = [value for value in (*published, price) if _plausible_session_print(value, price)]
+    if not values:
+        return None
+    return max(values) if higher else min(values)
 
 
 def _close_row(item: dict[str, Any]) -> tuple[str, float | None, dict[str, Any]]:

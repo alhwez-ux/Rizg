@@ -52,8 +52,8 @@ function money(value: number | null | undefined): string {
 }
 
 const heldOpens = new Map<string, number>();
-const heldHighs = new Map<string, { value: number; live: boolean }>();
-const heldLows = new Map<string, { value: number; live: boolean }>();
+const heldHighs = new Map<string, number>();
+const heldLows = new Map<string, number>();
 
 function positivePrice(value: number | null | undefined): number | null {
   if (value == null || !Number.isFinite(value) || value <= 0) return null;
@@ -68,34 +68,35 @@ function shownOpen(symbol: string, report: LiveRadarReport | null): number | nul
   return next ?? heldOpens.get(symbol) ?? null;
 }
 
-const HIGH_BAND = 0.1;
+const RANGE_BAND = 0.1;
 
-function plausibleHigh(value: number | null, anchors: number[]): number | null {
+function inSessionBand(value: number | null, price: number | null): number | null {
   if (value == null) return null;
-  if (!anchors.length) return value;
-  const ceiling = Math.max(...anchors) * (1 + HIGH_BAND);
-  const floor = Math.min(...anchors) * (1 - HIGH_BAND);
-  if (value > ceiling || value < floor) return null;
+  if (price == null) return value;
+  if (value > price * (1 + RANGE_BAND) || value < price * (1 - RANGE_BAND)) return null;
   return value;
 }
 
-function shownLevel(
+function shownExtreme(
   symbol: string,
-  live: number | null,
-  book: number | null,
-  held: Map<string, { value: number; live: boolean }>,
+  candidates: Array<number | null>,
+  price: number | null,
+  held: Map<string, number>,
+  pick: "high" | "low",
 ): number | null {
-  if (live != null) {
-    held.set(symbol, { value: live, live: true });
-    return live;
+  const accepted = candidates
+    .map((value) => inSessionBand(value, price))
+    .filter((value): value is number => value != null);
+  const next = accepted.length ? (pick === "high" ? Math.max(...accepted) : Math.min(...accepted)) : null;
+  const previous = inSessionBand(held.get(symbol) ?? null, price);
+  const value =
+    next == null ? previous : previous == null ? next : pick === "high" ? Math.max(next, previous) : Math.min(next, previous);
+  if (value == null) {
+    held.delete(symbol);
+    return null;
   }
-  const previous = held.get(symbol);
-  if (previous?.live) return previous.value;
-  if (book != null) {
-    held.set(symbol, { value: book, live: false });
-    return book;
-  }
-  return previous?.value ?? null;
+  held.set(symbol, value);
+  return value;
 }
 
 function quotedPrice(value: number | null): number | null {
@@ -214,18 +215,24 @@ function FollowedStockRow({
   const dash = pending ? "…" : "—";
   const openPrice = shownOpen(company.symbol, report);
   const currentPrice = positivePrice(report?.last_price);
-  const lowCandidate = positivePrice(report?.session_low) ?? positivePrice(report?.book_low);
-  const highAnchors = [openPrice, currentPrice, lowCandidate].filter((value): value is number => value != null);
-  const sessionHigh = plausibleHigh(positivePrice(report?.session_high), highAnchors);
-  const bookHigh = plausibleHigh(positivePrice(report?.book_high), highAnchors);
-  const heldHigh = heldHighs.get(company.symbol);
-  if (heldHigh && highAnchors.length && plausibleHigh(heldHigh.value, highAnchors) == null) heldHighs.delete(company.symbol);
-  const guardedHigh = shownLevel(company.symbol, sessionHigh, bookHigh, heldHighs);
-  const highPrice = guardedHigh ?? (highAnchors.length ? Math.max(...highAnchors) : null);
-  const lowPrice = shownLevel(company.symbol, positivePrice(report?.session_low), positivePrice(report?.book_low), heldLows);
-  const changePercent = openToCurrentPercent(openPrice, currentPrice);
-  const priceTone = percentTone(changePercent);
-  const changeTone = priceTone;
+  const highPrice = shownExtreme(
+    company.symbol,
+    [positivePrice(report?.session_high), positivePrice(report?.book_high), currentPrice],
+    currentPrice,
+    heldHighs,
+    "high",
+  );
+  const lowPrice = shownExtreme(
+    company.symbol,
+    [positivePrice(report?.session_low), positivePrice(report?.book_low), currentPrice],
+    currentPrice,
+    heldLows,
+    "low",
+  );
+  const quotedChange = report?.change_percent ?? report?.book_change ?? null;
+  const changePercent = quotedChange != null && Number.isFinite(quotedChange) ? quotedChange : null;
+  const priceTone = percentTone(openToCurrentPercent(openPrice, currentPrice));
+  const changeTone = percentTone(changePercent);
   const openRow = () => onOpen({ symbol: company.symbol, name });
   const onRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
     if (clickedGridLine(event.target, event.clientX, event.clientY)) return;

@@ -35,6 +35,55 @@ def _feed(tmp_path: Path) -> TickChartFeed:
     )
 
 
+def test_a_partial_session_range_widens_and_an_outlier_high_is_dropped(tmp_path: Path) -> None:
+    book = LastQuoteBook(tmp_path / "range.json")
+    day = date(2026, 12, 6)
+    book.apply_closes(
+        [
+            {
+                "symbol": "6012",
+                "last_price": 13.06,
+                "high": 13.06,
+                "low": 13.03,
+                "open": 13.06,
+                "session_date": day,
+                "change_percent": -0.23,
+            }
+        ]
+    )
+    book.apply_closes(
+        [
+            {
+                "symbol": "6012",
+                "last_price": 13.29,
+                "high": 16.28,
+                "low": 12.88,
+                "session_date": day,
+                "change_percent": 0.93,
+            }
+        ]
+    )
+    row = book.get("6012") or {}
+    assert row["high"] == 13.29
+    assert row["low"] == 12.88
+    assert row["open"] == 13.06
+    assert row["change_percent"] == 0.93
+    book.apply_closes(
+        [
+            {
+                "symbol": "6012",
+                "last_price": 13.20,
+                "high": 13.49,
+                "low": 13.10,
+                "session_date": day,
+            }
+        ]
+    )
+    widened = book.get("6012") or {}
+    assert widened["high"] == 13.49
+    assert widened["low"] == 12.88
+
+
 def test_public_quotes_fill_price_and_session_value(tmp_path: Path) -> None:
     feed = _feed(tmp_path)
 

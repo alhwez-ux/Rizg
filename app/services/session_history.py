@@ -147,6 +147,7 @@ def parse_spark_market(
                 "prev_close": prev,
                 "change_percent": change,
                 "session_date": date.fromisoformat(last["date"]),
+                **_session_ohlc(last, meta),
             }
         )
     return bars, quotes
@@ -183,6 +184,7 @@ def parse_live_prints(payload: dict[str, Any], *, today: date | None = None) -> 
                 "prev_close": prev,
                 "change_percent": change,
                 "session_date": cutoff,
+                **_session_ohlc({}, meta),
             }
         )
     return rows
@@ -492,6 +494,17 @@ def parse_chart_ohlc(payload: dict[str, Any], *, limit: int = 120) -> list[dict[
         series.sort(key=lambda row: str(row.get("date") or ""))
         rows.extend(series[-max(1, limit) :])
     return rows
+
+
+def _session_ohlc(bar: dict[str, Any], meta: dict[str, Any]) -> dict[str, float]:
+    """Official session open/high/low. Meta is the live day range; the bar fills gaps."""
+
+    fields = {
+        "open": _positive(meta.get("regularMarketOpen")) or _positive(bar.get("open")),
+        "high": _positive(meta.get("regularMarketDayHigh")) or _positive(bar.get("high")),
+        "low": _positive(meta.get("regularMarketDayLow")) or _positive(bar.get("low")),
+    }
+    return {key: value for key, value in fields.items() if value is not None}
 
 
 def _ohlc_row(
