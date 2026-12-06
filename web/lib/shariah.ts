@@ -9,6 +9,11 @@ const PURE_DEBT_RATIO = 0.12;
 const PURE_IMPURE_INCOME = 0.005;
 
 const BY_SYMBOL = new Map(TASI_COMPLIANCE_UNIVERSE.map((item) => [item.symbol, item]));
+const UNLISTED_SYMBOLS = new Set(["4701"]);
+
+export function isUnlistedSymbol(symbol: string): boolean {
+  return UNLISTED_SYMBOLS.has(symbol.trim().toUpperCase());
+}
 
 export function classifyShariah(
   item: Pick<UniverseStock, "currentStatus" | "debtRatio" | "impureIncomeRatio"> & {
@@ -49,14 +54,14 @@ export function isDebtInstrument(symbol: string, name?: string | null, sector?: 
 }
 
 export function isBlockedSymbol(symbol: string, status?: string | null, name?: string | null): boolean {
-  if (isProhibitedStock(symbol) || isDebtInstrument(symbol, name)) return true;
+  if (isUnlistedSymbol(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol, name)) return true;
   const raw = (status ?? "").trim();
   const upper = raw.toUpperCase();
   return upper === "PROHIBITED" || upper === "HARAM" || raw === "محرم" || raw === "محرّم";
 }
 
 export function passesShariahFilter(symbol: string, mode: ShariahFilter): boolean {
-  if (isProhibitedStock(symbol) || isDebtInstrument(symbol)) return false;
+  if (isUnlistedSymbol(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol)) return false;
   if (mode === "pure") return isPureStock(symbol);
   return true;
 }

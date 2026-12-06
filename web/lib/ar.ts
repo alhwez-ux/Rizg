@@ -334,6 +334,7 @@ export const ar = {
   followedColLow: "أدنى سعر",
   followedColIchimoku: "الأشيميكو",
   followedColDirection: "التوجيه",
+  followedRemove: "حذف",
   marketRadarHint: "شركات المتابعة تُحفظ على حسابك وتظهر على أي جهاز بدون إعادة إدخال",
   tabsTitle: "رادار السيولة وفرص السوق-رزق",
   tabsWelcome: "افتح اللوحة من الجوال أو الكمبيوتر. التحديث لحظي من السحابة دون الحاجة لجهازك المنزلي.",

@@ -24,9 +24,9 @@ def is_tasi_main_symbol(value: str) -> bool:
     ticker = str(value or "").strip().translate(_ARABIC_DIGITS).upper()
     if not _MAIN_MARKET_RE.fullmatch(ticker):
         return False
-    from app.services.shariah import is_debt_instrument
+    from app.services.shariah import is_debt_instrument, is_unlisted_symbol
 
-    return not is_debt_instrument(ticker)
+    return not is_debt_instrument(ticker) and not is_unlisted_symbol(ticker)
 
 
 class WatchlistItemIn(BaseModel):

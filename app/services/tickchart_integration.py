@@ -27,7 +27,7 @@ from app.services.broadcaster import ConnectionManager
 from app.services.liquidity_engine import LiquidityRadarEngine
 from app.services.screener import ScreenerService
 from app.services.alert_stamp import AlertEmitClock
-from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, sector_for
+from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, is_unlisted_symbol, sector_for
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
 from app.services.tickchart_tape import SymbolTape, parse_book_levels
 from app.services.explosive_momentum import evaluate_explosive, inputs_from_snapshot
@@ -3012,7 +3012,11 @@ def _session_book_mode(quotes: LastQuoteBook, symbol: str) -> str:
 
 
 def _without_prohibited(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [row for row in rows if not is_prohibited(str(row.get("symbol") or ""))]
+    return [
+        row
+        for row in rows
+        if not is_unlisted_symbol(str(row.get("symbol") or "")) and not is_prohibited(str(row.get("symbol") or ""))
+    ]
 
 
 def _visible_notices(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -3022,7 +3026,7 @@ def _visible_notices(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for row in rows:
         symbol = str(row.get("symbol") or "")
         name = str(row.get("name") or "")
-        if is_prohibited(symbol) or is_debt_instrument(symbol, name):
+        if is_unlisted_symbol(symbol) or is_prohibited(symbol) or is_debt_instrument(symbol, name):
             continue
         visible.append(row)
     return visible

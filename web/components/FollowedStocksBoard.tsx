@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
 import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { gradeBadgeClass } from "@/components/GradeBadge";
@@ -66,6 +66,17 @@ function shownOpen(symbol: string, report: LiveRadarReport | null): number | nul
   const next = live ?? book;
   if (next != null) heldOpens.set(symbol, next);
   return next ?? heldOpens.get(symbol) ?? null;
+}
+
+const HIGH_BAND = 0.1;
+
+function plausibleHigh(value: number | null, anchors: number[]): number | null {
+  if (value == null) return null;
+  if (!anchors.length) return value;
+  const ceiling = Math.max(...anchors) * (1 + HIGH_BAND);
+  const floor = Math.min(...anchors) * (1 - HIGH_BAND);
+  if (value > ceiling || value < floor) return null;
+  return value;
 }
 
 function shownLevel(
@@ -169,14 +180,27 @@ function Cell({ children, className = "" }: { children: ReactNode; className?: s
   return <td className={`${CELL} ${className}`}>{children}</td>;
 }
 
+function clickedGridLine(target: EventTarget | null, clientX: number, clientY: number): boolean {
+  if (!(target instanceof Element)) return false;
+  const cell = target.closest("th, td");
+  if (!cell) return false;
+  const rect = cell.getBoundingClientRect();
+  const x = clientX - rect.left;
+  const y = clientY - rect.top;
+  const edge = 7;
+  return x <= edge || y <= edge || rect.width - x <= edge || rect.height - y <= edge;
+}
+
 function FollowedStockRow({
   company,
   grade,
   onOpen,
+  onRemove,
 }: {
   company: FollowedCompany;
   grade: FinancialGrade | null;
   onOpen: (company: { symbol: string; name: string }) => void;
+  onRemove: (symbol: string) => void;
 }) {
   const { data, loading } = useLiveRadar(company.symbol);
   const report = useHeldReport(company.symbol, data?.analysis ?? null);
@@ -190,18 +214,29 @@ function FollowedStockRow({
   const dash = pending ? "…" : "—";
   const openPrice = shownOpen(company.symbol, report);
   const currentPrice = positivePrice(report?.last_price);
-  const highPrice = shownLevel(company.symbol, positivePrice(report?.session_high), positivePrice(report?.book_high), heldHighs);
+  const lowCandidate = positivePrice(report?.session_low) ?? positivePrice(report?.book_low);
+  const highAnchors = [openPrice, currentPrice, lowCandidate].filter((value): value is number => value != null);
+  const sessionHigh = plausibleHigh(positivePrice(report?.session_high), highAnchors);
+  const bookHigh = plausibleHigh(positivePrice(report?.book_high), highAnchors);
+  const heldHigh = heldHighs.get(company.symbol);
+  if (heldHigh && highAnchors.length && plausibleHigh(heldHigh.value, highAnchors) == null) heldHighs.delete(company.symbol);
+  const guardedHigh = shownLevel(company.symbol, sessionHigh, bookHigh, heldHighs);
+  const highPrice = guardedHigh ?? (highAnchors.length ? Math.max(...highAnchors) : null);
   const lowPrice = shownLevel(company.symbol, positivePrice(report?.session_low), positivePrice(report?.book_low), heldLows);
   const changePercent = openToCurrentPercent(openPrice, currentPrice);
   const priceTone = percentTone(changePercent);
   const changeTone = priceTone;
   const openRow = () => onOpen({ symbol: company.symbol, name });
+  const onRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
+    if (clickedGridLine(event.target, event.clientX, event.clientY)) return;
+    openRow();
+  };
 
   return (
     <tr
       data-followed-row={company.symbol}
       tabIndex={0}
-      onClick={openRow}
+      onClick={onRowClick}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
@@ -236,6 +271,20 @@ function FollowedStockRow({
       </Cell>
       <Cell>{pending ? dash : <IchimokuMark report={report} />}</Cell>
       <Cell>{pending || !report ? dash : <GuidanceBadge report={report} />}</Cell>
+      <Cell>
+        <button
+          type="button"
+          aria-label={`${ar.followedRemove} ${name}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove(company.symbol);
+          }}
+          onKeyDown={(event) => event.stopPropagation()}
+          className="inline-flex items-center rounded-full border border-rose-400/70 px-2 py-0.5 text-[11px] font-bold text-rose-100 transition hover:border-rose-200 hover:bg-rose-500/20 hover:text-white"
+        >
+          {ar.followedRemove}
+        </button>
+      </Cell>
     </tr>
   );
 }
@@ -244,10 +293,12 @@ export function FollowedStocksBoard({
   companies,
   emptyLabel,
   onOpen,
+  onRemove,
 }: {
   companies: FollowedCompany[];
   emptyLabel: string;
   onOpen: (company: { symbol: string; name: string }) => void;
+  onRemove: (symbol: string) => void;
 }) {
   const [sessionLive, setSessionLive] = useState(() => isTasiLiveSession());
   const [gridLines, toggleGridLines] = useGridLines();
@@ -260,23 +311,21 @@ export function FollowedStocksBoard({
 
   return (
     <section className="space-y-3 text-start" data-followed-board data-grid={gridLines ? "on" : "off"}>
-      <div className="text-center">
-        <button
-          type="button"
-          aria-pressed={gridLines}
-          onClick={toggleGridLines}
-          className="mt-2 inline-flex items-center rounded-full border border-zinc-600 px-3 py-1 text-[12px] font-bold text-zinc-200 transition hover:border-zinc-400 hover:text-white"
-        >
-          {gridLines ? ar.followedGridHide : ar.followedGridShow}
-        </button>
-      </div>
       {companies.length === 0 ? (
         <p className="text-center text-sm text-zinc-500">{emptyLabel}</p>
       ) : (
         <div className="w-full max-w-none overflow-x-hidden">
-          <table className="w-full max-w-none table-fixed border-collapse text-start">
+          <table
+            className="w-full max-w-none table-fixed border-collapse text-start"
+            onClick={(event) => {
+              if (!clickedGridLine(event.target, event.clientX, event.clientY)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              toggleGridLines();
+            }}
+          >
             <colgroup>
-              <col className="w-[16%]" />
+              <col className="w-[14%]" />
               <col className="w-[8%]" />
               <col className="w-[8%]" />
               <col className="w-[9%]" />
@@ -284,8 +333,9 @@ export function FollowedStocksBoard({
               <col className="w-[9%]" />
               <col className="w-[9%]" />
               <col className="w-[9%]" />
-              <col className="w-[12%]" />
-              <col className="w-[11%]" />
+              <col className="w-[10%]" />
+              <col className="w-[9%]" />
+              <col className="w-[6%]" />
             </colgroup>
             <thead>
               <tr className="text-[11px] font-bold text-zinc-300">
@@ -299,6 +349,7 @@ export function FollowedStocksBoard({
                 <th className={`${CELL} text-start font-bold`}>{ar.followedColLow}</th>
                 <th className={`${CELL} text-start font-bold`}>{ar.followedColIchimoku}</th>
                 <th className={`${CELL} text-start font-bold`}>{ar.followedColDirection}</th>
+                <th className={`${CELL} text-start font-bold`}>{ar.followedRemove}</th>
               </tr>
             </thead>
             <tbody>
@@ -308,6 +359,7 @@ export function FollowedStocksBoard({
                   company={company}
                   grade={grades.get(company.symbol.trim().toUpperCase()) ?? null}
                   onOpen={onOpen}
+                  onRemove={onRemove}
                 />
               ))}
             </tbody>

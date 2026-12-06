@@ -16,7 +16,55 @@ import {
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
-const TOAST_MS = 6000;
+const DISMISS_KEY = "rizg-dismissed-alerts";
+
+function readDismissed(): Set<string> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(DISMISS_KEY) || "[]") as unknown;
+    return new Set(Array.isArray(raw) ? raw.map((item) => String(item)) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function rememberDismissed(id: string): void {
+  const dismissed = readDismissed();
+  dismissed.add(id);
+  try {
+    window.localStorage.setItem(DISMISS_KEY, JSON.stringify([...dismissed].slice(-200)));
+  } catch {
+    /* the alert stays closed for this visit */
+  }
+}
+
+function playBreakoutCue(): void {
+  const AudioCtx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+  const ctx = new AudioCtx();
+  const tone = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const start = ctx.currentTime;
+  tone.type = "sine";
+  tone.frequency.setValueAtTime(880, start);
+  tone.frequency.exponentialRampToValueAtTime(1320, start + 0.12);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(0.08, start + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+  tone.connect(gain);
+  gain.connect(ctx.destination);
+  tone.start(start);
+  tone.stop(start + 0.3);
+  tone.onended = () => {
+    void ctx.close();
+  };
+  void ctx.resume().catch(() => {
+    /* the browser keeps audio blocked until a gesture */
+  });
+  } catch {
+    /* a blocked audio device never plays background sound */
+  }
+}
 
 export default function NotificationCenter({
   shariahFilter = "all",
@@ -34,6 +82,8 @@ export default function NotificationCenter({
   const root = useRef<HTMLDivElement | null>(null);
   const known = useRef<Set<string>>(new Set());
   const primed = useRef(false);
+  const toastId = useRef<string | null>(null);
+  const queued = useRef<MarketAlert[]>([]);
   const { isConnected } = useConnectionGuard();
 
   useEffect(() => {
@@ -46,19 +96,28 @@ export default function NotificationCenter({
     const load = async () => {
       const next = (await collectLiveAlerts()).filter((item) => passesShariahFilter(item.symbol, shariahFilter));
       if (!alive) return;
+      const dismissed = readDismissed();
       if (!primed.current) {
         next.forEach((item) => known.current.add(item.id));
-        setNotifications(next);
+        dismissed.forEach((id) => known.current.add(id));
+        setNotifications(next.filter((item) => !dismissed.has(item.id)));
         primed.current = true;
         return;
       }
-      const newcomers = next.filter((item) => !known.current.has(item.id));
+      const newcomers = next.filter((item) => !known.current.has(item.id) && !dismissed.has(item.id));
       newcomers.forEach((item) => known.current.add(item.id));
-      setNotifications(next);
-      if (newcomers[0]) {
-        setLatestToast(newcomers[0]);
+      setNotifications(next.filter((item) => !dismissed.has(item.id)));
+      if (newcomers.length) {
         newcomers.forEach((item) => pushSystemNotice(item));
-        window.setTimeout(() => setLatestToast((current) => (current?.id === newcomers[0].id ? null : current)), TOAST_MS);
+        const [first, ...rest] = newcomers;
+        if (!toastId.current) {
+          toastId.current = first.id;
+          setLatestToast(first);
+          if (first.kind === "surge") playBreakoutCue();
+        } else {
+          queued.current.push(first);
+        }
+        queued.current.push(...rest);
       }
     };
     void load();
@@ -73,15 +132,26 @@ export default function NotificationCenter({
 
   const close = useCallback(() => setIsOpen(false), []);
 
+  const dismissToast = useCallback((id: string | null) => {
+    if (id) {
+      rememberDismissed(id);
+      known.current.add(id);
+    }
+    const next = queued.current.shift() ?? null;
+    toastId.current = next?.id ?? null;
+    setLatestToast(next);
+    if (next?.kind === "surge") playBreakoutCue();
+  }, []);
+
   const openAlert = useCallback(
     (item: MarketAlert) => {
       const target = alertCompanyTarget(item);
       if (!target || !onOpenSymbol) return;
       onOpenSymbol(target);
       setIsOpen(false);
-      setLatestToast((current) => (current?.id === item.id ? null : current));
+      if (toastId.current === item.id) dismissToast(item.id);
     },
-    [onOpenSymbol],
+    [dismissToast, onOpenSymbol],
   );
 
   useEffect(() => {
@@ -103,6 +173,10 @@ export default function NotificationCenter({
   const clearAll = () => {
     setNotifications([]);
     setIsOpen(false);
+    if (toastId.current) rememberDismissed(toastId.current);
+    queued.current.forEach((item) => rememberDismissed(item.id));
+    queued.current = [];
+    toastId.current = null;
     setLatestToast(null);
   };
 
@@ -156,7 +230,7 @@ export default function NotificationCenter({
       {embedded || !mounted ? chrome : createPortal(chrome, document.body)}
       {mounted && latestToast
         ? createPortal(
-            <div className="fixed bottom-6 left-6 right-auto z-[60] max-w-sm animate-bounce rounded-2xl border border-sky-500/40 bg-zinc-950 p-4 text-right shadow-2xl">
+            <div className="fixed bottom-6 left-6 right-auto z-[60] max-w-sm rounded-2xl border border-sky-500/40 bg-zinc-950 p-4 text-right shadow-2xl">
               <div className="flex items-start gap-3">
                 <span className="text-xl" aria-hidden="true">
                   ⚡
@@ -164,7 +238,7 @@ export default function NotificationCenter({
                 <AlertNotice item={latestToast} onOpen={onOpenSymbol ? openAlert : undefined} toast />
                 <button
                   type="button"
-                  onClick={() => setLatestToast(null)}
+                  onClick={() => dismissToast(latestToast.id)}
                   className="text-xs text-zinc-400 hover:text-zinc-200"
                   aria-label="إغلاق"
                 >

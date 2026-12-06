@@ -757,6 +757,7 @@ function DashboardShell() {
                   companies={visibleRadarCards}
                   emptyLabel={radarCards.length === 0 ? ar.marketRadarEmpty : ar.shariahFilterEmpty}
                   onOpen={openWatchedCompany}
+                  onRemove={removeRadarCompany}
                 />
               ) : null
             ) : focus === "radar" ? (

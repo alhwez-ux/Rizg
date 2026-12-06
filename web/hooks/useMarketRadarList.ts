@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/lib/api";
 import { listedNameFor } from "@/lib/listedCompanies";
-import { isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
+import { isDebtInstrument, isProhibitedStock, isUnlistedSymbol } from "@/lib/shariah";
 
 export interface RadarCompany {
   symbol: string;
@@ -20,6 +20,7 @@ export const DEFAULT_MARKET_RADAR: RadarCompany[] = [
 ];
 
 const STORAGE_KEY = "rizg-market-radar";
+const REMOVED_KEY = "rizg-market-radar-removed";
 
 function normalizeCompany(value: unknown): RadarCompany | null {
   if (!value || typeof value !== "object") return null;
@@ -28,11 +29,45 @@ function normalizeCompany(value: unknown): RadarCompany | null {
     .trim()
     .toUpperCase();
   const rawName = String(row.symbolName ?? row.name ?? "").trim();
-  if (!/^\d{4}$/.test(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol, rawName)) return null;
+  if (!/^\d{4}$/.test(symbol) || isUnlistedSymbol(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol, rawName)) return null;
   const listed = listedNameFor(symbol);
   const symbolName =
     listed || (rawName && rawName !== symbol && !/^\d{4}$/.test(rawName) ? rawName : symbol);
   return { symbol, symbolName: listed || symbolName };
+}
+
+function readRemoved(): Set<string> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(REMOVED_KEY) || "[]") as unknown;
+    if (!Array.isArray(raw)) return new Set();
+    return new Set(raw.map((item) => String(item).trim().toUpperCase()).filter((item) => /^\d{4}$/.test(item)));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeRemoved(symbols: Set<string>): void {
+  try {
+    window.localStorage.setItem(REMOVED_KEY, JSON.stringify([...symbols]));
+  } catch {
+    /* the deletion still applies for this visit */
+  }
+}
+
+function withoutRemoved(companies: RadarCompany[]): RadarCompany[] {
+  const removed = readRemoved();
+  return companies.filter((item) => !removed.has(item.symbol));
+}
+
+function unionPinned(primary: RadarCompany[], extra: RadarCompany[]): RadarCompany[] {
+  const seen = new Set(primary.map((item) => item.symbol));
+  const merged = [...primary];
+  for (const item of extra) {
+    if (seen.has(item.symbol)) continue;
+    seen.add(item.symbol);
+    merged.push(item);
+  }
+  return merged;
 }
 
 function storedCount(raw: string | null): number {
@@ -97,9 +132,10 @@ export function useMarketRadarList() {
     let alive = true;
     const rawLocal = window.localStorage.getItem(STORAGE_KEY);
     const local = parseList(rawLocal);
-    if (local) {
-      if (storedCount(rawLocal) > local.length) publish.current = true;
-      setCompanies(local);
+    const localKept = local ? withoutRemoved(local) : null;
+    if (localKept) {
+      if (!local || storedCount(rawLocal) > localKept.length) publish.current = true;
+      setCompanies(localKept);
     }
 
     void (async () => {
@@ -109,19 +145,21 @@ export function useMarketRadarList() {
         if (!alive || dirty.current) return;
         if (!response.ok || !payload) throw new Error("followed");
         if (payload.saved) {
-          const cleaned = parseCompanies(payload.companies);
+          const cleaned = withoutRemoved(parseCompanies(payload.companies));
           const incoming = Array.isArray(payload.companies) ? payload.companies.length : 0;
-          if (incoming > cleaned.length) publish.current = true;
+          const merged = localKept ? unionPinned(localKept, cleaned) : cleaned;
+          const serverSymbols = new Set(cleaned.map((item) => item.symbol));
+          if (incoming > cleaned.length || merged.some((item) => !serverSymbols.has(item.symbol))) publish.current = true;
           fromServer.current = true;
-          setCompanies(cleaned);
+          setCompanies(merged);
           return;
         }
-        if (local && local.length) {
+        if (localKept && localKept.length) {
           publish.current = true;
-          setCompanies(local);
+          setCompanies(localKept);
         }
       } catch {
-        if (alive && local && !dirty.current) setCompanies(local);
+        if (alive && localKept && !dirty.current) setCompanies(localKept);
       } finally {
         if (alive) setReady(true);
       }
@@ -153,6 +191,8 @@ export function useMarketRadarList() {
       symbolName: company.symbolName ?? company.name,
     });
     if (!next) return;
+    const removed = readRemoved();
+    if (removed.delete(next.symbol)) writeRemoved(removed);
     dirty.current = true;
     publish.current = true;
     setCompanies((current) => {
@@ -172,6 +212,9 @@ export function useMarketRadarList() {
 
   const removeCompany = useCallback((symbol: string) => {
     const ticker = symbol.trim().toUpperCase();
+    const removed = readRemoved();
+    removed.add(ticker);
+    writeRemoved(removed);
     dirty.current = true;
     publish.current = true;
     setCompanies((current) => current.filter((item) => item.symbol !== ticker));

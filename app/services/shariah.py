@@ -70,8 +70,16 @@ def prohibited_symbols() -> set[str]:
     return blocked
 
 
+_UNLISTED_SYMBOLS = frozenset({"4701"})
 _DEBT_WORDS = re.compile(r"صكوك|سندات|sukuk|bonds?", re.IGNORECASE)
 _SUKUK_SYMBOL = re.compile(r"^5\d{3}$")
+
+
+def is_unlisted_symbol(symbol: str) -> bool:
+    """Ticker is not a Tadawul listing. Display exclusion only."""
+
+    ticker = str(symbol or "").strip().translate(_ARABIC_DIGITS).upper()
+    return ticker in _UNLISTED_SYMBOLS
 
 
 def is_debt_instrument(symbol: str, name: str | None = None, sector: str | None = None) -> bool:
@@ -276,7 +284,7 @@ def search_listed_companies(query: str, *, limit: int = 8) -> list[tuple[str, st
         return []
     ranked: list[tuple[int, str, str]] = []
     for symbol, name in listed_name_map().items():
-        if is_prohibited(symbol):
+        if is_unlisted_symbol(symbol) or is_prohibited(symbol):
             continue
         hay = _norm_query(f"{symbol}{name}")
         if needle == _norm_query(symbol) or needle == _norm_query(name):
@@ -304,7 +312,7 @@ def resolve_listed_company(query: str) -> tuple[str, str] | None:
         return None
     ticker = raw.translate(_ARABIC_DIGITS).upper()
     if _SYMBOL_RE.fullmatch(ticker):
-        if is_prohibited(ticker):
+        if is_unlisted_symbol(ticker) or is_prohibited(ticker):
             return None
         return ticker, company_name_for(ticker)
     matches = search_listed_companies(raw, limit=8)

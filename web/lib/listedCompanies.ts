@@ -1,6 +1,6 @@
 import listedNames from "@/prisma/tasi-listed-names.json";
 
-import { isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
+import { isDebtInstrument, isProhibitedStock, isUnlistedSymbol } from "@/lib/shariah";
 
 export interface ListedCompany {
   symbol: string;
@@ -54,7 +54,7 @@ export function searchListedCompanies(query: string, limit = 8): ListedCompany[]
   if (!needle || needle.length < 2) return [];
   const ranked: Array<{ score: number; item: ListedCompany }> = [];
   for (const item of LISTED) {
-    if (isProhibitedStock(item.symbol) || isDebtInstrument(item.symbol, item.name)) continue;
+    if (isUnlistedSymbol(item.symbol) || isProhibitedStock(item.symbol) || isDebtInstrument(item.symbol, item.name)) continue;
     const nameKey = normQuery(item.name);
     const symbolKey = item.symbol;
     if (needle === symbolKey || needle === nameKey) ranked.push({ score: 0, item });
@@ -78,7 +78,7 @@ export function resolveListedCompany(query: string): ListedCompany | null {
   if (!raw) return null;
   const ticker = latinDigits(raw).toUpperCase();
   if (/^\d{4}$/.test(ticker)) {
-    if (isProhibitedStock(ticker) || isDebtInstrument(ticker)) return null;
+    if (isUnlistedSymbol(ticker) || isProhibitedStock(ticker) || isDebtInstrument(ticker)) return null;
     return { symbol: ticker, name: listedNameFor(ticker) || ticker };
   }
   const matches = searchListedCompanies(raw, 8);
