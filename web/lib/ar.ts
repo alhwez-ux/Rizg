@@ -312,6 +312,8 @@ export const ar = {
   railDividends: "التوزيعات",
   railRecovery: "حاسبة التعديل",
   followedHint: "اضغط أي سهم للانتقال إلى بطاقته في رادار الأسهم",
+  followedGridShow: "إظهار خطوط الشبكة",
+  followedGridHide: "إخفاء خطوط الشبكة",
   followedEmpty: "لا توجد أسهم في المتابعة",
   followedCompany: "اسم الشركة",
   followedSymbol: "الرمز",
