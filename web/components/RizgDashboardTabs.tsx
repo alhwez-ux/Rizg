@@ -501,7 +501,7 @@ function DashboardShell() {
   }, [focus, radarReady, radarScroll, radarSymbol, visibleRadarCards.length]);
 
   return (
-    <section className="mx-auto flex w-full min-w-0 max-w-[100rem] flex-col items-stretch gap-4 px-4 pb-28 pt-6 text-center text-zinc-100 sm:px-6 lg:px-6">
+    <section className="mx-auto box-border flex w-full min-w-0 max-w-[100rem] flex-col items-stretch gap-4 overflow-x-hidden px-4 pb-28 pt-6 text-center text-zinc-100 sm:px-6 lg:px-6">
       <PinDock />
       <TickChartSyncProvider
         showSearch={visible.search}

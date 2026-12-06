@@ -18,6 +18,7 @@ import { useSymbolRegime } from "@/hooks/useSymbolRegime";
 import { type LiveRadarReport, type LiveRadarSignal } from "@/lib/liveRadar";
 import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { useLiquiditySocket } from "@/hooks/useLiquiditySocket";
+import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { ContinuationBadge, PathBadge } from "@/components/PathBadge";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
@@ -254,10 +255,11 @@ export function LiquidityRadarCard({
           ) : null}
           <RetryButton onRetry={retry} />
         </div>
-        <div className="flex w-full flex-wrap items-center gap-1.5">
+        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5">
           {report ? (
             <>
               <GuidanceBadge report={report} />
+              <DataCompletenessBadge symbol={symbol} report={report} />
               <PathBadge price={report.last_price} vwap={report.session_vwap} change={report.change_percent} />
               <ContinuationBadge
                 price={report.last_price}

@@ -477,6 +477,31 @@ body {
 [data-theme="light"] .followed-down {
   color: #dc2626;
 }
+[data-followed-board],
+[data-followed-board] table,
+[data-radar-card] {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+[data-followed-board] td[data-guidance-cell] {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.data-gap {
+  box-sizing: border-box;
+  max-width: 100%;
+  border-color: rgba(251, 191, 36, 0.75);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+}
+[data-theme="light"] .data-gap {
+  border-color: rgba(180, 83, 9, 0.55);
+  background: rgba(254, 243, 199, 0.95);
+  color: #92400e;
+}
 [data-followed-board] .ichimoku-dot {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.92);
 }

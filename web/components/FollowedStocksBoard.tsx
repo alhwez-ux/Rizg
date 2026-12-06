@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
+import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { gradeBadgeClass } from "@/components/GradeBadge";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
@@ -277,7 +278,16 @@ function FollowedStockRow({
         <span dir="ltr">{pending ? dash : money(lowPrice)}</span>
       </Cell>
       <Cell>{pending ? dash : <IchimokuMark report={report} />}</Cell>
-      <Cell>{pending || !report ? dash : <GuidanceBadge report={report} />}</Cell>
+      <td data-guidance-cell className={`${CELL} min-w-0 max-w-full`}>
+        {pending || !report ? (
+          dash
+        ) : (
+          <span className="flex min-w-0 max-w-full flex-col items-start gap-0.5">
+            <GuidanceBadge report={report} />
+            <DataCompletenessBadge symbol={company.symbol} report={report} />
+          </span>
+        )}
+      </td>
       <Cell>
         <button
           type="button"
