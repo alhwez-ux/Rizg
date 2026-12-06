@@ -461,6 +461,22 @@ body {
 [data-theme="light"] [data-followed-board] td {
   border-color: rgb(63 63 70);
 }
+[data-followed-board][data-grid="off"] th,
+[data-followed-board][data-grid="off"] td {
+  border-color: transparent;
+}
+.followed-up {
+  color: #4ade80;
+}
+.followed-down {
+  color: #f87171;
+}
+[data-theme="light"] .followed-up {
+  color: #15803d;
+}
+[data-theme="light"] .followed-down {
+  color: #dc2626;
+}
 [data-followed-board] .ichimoku-dot {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.92);
 }

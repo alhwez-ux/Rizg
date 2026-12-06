@@ -22,41 +22,70 @@ export interface FollowedCompany {
 }
 
 const CELL = "whitespace-nowrap px-1.5 py-1.5 align-middle text-[12px]";
+const GRID_KEY = "rizg-followed-grid";
+
+function useGridLines(): [boolean, () => void] {
+  const [shown, setShown] = useState(true);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(GRID_KEY) === "0") setShown(false);
+    } catch {
+      /* the choice stays on for this visit */
+    }
+    setReady(true);
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      window.localStorage.setItem(GRID_KEY, shown ? "1" : "0");
+    } catch {
+      /* the choice stays for this visit */
+    }
+  }, [ready, shown]);
+  return [shown, () => setShown((value) => !value)];
+}
 
 function money(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
   return formatPrice(value);
 }
 
-function ichimokuSignalLabel(report: LiveRadarReport | null): string {
-  if (report?.ichimoku_signal === "watch") return "مراقبة";
-  if (report?.ichimoku_signal === "entry") return ar.ichimokuEntry;
-  if (report?.ichimoku_signal === "exit") return ar.ichimokuExit;
-  return "";
+const heldOpens = new Map<string, number>();
+
+function positivePrice(value: number | null | undefined): number | null {
+  if (value == null || !Number.isFinite(value) || value <= 0) return null;
+  return value;
+}
+
+function shownOpen(symbol: string, report: LiveRadarReport | null): number | null {
+  const live = positivePrice(report?.session_open);
+  const book = positivePrice(report?.book_open);
+  const next = live ?? book;
+  if (next != null) heldOpens.set(symbol, next);
+  return next ?? heldOpens.get(symbol) ?? null;
 }
 
 function IchimokuMark({ report }: { report: LiveRadarReport | null }) {
   const trend = report?.ichimoku_trend;
-  const dot =
+  const mark =
     trend === "up"
-      ? "bg-emerald-400"
+      ? { dot: "bg-[#22c55e]", label: "صاعد", tone: "followed-up" }
       : trend === "down"
-        ? "bg-rose-500"
+        ? { dot: "bg-[#ef4444]", label: "هابط", tone: "followed-down" }
         : trend === "range"
-          ? "bg-orange-400"
-          : "";
-  const signal = ichimokuSignalLabel(report);
-  if (!dot && !signal) return <>—</>;
+          ? { dot: "bg-orange-400", label: "تذبذب", tone: "text-orange-300" }
+          : null;
+  if (!mark) return <>—</>;
   return (
     <span className="inline-flex items-center gap-1.5">
-      {dot ? <span aria-hidden className={`ichimoku-dot inline-block h-3 w-3 shrink-0 rounded-full ${dot}`} /> : null}
-      {signal ? <span className="font-bold text-zinc-100">{signal}</span> : null}
+      <span aria-hidden className={`ichimoku-dot inline-block h-3 w-3 shrink-0 rounded-full ${mark.dot}`} />
+      <span className={`font-bold ${mark.tone}`}>{mark.label}</span>
     </span>
   );
 }
 
-function closeVersusOpen(report: LiveRadarReport | null): "up" | "down" | "flat" {
-  const open = report?.session_open;
+function closeVersusOpen(report: LiveRadarReport | null, open: number | null): "up" | "down" | "flat" {
   const close = report?.last_price;
   if (open == null || close == null || !Number.isFinite(open) || !Number.isFinite(close) || open <= 0 || close <= 0) {
     return "flat";
@@ -72,9 +101,9 @@ function percentTone(value: number | null | undefined): "up" | "down" | "flat" {
 }
 
 function toneClass(tone: "up" | "down" | "flat" | "mixed" | "none"): string {
-  if (tone === "up") return "text-emerald-300";
-  if (tone === "down") return "text-rose-300";
-  if (tone === "mixed") return "text-amber-200";
+  if (tone === "up") return "followed-up";
+  if (tone === "down") return "followed-down";
+  if (tone === "mixed") return "text-orange-300";
   return "text-zinc-100";
 }
 
@@ -136,7 +165,8 @@ function FollowedStockRow({
   const name = displayCompanyTitle(company.symbol, company.symbolName) || company.symbolName || company.symbol;
   const pending = loading && !report;
   const dash = pending ? "…" : "—";
-  const priceTone = closeVersusOpen(report);
+  const openPrice = shownOpen(company.symbol, report);
+  const priceTone = closeVersusOpen(report, openPrice);
   const changeTone = percentTone(report?.change_percent);
   const openRow = () => onOpen({ symbol: company.symbol, name });
 
@@ -163,7 +193,7 @@ function FollowedStockRow({
         <span dir="ltr">{company.symbol}</span>
       </Cell>
       <Cell className="font-mono font-semibold tabular-nums text-zinc-100">
-        <span dir="ltr">{pending ? dash : money(report?.session_open)}</span>
+        <span dir="ltr">{pending ? dash : money(openPrice)}</span>
       </Cell>
       <Cell className={`font-mono font-semibold tabular-nums ${toneClass(priceTone)}`}>
         <span dir="ltr">{pending ? dash : money(report?.last_price)}</span>
@@ -193,6 +223,7 @@ export function FollowedStocksBoard({
   onOpen: (company: { symbol: string; name: string }) => void;
 }) {
   const [sessionLive, setSessionLive] = useState(() => isTasiLiveSession());
+  const [gridLines, toggleGridLines] = useGridLines();
   const grades = useClassificationGrades();
   useEffect(() => {
     const timer = window.setInterval(() => setSessionLive(isTasiLiveSession()), 15_000);
@@ -201,16 +232,35 @@ export function FollowedStocksBoard({
   const closeHeader = sessionLive ? ar.followedLive : ar.followedColClose;
 
   return (
-    <section className="space-y-3 text-start" data-followed-board>
+    <section className="space-y-3 text-start" data-followed-board data-grid={gridLines ? "on" : "off"}>
       <div className="text-center">
         <h3 className="whitespace-nowrap text-lg font-bold text-zinc-100">{ar.railFollowed}</h3>
         <p className="mt-1 text-xs text-zinc-400">{ar.followedHint}</p>
+        <button
+          type="button"
+          aria-pressed={gridLines}
+          onClick={toggleGridLines}
+          className="mt-2 inline-flex items-center rounded-full border border-zinc-600 px-3 py-1 text-[12px] font-bold text-zinc-200 transition hover:border-zinc-400 hover:text-white"
+        >
+          {gridLines ? ar.followedGridHide : ar.followedGridShow}
+        </button>
       </div>
       {companies.length === 0 ? (
         <p className="text-center text-sm text-zinc-500">{emptyLabel}</p>
       ) : (
-        <div className="w-full overflow-x-hidden">
-          <table className="w-max max-w-full table-auto border-collapse text-start">
+        <div className="w-full max-w-none overflow-x-hidden">
+          <table className="w-full max-w-none table-fixed border-collapse text-start">
+            <colgroup>
+              <col className="w-[18%]" />
+              <col className="w-[8%]" />
+              <col className="w-[10%]" />
+              <col className="w-[10%]" />
+              <col className="w-[10%]" />
+              <col className="w-[10%]" />
+              <col className="w-[10%]" />
+              <col className="w-[12%]" />
+              <col className="w-[12%]" />
+            </colgroup>
             <thead>
               <tr className="text-[11px] font-bold text-zinc-300">
                 <th className={`${CELL} text-start font-bold`}>{ar.followedColCompany}</th>

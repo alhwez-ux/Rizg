@@ -842,10 +842,20 @@ class TickChartFeed:
         elif report.get("vwap") is None and session_vwap is not None:
             report["vwap"] = session_vwap
         report["session_open"] = None if stale_tape else _json_number(stored.get("open"))
+        report["book_open"] = _json_number(stored.get("open")) or self._history_open(ticker)
         report["session_high"] = None if stale_tape else (_json_number(stored.get("high")) or _json_number(levels.session_high))
         report["session_low"] = None if stale_tape else (_json_number(stored.get("low")) or _json_number(levels.session_low))
         report.update(self._ichimoku_fields(ticker, stored))
         return report
+
+    def _history_open(self, symbol: str) -> float | None:
+        """Newest stored session open. Display only; it does not feed a signal."""
+
+        for bar in reversed(self._quotes.close_history(symbol)):
+            opened = _json_number(bar.get("open"))
+            if opened:
+                return opened
+        return None
 
     def _stored_market_row(self, symbol: str) -> dict[str, Any] | None:
         """Price and liquidity from the last-close book when no live print is in."""
