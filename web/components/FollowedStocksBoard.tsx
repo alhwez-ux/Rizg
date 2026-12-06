@@ -52,6 +52,8 @@ function money(value: number | null | undefined): string {
 }
 
 const heldOpens = new Map<string, number>();
+const heldHighs = new Map<string, { value: number; live: boolean }>();
+const heldLows = new Map<string, { value: number; live: boolean }>();
 
 function positivePrice(value: number | null | undefined): number | null {
   if (value == null || !Number.isFinite(value) || value <= 0) return null;
@@ -64,6 +66,37 @@ function shownOpen(symbol: string, report: LiveRadarReport | null): number | nul
   const next = live ?? book;
   if (next != null) heldOpens.set(symbol, next);
   return next ?? heldOpens.get(symbol) ?? null;
+}
+
+function shownLevel(
+  symbol: string,
+  live: number | null,
+  book: number | null,
+  held: Map<string, { value: number; live: boolean }>,
+): number | null {
+  if (live != null) {
+    held.set(symbol, { value: live, live: true });
+    return live;
+  }
+  const previous = held.get(symbol);
+  if (previous?.live) return previous.value;
+  if (book != null) {
+    held.set(symbol, { value: book, live: false });
+    return book;
+  }
+  return previous?.value ?? null;
+}
+
+function quotedPrice(value: number | null): number | null {
+  if (value == null || !Number.isFinite(value) || value <= 0) return null;
+  return Math.round(value * 100) / 100;
+}
+
+function openToCurrentPercent(open: number | null, current: number | null): number | null {
+  const from = quotedPrice(open);
+  const to = quotedPrice(current);
+  if (from == null || to == null) return null;
+  return ((to - from) / from) * 100;
 }
 
 function IchimokuMark({ report }: { report: LiveRadarReport | null }) {
@@ -83,16 +116,6 @@ function IchimokuMark({ report }: { report: LiveRadarReport | null }) {
       <span className={`font-bold ${mark.tone}`}>{mark.label}</span>
     </span>
   );
-}
-
-function closeVersusOpen(report: LiveRadarReport | null, open: number | null): "up" | "down" | "flat" {
-  const close = report?.last_price;
-  if (open == null || close == null || !Number.isFinite(open) || !Number.isFinite(close) || open <= 0 || close <= 0) {
-    return "flat";
-  }
-  if (close > open) return "up";
-  if (close < open) return "down";
-  return "flat";
 }
 
 function percentTone(value: number | null | undefined): "up" | "down" | "flat" {
@@ -166,8 +189,12 @@ function FollowedStockRow({
   const pending = loading && !report;
   const dash = pending ? "…" : "—";
   const openPrice = shownOpen(company.symbol, report);
-  const priceTone = closeVersusOpen(report, openPrice);
-  const changeTone = percentTone(report?.change_percent);
+  const currentPrice = positivePrice(report?.last_price);
+  const highPrice = shownLevel(company.symbol, positivePrice(report?.session_high), positivePrice(report?.book_high), heldHighs);
+  const lowPrice = shownLevel(company.symbol, positivePrice(report?.session_low), positivePrice(report?.book_low), heldLows);
+  const changePercent = openToCurrentPercent(openPrice, currentPrice);
+  const priceTone = percentTone(changePercent);
+  const changeTone = priceTone;
   const openRow = () => onOpen({ symbol: company.symbol, name });
 
   return (
@@ -184,11 +211,11 @@ function FollowedStockRow({
       className="cursor-pointer transition hover:bg-sky-500/10 focus-visible:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
     >
       <td className={CELL}>
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <span className="text-[12px] font-bold text-zinc-50">{name}</span>
-          <GradeMark grade={grade} />
-        </span>
+        <span className="whitespace-nowrap text-[12px] font-bold text-zinc-50">{name}</span>
       </td>
+      <Cell>
+        <GradeMark grade={grade} />
+      </Cell>
       <Cell className="font-mono font-semibold text-zinc-300">
         <span dir="ltr">{company.symbol}</span>
       </Cell>
@@ -196,16 +223,16 @@ function FollowedStockRow({
         <span dir="ltr">{pending ? dash : money(openPrice)}</span>
       </Cell>
       <Cell className={`font-mono font-semibold tabular-nums ${toneClass(priceTone)}`}>
-        <span dir="ltr">{pending ? dash : money(report?.last_price)}</span>
+        <span dir="ltr">{pending ? dash : money(currentPrice)}</span>
       </Cell>
       <Cell className={`font-mono font-semibold tabular-nums ${toneClass(changeTone)}`}>
-        <span dir="ltr">{pending ? dash : formatPercent(report?.change_percent ?? null, 2)}</span>
+        <span dir="ltr">{pending ? dash : formatPercent(changePercent, 2)}</span>
       </Cell>
       <Cell className="font-mono font-semibold tabular-nums text-zinc-100">
-        <span dir="ltr">{pending ? dash : money(report?.session_high)}</span>
+        <span dir="ltr">{pending ? dash : money(highPrice)}</span>
       </Cell>
       <Cell className="font-mono font-semibold tabular-nums text-zinc-100">
-        <span dir="ltr">{pending ? dash : money(report?.session_low)}</span>
+        <span dir="ltr">{pending ? dash : money(lowPrice)}</span>
       </Cell>
       <Cell>{pending ? dash : <IchimokuMark report={report} />}</Cell>
       <Cell>{pending || !report ? dash : <GuidanceBadge report={report} />}</Cell>
@@ -234,8 +261,6 @@ export function FollowedStocksBoard({
   return (
     <section className="space-y-3 text-start" data-followed-board data-grid={gridLines ? "on" : "off"}>
       <div className="text-center">
-        <h3 className="whitespace-nowrap text-lg font-bold text-zinc-100">{ar.railFollowed}</h3>
-        <p className="mt-1 text-xs text-zinc-400">{ar.followedHint}</p>
         <button
           type="button"
           aria-pressed={gridLines}
@@ -251,19 +276,21 @@ export function FollowedStocksBoard({
         <div className="w-full max-w-none overflow-x-hidden">
           <table className="w-full max-w-none table-fixed border-collapse text-start">
             <colgroup>
-              <col className="w-[18%]" />
+              <col className="w-[16%]" />
               <col className="w-[8%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
+              <col className="w-[8%]" />
+              <col className="w-[9%]" />
+              <col className="w-[9%]" />
+              <col className="w-[9%]" />
+              <col className="w-[9%]" />
+              <col className="w-[9%]" />
               <col className="w-[12%]" />
-              <col className="w-[12%]" />
+              <col className="w-[11%]" />
             </colgroup>
             <thead>
               <tr className="text-[11px] font-bold text-zinc-300">
                 <th className={`${CELL} text-start font-bold`}>{ar.followedColCompany}</th>
+                <th className={`${CELL} text-start font-bold`}>{ar.followedColGrade}</th>
                 <th className={`${CELL} text-start font-bold`}>{ar.followedColSymbol}</th>
                 <th className={`${CELL} text-start font-bold`}>{ar.followedColOpen}</th>
                 <th className={`${CELL} text-start font-bold`}>{closeHeader}</th>

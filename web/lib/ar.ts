@@ -325,6 +325,7 @@ export const ar = {
   followedIchimoku: "قراءة الإيشيموكو",
   followedPath: "نوع المسار",
   followedColCompany: "الشركة",
+  followedColGrade: "التصنيف",
   followedColSymbol: "الرمز",
   followedColOpen: "الافتتاح",
   followedColClose: "الإغلاق",

@@ -507,7 +507,8 @@ function DashboardShell() {
         showSearch={visible.search}
         onFollow={(company) => {
           closeWatch();
-          addCompany(company);
+          addCompany(company, focus === "followed" ? { keepOrder: true } : undefined);
+          if (focus === "followed") return;
           try {
             sessionStorage.setItem("rizg-radar-focus", company.symbol.trim().toUpperCase());
           } catch {

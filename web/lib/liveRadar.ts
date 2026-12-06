@@ -35,6 +35,10 @@ export interface LiveRadarReport {
   book_open?: number | null;
   session_high?: number | null;
   session_low?: number | null;
+  /** Stored session high, low, and change. Display fallbacks when the live tape is withheld. */
+  book_high?: number | null;
+  book_low?: number | null;
+  book_change?: number | null;
   atr: number | null;
   suggested_entry: number | null;
   suggested_exit: number | null;
@@ -174,6 +178,9 @@ function parseReport(raw: unknown): LiveRadarReport | null {
     book_open: toFiniteNumber(row.book_open) ?? toFiniteNumber(row.open),
     session_high: toFiniteNumber(row.session_high),
     session_low: toFiniteNumber(row.session_low),
+    book_high: toFiniteNumber(row.book_high) ?? toFiniteNumber(row.high),
+    book_low: toFiniteNumber(row.book_low) ?? toFiniteNumber(row.low),
+    book_change: toFiniteNumber(row.book_change) ?? toFiniteNumber(row.change),
     atr: toFiniteNumber(row.atr),
     suggested_entry: toFiniteNumber(row.suggested_entry),
     suggested_exit: toFiniteNumber(row.suggested_exit),
