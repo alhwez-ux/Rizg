@@ -8,11 +8,12 @@ only because the block tape is empty.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import classified_status, company_name_for, is_debt_instrument, is_prohibited, shariah_label
+from app.services.tasi_clock import TASI_TZ
 
 MIN_CHANGE = 3.0
 MIN_RVOL = 1.5
@@ -65,7 +66,11 @@ def classify_intraday_surge(row: dict[str, Any] | None) -> dict[str, Any] | None
 
 
 class SurgeCooldown:
-    """One visible alert per symbol while the move holds, then a quiet window after it fades."""
+    """One surge alert per symbol for the Riyadh session.
+
+    The same id stays while the move still qualifies. After a pullback, a later
+    rise does not open a second alert or a new id until the next session day.
+    """
 
     def __init__(self, seconds: int = COOLDOWN_SECONDS) -> None:
         self.seconds = seconds
@@ -84,13 +89,14 @@ class SurgeCooldown:
         if not symbol:
             return None
         when = moment if moment.tzinfo is not None else moment.replace(tzinfo=timezone.utc)
+        session_day = when.astimezone(TASI_TZ).date()
         slot = self._slots.get(symbol)
         if slot is not None:
             fired, notice_id, active = slot
-            fired_at = fired if fired.tzinfo is not None else fired.replace(tzinfo=when.tzinfo)
-            if active:
-                return {**decision, "id": notice_id}
-            if when - fired_at < timedelta(seconds=self.seconds):
+            fired_at = fired if fired.tzinfo is not None else fired.replace(tzinfo=TASI_TZ)
+            if fired_at.astimezone(TASI_TZ).date() == session_day:
+                if active:
+                    return {**decision, "id": notice_id}
                 return None
         notice_id = f"surge-{symbol}-{int(when.timestamp())}"
         self._slots[symbol] = (when, notice_id, True)

@@ -113,7 +113,7 @@ def test_prohibited_and_debt_names_never_alert() -> None:
     )
 
 
-def test_cooldown_keeps_one_notice_until_the_move_fades() -> None:
+def test_a_pullback_does_not_reopen_the_surge_in_the_same_session() -> None:
     gate = SurgeCooldown(seconds=900)
     start = datetime(2026, 12, 3, 11, 0, tzinfo=timezone.utc)
     first = classify_intraday_surge(_row())
@@ -125,9 +125,11 @@ def test_cooldown_keeps_one_notice_until_the_move_fades() -> None:
     assert again["id"] == opened["id"]
     gate.release("1120")
     assert gate.admit(first, start + timedelta(minutes=5)) is None
-    renewed = gate.admit(first, start + timedelta(minutes=16))
-    assert renewed is not None
-    assert renewed["id"] != opened["id"]
+    assert gate.admit(first, start + timedelta(minutes=16)) is None
+    assert gate.admit(first, start + timedelta(hours=3)) is None
+    next_session = gate.admit(first, start + timedelta(days=1))
+    assert next_session is not None
+    assert next_session["id"] != opened["id"]
 
 
 def _row(**overrides: object) -> dict:

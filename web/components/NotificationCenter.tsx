@@ -17,6 +17,37 @@ import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 const DISMISS_KEY = "rizg-dismissed-alerts";
+const SURGE_FIRED_KEY = "rizg-surge-session";
+
+function riyadhSessionDay(date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Riyadh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function readFiredSurges(): Set<string> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(SURGE_FIRED_KEY) || "{}") as { day?: unknown; symbols?: unknown };
+    if (raw?.day !== riyadhSessionDay() || !Array.isArray(raw.symbols)) return new Set();
+    return new Set(raw.symbols.map((item) => String(item)));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeFiredSurges(symbols: Set<string>): void {
+  try {
+    window.localStorage.setItem(
+      SURGE_FIRED_KEY,
+      JSON.stringify({ day: riyadhSessionDay(), symbols: [...symbols].slice(-400) }),
+    );
+  } catch {
+    /* the in-memory lock still blocks a second popup this visit */
+  }
+}
 
 function readDismissed(): Set<string> {
   try {
@@ -84,6 +115,9 @@ export default function NotificationCenter({
   const primed = useRef(false);
   const toastId = useRef<string | null>(null);
   const queued = useRef<MarketAlert[]>([]);
+  const firedSurges = useRef<Set<string>>(new Set());
+  const quietSurges = useRef<Set<string>>(new Set());
+  const surgeDay = useRef("");
   const { isConnected } = useConnectionGuard();
 
   useEffect(() => {
@@ -97,19 +131,43 @@ export default function NotificationCenter({
       const next = (await collectLiveAlerts()).filter((item) => passesShariahFilter(item.symbol, shariahFilter));
       if (!alive) return;
       const dismissed = readDismissed();
+      const day = riyadhSessionDay();
+      if (surgeDay.current !== day) {
+        surgeDay.current = day;
+        firedSurges.current = readFiredSurges();
+        quietSurges.current = new Set();
+      }
+      const lockSurge = (item: MarketAlert) => {
+        if (item.kind !== "surge" || !item.symbol) return;
+        firedSurges.current.add(item.symbol);
+      };
       if (!primed.current) {
-        next.forEach((item) => known.current.add(item.id));
+        next.forEach((item) => {
+          known.current.add(item.id);
+          lockSurge(item);
+        });
         dismissed.forEach((id) => known.current.add(id));
+        writeFiredSurges(firedSurges.current);
         setNotifications(next.filter((item) => !dismissed.has(item.id)));
         primed.current = true;
         return;
       }
       const newcomers = next.filter((item) => !known.current.has(item.id) && !dismissed.has(item.id));
-      newcomers.forEach((item) => known.current.add(item.id));
-      setNotifications(next.filter((item) => !dismissed.has(item.id)));
-      if (newcomers.length) {
-        newcomers.forEach((item) => pushSystemNotice(item));
-        const [first, ...rest] = newcomers;
+      const popup: MarketAlert[] = [];
+      newcomers.forEach((item) => {
+        known.current.add(item.id);
+        if (item.kind === "surge" && firedSurges.current.has(item.symbol)) {
+          quietSurges.current.add(item.id);
+          return;
+        }
+        lockSurge(item);
+        popup.push(item);
+      });
+      if (newcomers.some((item) => item.kind === "surge")) writeFiredSurges(firedSurges.current);
+      setNotifications(next.filter((item) => !dismissed.has(item.id) && !quietSurges.current.has(item.id)));
+      if (popup.length) {
+        popup.forEach((item) => pushSystemNotice(item));
+        const [first, ...rest] = popup;
         if (!toastId.current) {
           toastId.current = first.id;
           setLatestToast(first);

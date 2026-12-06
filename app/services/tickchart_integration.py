@@ -2481,7 +2481,7 @@ class TickChartFeed:
         return self._alert_clock.stamp_all(_visible_notices(items))
 
     def _intraday_surge_notices(self) -> list[dict[str, Any]]:
-        """+3% movers with elevated liquidity. Same id while the move holds."""
+        """+3% movers with elevated liquidity. One notice per symbol each session."""
 
         if session_phase(now_riyadh()) not in {"preopen", "open", "auction"}:
             return []
