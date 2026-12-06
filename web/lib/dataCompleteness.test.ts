@@ -15,16 +15,21 @@ const complete = {
   session_vwap: 13.1,
 };
 
-assert.equal(dataCompleteness("6012", complete), null);
+assert.equal(dataCompleteness("1120", complete), null);
 assert.equal(dataCompleteness("1120", null), null);
 assert.deepEqual(financialSheetGaps("1120"), []);
 assert.deepEqual(financialSheetGaps("4147"), ["مكرر الربحية", "دين الفائدة", "صافي الدخل"]);
+assert.deepEqual(financialSheetGaps("6012"), ["مكرر الربحية", "دين الفائدة", "صافي الدخل"]);
+
+const reedan = dataCompleteness("6012", complete);
+assert.equal(reedan?.label, "6012 ناقص");
+assert.equal(reedan?.title, "ناقص: مكرر الربحية، دين الفائدة، صافي الدخل");
 
 const cgs = dataCompleteness("4147", complete);
 assert.equal(cgs?.label, "4147 ناقص");
 assert.equal(cgs?.title, "ناقص: مكرر الربحية، دين الفائدة، صافي الدخل");
 
-const partial = dataCompleteness("6012", {
+const partial = dataCompleteness("1120", {
   ...complete,
   session_open: null,
   book_open: null,
@@ -38,7 +43,7 @@ const partial = dataCompleteness("6012", {
 assert.equal(partial?.label, "بيانات ناقصة");
 assert.equal(partial?.title, "ناقص: الافتتاح");
 
-const auxiliaryOnly = dataCompleteness("6012", {
+const auxiliaryOnly = dataCompleteness("1120", {
   ...complete,
   ichimoku_trend: null,
   ichimoku_signal: null,
@@ -49,5 +54,11 @@ const auxiliaryOnly = dataCompleteness("6012", {
 });
 assert.equal(auxiliaryOnly, null);
 
-const held = dataCompleteness("1831", { ...complete, session_high: null, book_high: 3.14 });
+const held = dataCompleteness("1120", { ...complete, session_high: null, book_high: 13.49 });
 assert.equal(held, null);
+
+const maharah = dataCompleteness("1831", complete);
+assert.equal(maharah?.label, "1831 ناقص");
+assert.match(maharah?.title ?? "", /مكرر الربحية/);
+assert.match(maharah?.title ?? "", /صافي الدخل/);
+assert.doesNotMatch(maharah?.title ?? "", /دين الفائدة/);

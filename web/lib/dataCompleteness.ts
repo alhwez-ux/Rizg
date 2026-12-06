@@ -33,10 +33,10 @@ function positive(value: number | null | undefined): boolean {
   return finite(value) && (value as number) > 0;
 }
 
-/** The stored financial sheet. 4147 has none of the fields the entry check reads. */
+/** The stored financial sheet for every symbol: earnings multiple, debt, and net income. */
 export function financialSheetGaps(symbol: string): string[] {
   const ticker = symbol.trim().toUpperCase();
-  if (ticker !== "4147") return [];
+  if (!ticker) return [];
   const market = companyBySymbol(ticker);
   const compliance = COMPLIANCE.get(ticker);
   const gaps: string[] = [];
@@ -48,7 +48,7 @@ export function financialSheetGaps(symbol: string): string[] {
 
 /**
  * Display-only warning for the session tape that actually carries the reading:
- * open, last, high, low, and the signed change, plus the 4147 financial sheet.
+ * open, last, high, low, and the signed change, plus each company's financial sheet.
  * A missing cloud, VWAP, or unverified flow does not raise the badge.
  * This does not decide دخول or خروج.
  */
@@ -64,6 +64,6 @@ export function dataCompleteness(symbol: string, report: CompletenessReading | n
   missing.push(...sheet);
   if (!missing.length) return null;
   const ticker = symbol.trim().toUpperCase();
-  const label = ticker === "4147" && sheet.length > 0 ? "4147 ناقص" : "بيانات ناقصة";
+  const label = sheet.length > 0 ? `${ticker} ناقص` : "بيانات ناقصة";
   return { label, title: `ناقص: ${missing.join("، ")}` };
 }
