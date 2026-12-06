@@ -136,6 +136,29 @@ def test_before_the_close_and_on_the_weekend_the_last_completed_session_stays() 
     assert weekend["pick"]["close_price"] == 24.6
 
 
+def test_after_the_close_the_daily_gift_uses_todays_close() -> None:
+    thursday = _gift("1120", end=date(2026, 12, 3))
+    feed = _feed(thursday["bars"], session_date="2026-12-06", last_price=26.4, high=26.5, low=24.7, volume=2_400_000)
+    before = scan_weekly_gift(feed, moment=datetime(2026, 12, 6, 15, 29, tzinfo=TASI_TZ))
+    assert before["session_date"] == "2026-12-03"
+    assert before["pick"]["close_price"] == 24.6
+    after = scan_weekly_gift(feed, moment=datetime(2026, 12, 6, 15, 30, tzinfo=TASI_TZ))
+    assert after["session_date"] == "2026-12-06"
+    assert after["next_session_date"] == "2026-12-07"
+    assert after["pick"]["symbol"] == "1120"
+    assert after["pick"]["close_price"] == 26.4
+
+
+def test_a_close_only_bar_keeps_its_close_and_takes_the_official_range() -> None:
+    bars = _gift("1120", end=date(2026, 12, 3))["bars"]
+    bars.append({"date": "2026-12-06", "close": 26.0, "high": None, "low": None, "open": None, "volume": 2_400_000})
+    feed = _feed(bars, session_date="2026-12-06", last_price=30.0, high=26.5, low=24.7, open=24.8, volume=2_400_000)
+    payload = scan_weekly_gift(feed, moment=datetime(2026, 12, 6, 16, 0, tzinfo=TASI_TZ))
+    assert payload["session_date"] == "2026-12-06"
+    assert payload["pick"]["close_price"] == 26.0
+    assert payload["pick"]["accumulation_met"] is True
+
+
 def test_an_empty_feed_keeps_a_short_arabic_status() -> None:
     class Feed:
         def _universe_symbols(self) -> list[str]:
@@ -156,6 +179,25 @@ def _assert_plan(pick: dict) -> None:
     assert targets[0] < targets[1] < targets[2]
     assert targets[0] > close
     assert targets[2] <= round(close * 1.10, 2)
+
+
+def _feed(bars: list[dict], **quote: object) -> object:
+    stored = {"session_date": "2026-12-06", **quote}
+
+    class Book:
+        def close_history(self, symbol: str) -> list[dict]:
+            return bars
+
+        def get(self, symbol: str) -> dict:
+            return stored
+
+    class Feed:
+        _quotes = Book()
+
+        def _universe_symbols(self) -> list[str]:
+            return ["1120"]
+
+    return Feed()
 
 
 def _gift(symbol: str, *, end: date | None = None, last_volume: float = 2_000_000) -> dict:

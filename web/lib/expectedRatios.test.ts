@@ -73,6 +73,34 @@ const parsed = parseExpectedRatios({
       shariah_label: "نقي",
     },
     {
+      symbol: "4147",
+      name: "سي جي إس",
+      confidence: 58,
+      strong_close: true,
+      expected_low: 2.1,
+      expected_high: 4.4,
+      expected_label: "+2.1% إلى +4.4%",
+      trigger_price: "7.18",
+      reason: "إغلاق عند القمة",
+      close_price: 7.11,
+      session_date: "2026-12-06",
+      shariah_status: null,
+      shariah_label: "",
+    },
+    {
+      symbol: "1211",
+      name: "معادن",
+      confidence: 49,
+      strong_close: true,
+      expected_low: 1.2,
+      expected_high: 2.4,
+      expected_label: "+1.2% إلى +2.4%",
+      trigger_price: "49.00",
+      reason: "إغلاق عند القمة",
+      close_price: 48.2,
+      session_date: "2026-12-06",
+    },
+    {
       symbol: "2010",
       name: "سابك",
       confidence: 62,
@@ -115,7 +143,10 @@ const parsed = parseExpectedRatios({
   ],
 });
 
-assert.equal(parsed.data.length, 2);
+assert.equal(parsed.data.length, 3);
+assert.equal(parsed.data[2].symbol, "4147");
+assert.equal(parsed.data[2].confidence, 58);
+assert.equal(parsed.data.some((row) => row.symbol === "1211"), false);
 assert.equal(parsed.data.some((row) => row.symbol === "1010"), false);
 assert.equal(parsed.data[0].symbol, "1120");
 assert.equal(parsed.data[0].confidence, 92);

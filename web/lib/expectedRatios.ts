@@ -111,7 +111,9 @@ function parseRow(raw: unknown): ExpectedRatioRow | null {
   const trigger = String(row.trigger_price ?? "").trim();
   const name = String(row.name ?? symbol);
   if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status), name)) return null;
-  if (confidence == null || confidence < 75) return null;
+  const strongClose = row.strong_close === true;
+  const confidenceFloor = strongClose ? 50 : 75;
+  if (confidence == null || confidence < confidenceFloor) return null;
   if (expectedLow == null || expectedHigh == null || expectedHigh < expectedLow || expectedHigh > 9.5) return null;
   if (closePrice == null || !trigger) return null;
   const label = String(row.expected_label ?? "").trim() || `+${expectedLow.toFixed(1)}% إلى +${expectedHigh.toFixed(1)}%`;

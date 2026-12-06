@@ -25,6 +25,7 @@ from app.services.rebound_confirmation import REBOUND_CLOSE_BOOST, confirm_rebou
 from app.services.tasi_clock import latest_completed_session, now_riyadh, phase_label, session_phase
 
 MIN_CONFIDENCE = 75
+STRONG_CLOSE_MIN = 50
 SCAN_LIMIT = 15
 SURPRISE_LIMIT = 8
 CLV_FULL = 0.80
@@ -34,6 +35,8 @@ RVOL_LOW = 1.5
 RVOL_HIGH = 3.0
 CHANGE_LOW = 1.5
 CHANGE_HIGH = 5.0
+EXTENDED_CHANGE = 8.0
+EXTENDED_CHANGE_SCORE = 0.70
 PROXIMITY = 0.040
 TRIGGER_CAP = 0.08
 TRIGGER_FLOOR = 0.01
@@ -80,7 +83,7 @@ def scan_expected_ratios(
         if not isinstance(item, Mapping):
             continue
         scored = score_snapshot(item, pure_only=pure_only, weights=active_weights, moment=current)
-        if scored is None or int(scored["confidence"]) < MIN_CONFIDENCE:
+        if scored is None or not _admits(scored):
             continue
         rows.append(scored)
     rows.sort(
@@ -209,6 +212,7 @@ def score_snapshot(
             "proximity": round(proximity_factor, 3),
             "fundamental": round(fund_factor, 3),
         },
+        "strong_close": _strong_close(change, rvol, clv),
     }
 
 
@@ -367,10 +371,36 @@ def _relative_volume(volume: float, bars: list[Mapping[str, Any]]) -> float | No
     return volume / average
 
 
+def _strong_close(change: float | None, rvol: float | None, clv: float | None) -> bool:
+    """A held limit-up: extended gain, real relative volume, and a close at the high."""
+
+    return bool(
+        change is not None
+        and change >= EXTENDED_CHANGE
+        and rvol is not None
+        and rvol >= RVOL_LOW
+        and clv is not None
+        and clv >= CLV_FULL
+    )
+
+
+def _admits(row: Mapping[str, Any]) -> bool:
+    """75 remains the pre-breakout floor. A confirmed strong close is not dropped only for finishing under it."""
+
+    confidence = int(row.get("confidence") or 0)
+    if confidence >= MIN_CONFIDENCE:
+        return True
+    return bool(row.get("strong_close")) and confidence >= STRONG_CLOSE_MIN
+
+
 def _rvol_factor(rvol: float | None, change: float | None, clv: float | None) -> float:
-    if rvol is None or change is None or change < -0.4 or change >= 8.0:
+    if rvol is None or change is None or change < -0.4:
         return 0.0
     volume_score = _band(rvol, RVOL_LOW, RVOL_HIGH, 0.5)
+    if change >= EXTENDED_CHANGE:
+        if not _strong_close(change, rvol, clv) or volume_score <= 0:
+            return 0.0
+        return volume_score * EXTENDED_CHANGE_SCORE
     change_score = _band(change, CHANGE_LOW, CHANGE_HIGH, 1.5)
     if clv is not None and clv >= LATE_CLV and rvol >= LATE_RVOL and -0.2 <= change < CHANGE_LOW:
         change_score = max(change_score, 0.85)
@@ -498,6 +528,8 @@ def _proximity_factor(
         if level is None or level <= 0:
             continue
         gap = (level - close) / level
+        # Far under a prior high is not a pre-breakout. The score stays 0;
+        # a confirmed strong close is admitted later without borrowing these points.
         if gap < -0.004 or gap > PROXIMITY:
             continue
         best = max(best, 1.0 - (max(gap, 0.0) / PROXIMITY) * 0.45)

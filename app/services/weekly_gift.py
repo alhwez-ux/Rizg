@@ -458,33 +458,57 @@ def _feed_bars(feed: Any, symbol: str, session: date) -> list[dict[str, Any]]:
         if isinstance(loaded, list):
             rows.extend(loaded)
     cutoff = session.isoformat()
-    if any(str(row.get("date") or "")[:10] == cutoff for row in rows if isinstance(row, Mapping)):
-        return rows
+    official = _official_session_bar(book, symbol, cutoff)
+    completed: list[Any] = []
+    seen = False
+    for row in rows:
+        if isinstance(row, Mapping) and str(row.get("date") or "")[:10] == cutoff:
+            seen = True
+            completed.append(_fill_missing_range(row, official))
+        else:
+            completed.append(row)
+    if not seen and official is not None:
+        completed.append(official)
+    return completed
+
+
+def _official_session_bar(book: Any, symbol: str, cutoff: str) -> dict[str, Any] | None:
+    """The quote-book close for the reference session. A later session is ignored."""
+
     getter = getattr(book, "get", None)
-    quote: dict[str, Any] = {}
-    if callable(getter):
-        try:
-            loaded_quote = getter(symbol)
-        except Exception:
-            loaded_quote = None
-        if isinstance(loaded_quote, dict):
-            quote = loaded_quote
-    if str(quote.get("session_date") or "")[:10] != cutoff:
-        return rows
-    close = _positive(quote.get("last_price") or quote.get("close"))
+    if not callable(getter):
+        return None
+    try:
+        loaded = getter(symbol)
+    except Exception:
+        return None
+    if not isinstance(loaded, dict) or str(loaded.get("session_date") or "")[:10] != cutoff:
+        return None
+    close = _positive(loaded.get("last_price") or loaded.get("close"))
     if close is None:
-        return rows
-    rows.append(
-        {
-            "date": cutoff,
-            "open": quote.get("open") or quote.get("session_open") or close,
-            "high": quote.get("high") or quote.get("session_high") or close,
-            "low": quote.get("low") or quote.get("session_low") or close,
-            "close": close,
-            "volume": quote.get("volume") or quote.get("session_volume") or 0,
-        }
-    )
-    return rows
+        return None
+    return {
+        "date": cutoff,
+        "open": loaded.get("open") or loaded.get("session_open") or close,
+        "high": loaded.get("high") or loaded.get("session_high") or close,
+        "low": loaded.get("low") or loaded.get("session_low") or close,
+        "close": close,
+        "volume": loaded.get("volume") or loaded.get("session_volume") or 0,
+    }
+
+
+def _fill_missing_range(row: Mapping[str, Any], official: dict[str, Any] | None) -> dict[str, Any]:
+    """Keep a stored close. Fill only a missing open, high, low, or volume from that session's quote."""
+
+    completed = dict(row)
+    if official is None:
+        return completed
+    for key in ("open", "high", "low", "volume"):
+        if _positive(completed.get(key)) is None and _positive(official.get(key)) is not None:
+            completed[key] = official[key]
+    if _positive(completed.get("close")) is None:
+        completed["close"] = official["close"]
+    return completed
 
 
 def _positive(value: Any) -> float | None:

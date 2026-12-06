@@ -605,6 +605,7 @@ class ExpectedRatioRow(BaseModel):
     previous_close: float | None = None
     change_percent: float | None = None
     factors: dict[str, float] = Field(default_factory=dict)
+    strong_close: bool = False
 
 
 class OpeningSurpriseRow(BaseModel):

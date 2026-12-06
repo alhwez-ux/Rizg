@@ -243,6 +243,35 @@ def test_late_session_accumulation_is_not_rejected_for_a_quiet_close() -> None:
 def test_debt_and_sukuk_names_never_score() -> None:
     assert score_snapshot(_footprint("5274")) is None
     assert score_snapshot(_footprint("1120", name="صكوك الراجحي")) is None
+    assert score_snapshot(_footprint("4701")) is None
+
+
+def test_a_held_limit_up_far_under_resistance_is_not_hidden() -> None:
+    moment = datetime(2026, 12, 6, 16, 0, tzinfo=TASI_TZ)
+    held = _limit_up("4147")
+    row = score_snapshot(held, moment=moment)
+    assert row is not None
+    assert row["name"] == "سي جي إس"
+    assert row["strong_close"] is True
+    assert row["factors"]["proximity"] == 0.0
+    assert row["factors"]["rvol"] > 0
+    assert 50 <= row["confidence"] < 75
+    ranked = scan_expected_ratios(snapshots=[held], moment=moment)
+    assert [item["symbol"] for item in ranked["data"]] == ["4147"]
+    assert ranked["min_confidence"] == 75
+
+    faded = _limit_up("4147", close=6.55, high=7.11, low=6.50, open=6.90)
+    faded_row = score_snapshot(faded, moment=moment)
+    assert faded_row is not None
+    assert faded_row["strong_close"] is False
+    assert faded_row["factors"]["rvol"] == 0.0
+    assert scan_expected_ratios(snapshots=[faded], moment=moment)["data"] == []
+
+    thin = _limit_up("4147", volume=100_000)
+    assert scan_expected_ratios(snapshots=[thin], moment=moment)["data"] == []
+    assert scan_expected_ratios(snapshots=[_limit_up("2010")], moment=moment)["data"] == []
+    assert score_snapshot(_limit_up("1010"), moment=moment) is None
+    assert scan_expected_ratios(snapshots=[held], pure_only=True, moment=moment)["data"] == []
 
 
 def test_first_hour_surprise_stays_out_of_the_prior_close_list() -> None:
@@ -358,6 +387,35 @@ def _wide_bars() -> list[dict]:
             }
         )
     return bars
+
+
+def _limit_up(symbol: str, **overrides: object) -> dict:
+    start = date(2026, 10, 1)
+    bars: list[dict] = []
+    for index in range(24):
+        bars.append(
+            {
+                "date": (start + timedelta(days=index)).isoformat(),
+                "open": 6.40,
+                "high": 8.10 if index == 3 else 6.55,
+                "low": 6.30,
+                "close": 6.46,
+                "volume": 1_000_000,
+            }
+        )
+    row = _footprint(
+        symbol,
+        close=7.11,
+        high=7.11,
+        low=6.50,
+        open=6.50,
+        volume=2_500_000,
+        change_percent=10.0,
+        session_date="2026-12-06",
+        bars=bars,
+    )
+    row.update(overrides)
+    return row
 
 
 def _surge(symbol: str, price: float, change: float, session_date: str) -> dict:
