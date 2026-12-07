@@ -18,6 +18,8 @@ import { deleteAlertLog, mergeAlertLog, readAlertLog } from "@/lib/alertLog";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { promoteSurgeSymbol, readFiredSurges, riyadhSessionDay, writeFiredSurges } from "@/lib/surgeSession";
 
+const DISMISS_KEY = "rizg-dismissed-alerts";
+
 function readDismissed(): Set<string> {
   try {
     const raw = JSON.parse(window.localStorage.getItem(DISMISS_KEY) || "[]") as unknown;
