@@ -33,8 +33,8 @@ export function TasiIndexBadge() {
   const phraseTone =
     lamp === "danger" ? "text-rose-200" : lamp === "warn" ? "text-amber-100" : "text-zinc-100";
   const reasons = correction?.reasons?.filter(Boolean).join(" · ") ?? "";
-  const level = anchorIndexLevel(correction?.level, correction?.value, quote.value);
-  const levelHigh = anchorIndexLevel(correction?.level_high, correction?.value, quote.value);
+  const level = anchorIndexLevel(correction?.level, quote.value, quote.value);
+  const levelHigh = anchorIndexLevel(correction?.level_high, quote.value, quote.value);
   const levelText = formatIndexLevel(level);
   const highText = formatIndexLevel(levelHigh);
   const phrase =

@@ -3,11 +3,15 @@ from datetime import datetime, timedelta, timezone
 from app.services.tasi_correction import (
     STATE_APPROACH,
     STATE_CONFIRMED,
+    STATE_DOWN,
     STATE_ENDING,
     STATE_REBOUND,
     STATE_SAFE,
+    STATE_UP,
+    IndexAlertHold,
     classify_tasi_index,
     completed_sessions,
+    hold_index_alert,
     parse_tasi_chart,
 )
 
@@ -234,6 +238,68 @@ def test_an_open_session_is_left_out_of_the_volume_history() -> None:
     bars = [("2026-10-07", 100.0, 10.0), ("2026-10-08", 101.0, 1.0)]
     now = datetime(2026, 10, 8, 11, 0, tzinfo=timezone(timedelta(hours=3)))
     assert completed_sessions(bars, now) == [("2026-10-07", 100.0, 10.0)]
+
+
+def _alert(state: str, level: float | None = None) -> dict:
+    return {
+        "symbol": "TASI",
+        "state": state,
+        "label": state,
+        "alert": state in {STATE_APPROACH, STATE_CONFIRMED},
+        "value": 100.0,
+        "change_percent": 0.1,
+        "reasons": [state],
+        "level": level,
+        "level_high": None,
+        "ema20": None,
+        "ema50": None,
+    }
+
+
+def test_a_tick_inside_support_and_resistance_keeps_the_index_alert() -> None:
+    held = IndexAlertHold(_alert(STATE_UP, 98.0), 98.0, 104.0)
+    fresh = _alert(STATE_DOWN, 103.0)
+    fresh["value"] = 101.2
+    nxt = hold_index_alert(held, fresh, price=101.2, support=98.0, resistance=104.0)
+    assert nxt.published["state"] == STATE_UP
+    assert nxt.published["level"] == 98.0
+    assert nxt.published["value"] == 101.2
+    assert nxt.votes == 0
+
+
+def test_one_stray_print_through_resistance_does_not_flip_the_index_alert() -> None:
+    held = IndexAlertHold(_alert(STATE_SAFE, 100.0), 98.0, 104.0)
+    fresh = _alert(STATE_APPROACH, 104.5)
+    once = hold_index_alert(held, fresh, price=104.3, support=98.0, resistance=104.0)
+    assert once.published["state"] == STATE_SAFE
+    assert once.votes == 1
+    back = hold_index_alert(once, _alert(STATE_APPROACH, 104.5), price=103.4, support=98.0, resistance=104.0)
+    assert back.published["state"] == STATE_SAFE
+    assert back.votes == 0
+
+
+def test_two_confirmed_breaks_release_the_latched_index_alert() -> None:
+    held = IndexAlertHold(_alert(STATE_UP, 100.0), 98.0, 104.0)
+    fresh = _alert(STATE_CONFIRMED, 97.0)
+    once = hold_index_alert(held, fresh, price=97.5, support=97.0, resistance=104.0)
+    assert once.published["state"] == STATE_UP
+    twice = hold_index_alert(once, fresh, price=97.4, support=97.0, resistance=104.0)
+    assert twice.published["state"] == STATE_CONFIRMED
+    assert twice.resistance == 98.0
+    assert twice.votes == 0
+    still = hold_index_alert(twice, _alert(STATE_REBOUND, 99.0), price=96.8, support=96.0, resistance=104.0)
+    assert still.published["state"] == STATE_CONFIRMED
+
+
+def test_a_confirmed_resistance_break_then_holds_the_new_index_alert() -> None:
+    held = IndexAlertHold(_alert("range", 98.0), 98.0, 104.0)
+    fresh = _alert(STATE_UP, 104.8)
+    once = hold_index_alert(held, fresh, price=104.4, support=98.0, resistance=106.0)
+    twice = hold_index_alert(once, fresh, price=104.6, support=98.0, resistance=106.0)
+    assert twice.published["state"] == STATE_UP
+    assert twice.support == 104.0
+    higher = hold_index_alert(twice, _alert(STATE_APPROACH, 108.0), price=105.5, support=98.0, resistance=106.0)
+    assert higher.published["state"] == STATE_UP
 
 
 def test_stored_net_flow_does_not_count_as_leader_outflow() -> None:

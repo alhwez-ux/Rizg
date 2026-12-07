@@ -15,6 +15,8 @@ from typing import Any
 
 import httpx
 
+from app.services.tasi_index import current_tasi_index
+
 logger = logging.getLogger(__name__)
 
 STATE_SAFE = "safe"
@@ -65,6 +67,10 @@ _TOUCH = 0.015
 _SURGE = 1.5
 _STRONG = 0.004
 _CACHE_SECONDS = 60.0
+# A print must clear the latched level by this much, twice in a row, before the
+# index alert may change. Smaller chops stay on the current state.
+_BREAK_CUSHION = 0.0015
+_BREAK_CONFIRMATIONS = 2
 _RIYADH = timezone(timedelta(hours=3))
 _bars_cache: tuple[float, list[tuple[str, float, float]]] | None = None
 
@@ -584,7 +590,117 @@ def _leader_rows(feed: Any) -> list[dict[str, Any]]:
     return rows
 
 
-def build_tasi_correction(feed: Any = None, *, bars: list[tuple[str, float, float]] | None = None) -> dict[str, Any]:
+class IndexAlertHold:
+    """The last index alert the lamp is allowed to show, plus the band that releases it."""
+
+    def __init__(
+        self,
+        published: dict[str, Any],
+        support: float | None,
+        resistance: float | None,
+        arm: str | None = None,
+        votes: int = 0,
+    ) -> None:
+        self.published = published
+        self.support = support
+        self.resistance = resistance
+        self.arm = arm
+        self.votes = votes
+
+
+def index_band(closes: list[float]) -> tuple[float | None, float | None]:
+    """Twenty-session floor and ceiling. The latest close is inside this band."""
+
+    if len(closes) < 6:
+        return None, None
+    window = closes[-20:]
+    low = min(window)
+    high = max(window)
+    if low <= 0 or high <= low:
+        return None, None
+    return low, high
+
+
+def _quiet_copy(held: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:
+    """Keep the latched alert and let only the latest index print move."""
+
+    published = dict(held)
+    published["value"] = fresh.get("value")
+    published["change_percent"] = fresh.get("change_percent")
+    return published
+
+
+def _band_after_break(
+    side: str,
+    price: float,
+    old_support: float | None,
+    old_resistance: float | None,
+    measured_support: float | None,
+    measured_resistance: float | None,
+) -> tuple[float | None, float | None]:
+    """The broken level becomes the other side, so the new state stays put."""
+
+    if side == "resistance":
+        ceiling = measured_resistance if measured_resistance is not None and measured_resistance > price else None
+        return old_resistance, ceiling
+    floor = measured_support if measured_support is not None and measured_support < price else None
+    return floor, old_support
+
+
+def hold_index_alert(
+    held: IndexAlertHold | None,
+    fresh: dict[str, Any],
+    *,
+    price: float | None,
+    support: float | None,
+    resistance: float | None,
+) -> IndexAlertHold:
+    """Publish a new index alert only after a confirmed support or resistance break.
+
+    Inside the latched band the fresh classification is ignored, so leader ticks
+    and small swings cannot change the lamp. Stock guidance is not consulted.
+    """
+
+    if fresh.get("state") is None:
+        if held is None:
+            return IndexAlertHold(dict(fresh), support, resistance)
+        return held
+    if held is None or held.published.get("state") is None:
+        return IndexAlertHold(dict(fresh), support, resistance)
+    if price is None or price <= 0 or (held.support is None and held.resistance is None):
+        return IndexAlertHold(_quiet_copy(held.published, fresh), held.support, held.resistance)
+
+    broke_support = held.support is not None and price < held.support * (1 - _BREAK_CUSHION)
+    broke_resistance = held.resistance is not None and price > held.resistance * (1 + _BREAK_CUSHION)
+    if broke_support == broke_resistance:
+        return IndexAlertHold(_quiet_copy(held.published, fresh), held.support, held.resistance)
+
+    side = "support" if broke_support else "resistance"
+    votes = held.votes + 1 if held.arm == side else 1
+    if votes < _BREAK_CONFIRMATIONS:
+        return IndexAlertHold(_quiet_copy(held.published, fresh), held.support, held.resistance, side, votes)
+
+    next_support, next_resistance = _band_after_break(
+        side, price, held.support, held.resistance, support, resistance
+    )
+    return IndexAlertHold(dict(fresh), next_support, next_resistance)
+
+
+_index_hold: IndexAlertHold | None = None
+
+
+def reset_index_hold() -> None:
+    global _index_hold
+    _index_hold = None
+
+
+def build_tasi_correction(
+    feed: Any = None,
+    *,
+    bars: list[tuple[str, float, float]] | None = None,
+    live_price: float | None = None,
+    hold: list[IndexAlertHold | None] | None = None,
+) -> dict[str, Any]:
     series = completed_sessions(bars if bars is not None else cached_tasi_bars())
     history = [{"date": day, "close": close, "volume": volume} for day, close, volume in series]
     classified = classify_tasi_index({"history": history, "leaders": _leader_rows(feed)})
@@ -603,4 +719,18 @@ def build_tasi_correction(feed: Any = None, *, bars: list[tuple[str, float, floa
             "ema20": None,
             "ema50": None,
         }
-    return {"success": True, **classified}
+    closes = [close for _day, close, _volume in series]
+    support, resistance = index_band(closes)
+    if live_price is None or live_price <= 0:
+        quote = current_tasi_index()
+        live_price = _positive(quote.get("value")) if isinstance(quote, dict) else None
+    price = live_price if live_price is not None else closes[-1]
+    global _index_hold
+    slot = hold if hold is not None else None
+    current = slot[0] if slot is not None else _index_hold
+    updated = hold_index_alert(current, classified, price=price, support=support, resistance=resistance)
+    if slot is not None:
+        slot[0] = updated
+    else:
+        _index_hold = updated
+    return {"success": True, **updated.published}
