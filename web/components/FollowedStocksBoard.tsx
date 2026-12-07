@@ -260,7 +260,6 @@ function FollowedStockRow({
   return (
     <tr
       data-followed-row={company.symbol}
-      data-row-mark={rowMark}
       tabIndex={0}
       onClick={onRowClick}
       onKeyDown={(event) => {
@@ -272,7 +271,9 @@ function FollowedStockRow({
       className="cursor-pointer transition hover:bg-sky-500/10 focus-visible:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
     >
       <td className={CELL}>
-        <span className="text-[12px] font-bold text-zinc-50">{name}</span>
+        <span data-company-mark={rowMark} className="text-[12px] font-bold text-zinc-50">
+          {name}
+        </span>
       </td>
       <Cell>
         <GradeMark grade={grade} />

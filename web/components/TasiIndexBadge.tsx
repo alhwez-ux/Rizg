@@ -75,7 +75,7 @@ export function TasiIndexBadge() {
             ? ` ${ar.tasiLampAt} ${levelText}`
             : ""
       }`
-    : ar.correctionTitle;
+    : ar.indexAlertTitle;
 
   return (
     <>
@@ -101,14 +101,14 @@ export function TasiIndexBadge() {
         data-alert-cell
         data-header-frame="alert"
         data-tasi-lamp={lamp}
-        className={headerCellClass()}
-        title={reasons ? `${ar.correctionTitle} — ${alertLabel}: ${reasons}` : alertLabel}
-        aria-label={`${ar.correctionTitle} ${alertLabel}`}
+        className={headerCellClass({ className: "min-w-0 overflow-hidden px-2" })}
+        title={reasons ? `${ar.indexAlertTitle} — ${alertLabel}: ${reasons}` : alertLabel}
+        aria-label={`${ar.indexAlertTitle} ${alertLabel}`}
       >
         <CorrectionLed lamp={lamp} />
-        <div className={`flex flex-col items-center justify-center gap-0.5 ${phraseTone}`}>
-          <span className="whitespace-nowrap text-[11px] font-black tracking-wide">{ar.correctionTitle}</span>
-          <p className="whitespace-nowrap text-sm font-bold leading-snug">{phrase ? regime : "—"}</p>
+        <div className={`flex min-w-0 flex-col items-center justify-center gap-0.5 ${phraseTone}`}>
+          <span className="max-w-full text-[10px] font-black leading-none tracking-wide">{ar.indexAlertTitle}</span>
+          <p className="max-w-full text-balance text-[11px] font-bold leading-tight">{phrase ? regime : "—"}</p>
         </div>
       </div>
     </>

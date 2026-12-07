@@ -402,6 +402,7 @@ export const ar = {
   panelErrorHint: "انقطع الجلب أو تأخر. أعد المحاولة دون مغادرة الشاشة.",
   panelRetry: "إعادة المحاولة",
   tasiIndex: "تاسي",
+  indexAlertTitle: "منبه المؤشر",
   tasiIndexHint: "مؤشر السوق السعودي اللحظي: النقاط، التغير، والنسبة",
   tasiLampSafe: "آمن",
   tasiLampApproach: "اقتراب تصحيحي",
