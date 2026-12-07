@@ -8,7 +8,7 @@ from typing import Any
 
 from app.models.screener import is_tasi_main_symbol
 from app.services.fundamental_alignment import align_smart_kind
-from app.services.shariah import company_name_for, is_debt_instrument, is_fund_instrument, is_prohibited, sector_for
+from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, sector_for
 from app.services.signals import is_valid_long_plan, long_trade_levels
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
 
@@ -375,9 +375,9 @@ def _blocked_name(symbol: str, snapshot: dict[str, Any]) -> bool:
     listed = company_name_for(symbol)
     if is_prohibited(symbol):
         return True
-    if is_debt_instrument(symbol, name, sector) or is_fund_instrument(symbol, name, sector):
+    if is_debt_instrument(symbol, name, sector):
         return True
-    return bool(listed) and (is_debt_instrument(symbol, listed, sector) or is_fund_instrument(symbol, listed, sector))
+    return bool(listed) and is_debt_instrument(symbol, listed, sector)
 
 
 def _last_price(snapshot: dict[str, Any]) -> float | None:

@@ -71,11 +71,8 @@ def prohibited_symbols() -> set[str]:
 
 
 _UNLISTED_SYMBOLS = frozenset({"4701"})
-_FUND_SYMBOLS = frozenset({"4700", "4701", "4702", "4703"})
 _DEBT_WORDS = re.compile(r"صكوك|سندات|sukuk|bonds?", re.IGNORECASE)
 _SUKUK_SYMBOL = re.compile(r"^5\d{3}$")
-_FUND_NAME = re.compile(r"صندوق|(?:^|\s)ريت(?:\s|$)")
-_FUND_SECTOR = re.compile(r"الصناديق العقارية|صناديق المؤشرات")
 
 
 def is_unlisted_symbol(symbol: str) -> bool:
@@ -83,28 +80,6 @@ def is_unlisted_symbol(symbol: str) -> bool:
 
     ticker = str(symbol or "").strip().translate(_ARABIC_DIGITS).upper()
     return ticker in _UNLISTED_SYMBOLS
-
-
-def is_fund_instrument(symbol: str, name: str | None = None, sector: str | None = None) -> bool:
-    """Traded fund or REIT. Exclusion only; it does not change a score."""
-
-    ticker = str(symbol or "").strip().translate(_ARABIC_DIGITS).upper()
-    if ticker in _fund_symbols():
-        return True
-    listed = listed_name_map().get(ticker, "") if ticker else ""
-    label = " ".join(part for part in (name, sector, listed) if part)
-    if _FUND_NAME.search(label):
-        return True
-    return bool(sector and _FUND_SECTOR.search(sector))
-
-
-@lru_cache(maxsize=1)
-def _fund_symbols() -> frozenset[str]:
-    symbols = set(_FUND_SYMBOLS)
-    for ticker, label in listed_name_map().items():
-        if _FUND_NAME.search(label):
-            symbols.add(ticker)
-    return frozenset(symbols)
 
 
 def is_debt_instrument(symbol: str, name: str | None = None, sector: str | None = None) -> bool:
@@ -208,7 +183,7 @@ def screen_universe(*, pure_only: bool = False) -> list[dict[str, object]]:
         if not symbol:
             continue
         status = classified_status(symbol)
-        if status == "PROHIBITED" or is_fund_instrument(symbol, str(item.get("companyNameAr") or ""), str(item.get("sector") or "")):
+        if status == "PROHIBITED":
             continue
         if pure_only and status != "PURE":
             continue
@@ -303,13 +278,36 @@ def _norm_query(value: str) -> str:
     return text.casefold()
 
 
+def company_catalog() -> dict[str, str]:
+    """Listed company names only. Outputs keep the wider name map."""
+
+    return {symbol: name for symbol, name in listed_name_map().items() if _in_company_catalog(symbol)}
+
+
+def _in_company_catalog(symbol: str) -> bool:
+    return symbol in _catalog_symbols()
+
+
+@lru_cache(maxsize=1)
+def _catalog_symbols() -> frozenset[str]:
+    if not _LISTED_NAMES_PATH.exists():
+        return frozenset()
+    try:
+        payload = json.loads(_LISTED_NAMES_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return frozenset()
+    if not isinstance(payload, dict):
+        return frozenset()
+    return frozenset(str(symbol).strip().upper() for symbol in payload if str(symbol).strip())
+
+
 def search_listed_companies(query: str, *, limit: int = 8) -> list[tuple[str, str]]:
     needle = _norm_query(query)
     if not needle or len(needle) < 2:
         return []
     ranked: list[tuple[int, str, str]] = []
-    for symbol, name in listed_name_map().items():
-        if is_unlisted_symbol(symbol) or is_prohibited(symbol) or is_fund_instrument(symbol, name):
+    for symbol, name in company_catalog().items():
+        if is_unlisted_symbol(symbol) or is_prohibited(symbol):
             continue
         hay = _norm_query(f"{symbol}{name}")
         if needle == _norm_query(symbol) or needle == _norm_query(name):
@@ -337,9 +335,9 @@ def resolve_listed_company(query: str) -> tuple[str, str] | None:
         return None
     ticker = raw.translate(_ARABIC_DIGITS).upper()
     if _SYMBOL_RE.fullmatch(ticker):
-        if is_unlisted_symbol(ticker) or is_prohibited(ticker) or is_fund_instrument(ticker):
+        if is_unlisted_symbol(ticker) or is_prohibited(ticker) or not _in_company_catalog(ticker):
             return None
-        return ticker, company_name_for(ticker)
+        return ticker, company_catalog().get(ticker) or company_name_for(ticker)
     matches = search_listed_companies(raw, limit=8)
     if not matches:
         return None

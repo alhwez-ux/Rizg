@@ -1,13 +1,11 @@
 const OVERRIDES: Record<string, string> = {
   "أرامكو السعودية": "أرامكو",
-  "البنك السعودي الفرنسي": "الفرنسي",
   "المركز الكندي الطبي": "المركز الكندي",
   "سابك للمغذيات الزراعية": "سابك الزراعية",
   "إتحاد إتصالات": "موبايلي",
   "اتحاد إتصالات": "موبايلي",
   "اس ام سي للرعاية الصحية": "اس ام سي",
   "السعودي الألماني الصحية": "الألماني",
-  "الصناعات الكهربائية": "الكهربائية",
   "اليمامة للحديد": "اليمامة",
   "أنابيب السعودية": "الأنابيب",
   "لجام للرياضة": "لجام",
@@ -20,11 +18,9 @@ const OVERRIDES: Record<string, string> = {
   "التطويرية الغذائية": "التطويرية",
   "الأندية للرياضة": "الأندية",
   "المسار الشامل": "المسار",
-  "الخدمات الأرضية": "الأرضية",
   "الأبحاث والإعلام": "الأبحاث",
   "طباعة وتغليف": "الطباعة",
   "الخليج للتدريب": "الخليج",
-  "الوطنية للتعليم": "وطنية التعليم",
   "مدينة المعرفة": "المعرفة",
   "أسواق ع العثيم": "العثيم",
   "أسواق المزرعة": "المزرعة",
@@ -52,7 +48,7 @@ export function shortCompanyName(name: string): string {
   const raw = name.trim();
   if (!raw) return raw;
   const override = OVERRIDES[raw];
-  if (override) return override;
+  if (override) return correctSpelling(override);
   let text = raw;
   for (const suffix of TRAILING) {
     if (text.endsWith(suffix) && text.length - suffix.length >= 2) {
@@ -61,5 +57,23 @@ export function shortCompanyName(name: string): string {
     }
   }
   if (text.startsWith("مجموعة ") && text.length > "مجموعة ".length + 1) text = text.slice("مجموعة ".length).trim();
-  return text || raw;
+  return correctSpelling(text || raw);
+}
+
+const SPELLING: Array<[string, string]> = [
+  ["الإستثمار", "الاستثمار"],
+  ["إتحاد", "اتحاد"],
+  ["ام القرى", "أم القرى"],
+  ["ارتيكس", "أرتيكس"],
+  ["تْشب", "تشب"],
+  ["ام آي اس", "إم آي إس"],
+  ["اس ام سي", "إس إم سي"],
+  ["اس تي سي", "إس تي سي"],
+  ["بي اس اف", "بي إس إف"],
+];
+
+function correctSpelling(name: string): string {
+  let text = name;
+  for (const [wrong, right] of SPELLING) text = text.replaceAll(wrong, right);
+  return text;
 }

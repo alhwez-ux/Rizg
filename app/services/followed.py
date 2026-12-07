@@ -5,7 +5,7 @@ import threading
 from pathlib import Path
 
 from app.models.screener import normalize_tasi_symbol
-from app.services.shariah import is_debt_instrument, is_fund_instrument, is_prohibited, is_unlisted_symbol
+from app.services.shariah import is_debt_instrument, is_prohibited, is_unlisted_symbol
 
 _DEFAULT_PATH = Path("data/followed.json")
 _MAX_SYMBOLS = 500
@@ -70,7 +70,6 @@ def _clean(companies: list[dict[str, str]], limit: int) -> list[dict[str, str]]:
             is_unlisted_symbol(symbol)
             or is_prohibited(symbol)
             or is_debt_instrument(symbol, str(item.get("name") or ""))
-            or is_fund_instrument(symbol, str(item.get("name") or ""))
             or symbol in seen
         ):
             continue
