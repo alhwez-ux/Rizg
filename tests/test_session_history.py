@@ -56,7 +56,8 @@ def test_remember_keeps_daily_net_flow(tmp_path: Path) -> None:
 
 def test_is_tasi_main_symbol_excludes_nomu_and_etfs() -> None:
     assert is_tasi_main_symbol("2222") is True
-    assert is_tasi_main_symbol("4330") is True
+    assert is_tasi_main_symbol("4330") is False
+    assert is_tasi_main_symbol("4700") is False
     assert is_tasi_main_symbol("9510") is False
     assert is_tasi_main_symbol("9400") is False
     assert is_tasi_main_symbol("TASI") is False

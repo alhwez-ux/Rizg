@@ -11,6 +11,7 @@ import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
+import { shortCompanyName } from "@/lib/shortCompanyName";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
@@ -22,7 +23,8 @@ export interface FollowedCompany {
   symbolName: string;
 }
 
-const CELL = "whitespace-nowrap px-1.5 py-1.5 align-middle text-[12px]";
+const CELL = "px-1 py-1.5 text-center align-middle text-[12px]";
+const NUM = `${CELL} whitespace-nowrap`;
 const GRID_KEY = "rizg-followed-grid";
 
 function useGridLines(): [boolean, () => void] {
@@ -124,7 +126,7 @@ function IchimokuMark({ report }: { report: LiveRadarReport | null }) {
           : null;
   if (!mark) return <>—</>;
   return (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="inline-flex items-center justify-center gap-1.5">
       <span aria-hidden className={`ichimoku-dot inline-block h-3 w-3 shrink-0 rounded-full ${mark.dot}`} />
       <span className={`font-bold ${mark.tone}`}>{mark.label}</span>
     </span>
@@ -211,7 +213,7 @@ function FollowedStockRow({
   }, [company.symbol, report?.last_price]);
   useEffect(() => () => clearRadarShownPrice(company.symbol), [company.symbol]);
 
-  const name = displayCompanyTitle(company.symbol, company.symbolName) || company.symbolName || company.symbol;
+  const name = shortCompanyName(displayCompanyTitle(company.symbol, company.symbolName) || company.symbolName || company.symbol);
   const pending = loading && !report;
   const dash = pending ? "…" : "—";
   const openPrice = shownOpen(company.symbol, report);
@@ -254,35 +256,35 @@ function FollowedStockRow({
       className="cursor-pointer transition hover:bg-sky-500/10 focus-visible:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
     >
       <td className={CELL}>
-        <span className="whitespace-nowrap text-[12px] font-bold text-zinc-50">{name}</span>
+        <span className="text-[12px] font-bold text-zinc-50">{name}</span>
       </td>
       <Cell>
         <GradeMark grade={grade} />
       </Cell>
-      <Cell className="font-mono font-semibold text-zinc-300">
+      <td className={`${NUM} font-mono font-semibold text-zinc-300`}>
         <span dir="ltr">{company.symbol}</span>
-      </Cell>
-      <Cell className="font-mono font-semibold tabular-nums text-zinc-100">
+      </td>
+      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}>
         <span dir="ltr">{pending ? dash : money(openPrice)}</span>
-      </Cell>
-      <Cell className={`font-mono font-semibold tabular-nums ${toneClass(priceTone)}`}>
+      </td>
+      <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(priceTone)}`}>
         <span dir="ltr">{pending ? dash : money(currentPrice)}</span>
-      </Cell>
-      <Cell className={`font-mono font-semibold tabular-nums ${toneClass(changeTone)}`}>
+      </td>
+      <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(changeTone)}`}>
         <span dir="ltr">{pending ? dash : formatPercent(changePercent, 2)}</span>
-      </Cell>
-      <Cell className="font-mono font-semibold tabular-nums text-zinc-100">
+      </td>
+      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}>
         <span dir="ltr">{pending ? dash : money(highPrice)}</span>
-      </Cell>
-      <Cell className="font-mono font-semibold tabular-nums text-zinc-100">
+      </td>
+      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}>
         <span dir="ltr">{pending ? dash : money(lowPrice)}</span>
-      </Cell>
+      </td>
       <Cell>{pending ? dash : <IchimokuMark report={report} />}</Cell>
       <td data-guidance-cell className={`${CELL} min-w-0 max-w-full`}>
         {pending || !report ? (
           dash
         ) : (
-          <span className="flex min-w-0 max-w-full flex-col items-start gap-0.5">
+          <span className="flex min-w-0 max-w-full flex-col items-center gap-0.5">
             <GuidanceBadge report={report} />
             <DataCompletenessBadge symbol={company.symbol} report={report} />
           </span>
@@ -333,7 +335,7 @@ export function FollowedStocksBoard({
       ) : (
         <div className="w-full max-w-none overflow-x-hidden">
           <table
-            className="w-full max-w-none table-fixed border-collapse text-start"
+            className="w-full max-w-none table-fixed border-collapse text-center"
             onClick={(event) => {
               if (!clickedGridLine(event.target, event.clientX, event.clientY)) return;
               event.preventDefault();
@@ -342,31 +344,31 @@ export function FollowedStocksBoard({
             }}
           >
             <colgroup>
-              <col className="w-[14%]" />
+              <col className="w-[11%]" />
               <col className="w-[8%]" />
               <col className="w-[8%]" />
               <col className="w-[9%]" />
               <col className="w-[9%]" />
-              <col className="w-[9%]" />
-              <col className="w-[9%]" />
-              <col className="w-[9%]" />
-              <col className="w-[10%]" />
-              <col className="w-[9%]" />
-              <col className="w-[6%]" />
+              <col className="w-[8%]" />
+              <col className="w-[8%]" />
+              <col className="w-[8%]" />
+              <col className="w-[11%]" />
+              <col className="w-[12%]" />
+              <col className="w-[8%]" />
             </colgroup>
             <thead>
               <tr className="text-[11px] font-bold text-zinc-300">
-                <th className={`${CELL} text-start font-bold`}>{ar.followedColCompany}</th>
-                <th className={`${CELL} text-start font-bold`}>{ar.followedColGrade}</th>
-                <th className={`${CELL} text-start font-bold`}>{ar.followedColSymbol}</th>
-                <th className={`${CELL} text-start font-bold`}>{ar.followedColOpen}</th>
-                <th className={`${CELL} text-start font-bold`}>{closeHeader}</th>
-                <th className={`${CELL} text-start font-bold`}>{ar.followedColChange}</th>
-                <th className={`${CELL} text-start font-bold`}>{ar.followedColHigh}</th>
-                <th className={`${CELL} text-start font-bold`}>{ar.followedColLow}</th>
-                <th className={`${CELL} text-start font-bold`}>{ar.followedColIchimoku}</th>
-                <th className={`${CELL} text-start font-bold`}>{ar.followedColDirection}</th>
-                <th className={`${CELL} text-start font-bold`}>{ar.followedRemove}</th>
+                <th className={CELL}>{ar.followedColCompany}</th>
+                <th className={CELL}>{ar.followedColGrade}</th>
+                <th className={CELL}>{ar.followedColSymbol}</th>
+                <th className={CELL}>{ar.followedColOpen}</th>
+                <th className={CELL}>{closeHeader}</th>
+                <th className={CELL}>{ar.followedColChange}</th>
+                <th className={CELL}>{ar.followedColHigh}</th>
+                <th className={CELL}>{ar.followedColLow}</th>
+                <th className={CELL}>{ar.followedColIchimoku}</th>
+                <th className={CELL}>{ar.followedColDirection}</th>
+                <th className={CELL}>{ar.followedRemove}</th>
               </tr>
             </thead>
             <tbody>

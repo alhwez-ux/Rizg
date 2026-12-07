@@ -71,8 +71,11 @@ def prohibited_symbols() -> set[str]:
 
 
 _UNLISTED_SYMBOLS = frozenset({"4701"})
+_FUND_SYMBOLS = frozenset({"4700", "4701", "4702", "4703"})
 _DEBT_WORDS = re.compile(r"صكوك|سندات|sukuk|bonds?", re.IGNORECASE)
 _SUKUK_SYMBOL = re.compile(r"^5\d{3}$")
+_FUND_NAME = re.compile(r"صندوق|(?:^|\s)ريت(?:\s|$)")
+_FUND_SECTOR = re.compile(r"الصناديق العقارية|صناديق المؤشرات")
 
 
 def is_unlisted_symbol(symbol: str) -> bool:
@@ -80,6 +83,28 @@ def is_unlisted_symbol(symbol: str) -> bool:
 
     ticker = str(symbol or "").strip().translate(_ARABIC_DIGITS).upper()
     return ticker in _UNLISTED_SYMBOLS
+
+
+def is_fund_instrument(symbol: str, name: str | None = None, sector: str | None = None) -> bool:
+    """Traded fund or REIT. Exclusion only; it does not change a score."""
+
+    ticker = str(symbol or "").strip().translate(_ARABIC_DIGITS).upper()
+    if ticker in _fund_symbols():
+        return True
+    listed = listed_name_map().get(ticker, "") if ticker else ""
+    label = " ".join(part for part in (name, sector, listed) if part)
+    if _FUND_NAME.search(label):
+        return True
+    return bool(sector and _FUND_SECTOR.search(sector))
+
+
+@lru_cache(maxsize=1)
+def _fund_symbols() -> frozenset[str]:
+    symbols = set(_FUND_SYMBOLS)
+    for ticker, label in listed_name_map().items():
+        if _FUND_NAME.search(label):
+            symbols.add(ticker)
+    return frozenset(symbols)
 
 
 def is_debt_instrument(symbol: str, name: str | None = None, sector: str | None = None) -> bool:
@@ -183,7 +208,7 @@ def screen_universe(*, pure_only: bool = False) -> list[dict[str, object]]:
         if not symbol:
             continue
         status = classified_status(symbol)
-        if status == "PROHIBITED":
+        if status == "PROHIBITED" or is_fund_instrument(symbol, str(item.get("companyNameAr") or ""), str(item.get("sector") or "")):
             continue
         if pure_only and status != "PURE":
             continue
@@ -284,7 +309,7 @@ def search_listed_companies(query: str, *, limit: int = 8) -> list[tuple[str, st
         return []
     ranked: list[tuple[int, str, str]] = []
     for symbol, name in listed_name_map().items():
-        if is_unlisted_symbol(symbol) or is_prohibited(symbol):
+        if is_unlisted_symbol(symbol) or is_prohibited(symbol) or is_fund_instrument(symbol, name):
             continue
         hay = _norm_query(f"{symbol}{name}")
         if needle == _norm_query(symbol) or needle == _norm_query(name):
@@ -312,7 +337,7 @@ def resolve_listed_company(query: str) -> tuple[str, str] | None:
         return None
     ticker = raw.translate(_ARABIC_DIGITS).upper()
     if _SYMBOL_RE.fullmatch(ticker):
-        if is_unlisted_symbol(ticker) or is_prohibited(ticker):
+        if is_unlisted_symbol(ticker) or is_prohibited(ticker) or is_fund_instrument(ticker):
             return None
         return ticker, company_name_for(ticker)
     matches = search_listed_companies(raw, limit=8)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.core.exceptions import InvalidSymbolError, ProhibitedSymbolError, WatchlistFullError
 from app.models.screener import normalize_tasi_symbol
-from app.services.shariah import is_debt_instrument, is_prohibited, is_unlisted_symbol
+from app.services.shariah import is_debt_instrument, is_fund_instrument, is_prohibited, is_unlisted_symbol
 
 _DEFAULT_PATH = Path("data/watchlist.json")
 _DEFAULT_SYMBOLS = ("4030",)
@@ -41,7 +41,7 @@ class WatchlistService:
             ticker = normalize_tasi_symbol(raw_symbol)
         except ValueError as exc:
             raise InvalidSymbolError(raw_symbol) from exc
-        if is_unlisted_symbol(ticker) or is_prohibited(ticker) or is_debt_instrument(ticker):
+        if is_unlisted_symbol(ticker) or is_prohibited(ticker) or is_debt_instrument(ticker) or is_fund_instrument(ticker):
             raise ProhibitedSymbolError(ticker)
         with self._guard:
             if ticker not in self._symbols:
@@ -88,7 +88,7 @@ class WatchlistService:
         seen: set[str] = set()
         unique: list[str] = []
         for item in loaded:
-            if item in seen or is_unlisted_symbol(item) or is_prohibited(item) or is_debt_instrument(item):
+            if item in seen or is_unlisted_symbol(item) or is_prohibited(item) or is_debt_instrument(item) or is_fund_instrument(item):
                 continue
             seen.add(item)
             unique.append(item)

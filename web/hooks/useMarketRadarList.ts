@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/lib/api";
 import { listedNameFor } from "@/lib/listedCompanies";
-import { isDebtInstrument, isProhibitedStock, isUnlistedSymbol } from "@/lib/shariah";
+import { isDebtInstrument, isFundInstrument, isProhibitedStock, isUnlistedSymbol } from "@/lib/shariah";
 
 export interface RadarCompany {
   symbol: string;
@@ -30,7 +30,7 @@ function normalizeCompany(value: unknown): RadarCompany | null {
     .trim()
     .toUpperCase();
   const rawName = String(row.symbolName ?? row.name ?? "").trim();
-  if (!/^\d{4}$/.test(symbol) || isUnlistedSymbol(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol, rawName)) return null;
+  if (!/^\d{4}$/.test(symbol) || isUnlistedSymbol(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol, rawName) || isFundInstrument(symbol, rawName)) return null;
   const listed = listedNameFor(symbol);
   const symbolName =
     listed || (rawName && rawName !== symbol && !/^\d{4}$/.test(rawName) ? rawName : symbol);

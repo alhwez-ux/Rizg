@@ -27,7 +27,7 @@ from app.services.broadcaster import ConnectionManager
 from app.services.liquidity_engine import LiquidityRadarEngine
 from app.services.screener import ScreenerService
 from app.services.alert_stamp import AlertEmitClock
-from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, is_unlisted_symbol, sector_for
+from app.services.shariah import company_name_for, is_debt_instrument, is_fund_instrument, is_prohibited, is_unlisted_symbol, sector_for
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
 from app.services.tickchart_tape import SymbolTape, parse_book_levels
 from app.services.explosive_momentum import evaluate_explosive, inputs_from_snapshot
@@ -2341,7 +2341,14 @@ class TickChartFeed:
             sources.append(str(row.get("symbol") or ""))
         for symbol in sources:
             ticker = str(symbol).strip().upper()
-            if not ticker or ticker in seen or is_prohibited(ticker):
+            if (
+                not ticker
+                or ticker in seen
+                or is_prohibited(ticker)
+                or is_unlisted_symbol(ticker)
+                or is_debt_instrument(ticker)
+                or is_fund_instrument(ticker)
+            ):
                 continue
             seen.add(ticker)
             ordered.append(ticker)
@@ -2366,7 +2373,7 @@ class TickChartFeed:
             symbol = str(row.get("symbol") or "").strip().upper()
             name = arabic_company_name(symbol, row.get("name"))
             sector = str(row.get("sector") or "")
-            if not symbol or not name or is_prohibited(symbol) or is_debt_instrument(symbol, name, sector):
+            if not symbol or not name or is_prohibited(symbol) or is_debt_instrument(symbol, name, sector) or is_fund_instrument(symbol, name, sector):
                 continue
             if str(row.get("signal_kind") or "") == "distribution":
                 continue
@@ -3009,7 +3016,7 @@ def _without_prohibited(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         row
         for row in rows
-        if not is_unlisted_symbol(str(row.get("symbol") or "")) and not is_prohibited(str(row.get("symbol") or ""))
+        if not is_unlisted_symbol(str(row.get("symbol") or "")) and not is_prohibited(str(row.get("symbol") or "")) and not is_fund_instrument(str(row.get("symbol") or ""), str(row.get("name") or ""))
     ]
 
 
@@ -3020,7 +3027,7 @@ def _visible_notices(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for row in rows:
         symbol = str(row.get("symbol") or "")
         name = str(row.get("name") or "")
-        if is_unlisted_symbol(symbol) or is_prohibited(symbol) or is_debt_instrument(symbol, name):
+        if is_unlisted_symbol(symbol) or is_prohibited(symbol) or is_debt_instrument(symbol, name) or is_fund_instrument(symbol, name):
             continue
         visible.append(row)
     return visible

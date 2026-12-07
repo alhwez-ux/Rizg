@@ -13,7 +13,7 @@ from app.services.daily_opportunities import scan_daily_opportunities
 from app.services.expected_calibration import learn
 from app.services.expected_ratio_store import load_expected_snapshot, save_expected_snapshot
 from app.services.expected_ratios import completed_session_changes, scan_expected_ratios
-from app.services.shariah import is_debt_instrument, is_prohibited
+from app.services.shariah import is_debt_instrument, is_fund_instrument, is_prohibited
 from app.services.intraday_scalp import scan_intraday_scalps
 from app.services.opening_breakout import scan_opening_breakout
 from app.services.tasi_clock import now_riyadh, session_phase
@@ -130,7 +130,7 @@ async def get_intraday_scalps(
 
 def _row_allowed(row: dict, *, pure_only: bool) -> bool:
     symbol = str(row.get("symbol") or "")
-    if is_prohibited(symbol) or is_debt_instrument(symbol, str(row.get("name") or "")):
+    if is_prohibited(symbol) or is_debt_instrument(symbol, str(row.get("name") or "")) or is_fund_instrument(symbol, str(row.get("name") or "")):
         return False
     if pure_only and row.get("shariah_status") != "PURE":
         return False

@@ -456,6 +456,8 @@ body {
 [data-followed-board] th,
 [data-followed-board] td {
   border: 1px solid rgb(212 212 216);
+  text-align: center;
+  vertical-align: middle;
 }
 [data-theme="light"] [data-followed-board] th,
 [data-theme="light"] [data-followed-board] td {

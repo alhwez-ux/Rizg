@@ -67,9 +67,13 @@ def load_expected_snapshot(path: Path | None = None) -> dict[str, Any] | None:
 
 
 def _blocked(symbol: str, status: object, name: object = None) -> bool:
-    from app.services.shariah import is_debt_instrument, is_prohibited
+    from app.services.shariah import is_debt_instrument, is_fund_instrument, is_prohibited
 
-    if is_prohibited(symbol) or is_debt_instrument(symbol, None if name is None else str(name)):
+    if (
+        is_prohibited(symbol)
+        or is_debt_instrument(symbol, None if name is None else str(name))
+        or is_fund_instrument(symbol, None if name is None else str(name))
+    ):
         return True
     label = str(status or "").strip().upper()
     return label in {"PROHIBITED", "HARAM", "محرم", "محرّم"}

@@ -27,7 +27,7 @@ def test_followed_list_roundtrips_across_a_new_store(tmp_path) -> None:
 
 
 def test_a_long_user_list_is_not_truncated(tmp_path) -> None:
-    from app.services.shariah import is_debt_instrument, is_prohibited, is_unlisted_symbol
+    from app.services.shariah import is_debt_instrument, is_fund_instrument, is_prohibited, is_unlisted_symbol
 
     path = tmp_path / "followed.json"
     book = FollowedCompanies(path)
@@ -36,7 +36,7 @@ def test_a_long_user_list_is_not_truncated(tmp_path) -> None:
     while len(companies) < 60:
         symbol = f"{index:04d}"
         index += 1
-        if is_unlisted_symbol(symbol) or is_prohibited(symbol) or is_debt_instrument(symbol):
+        if is_unlisted_symbol(symbol) or is_prohibited(symbol) or is_debt_instrument(symbol) or is_fund_instrument(symbol):
             continue
         companies.append({"symbol": symbol, "name": f"شركة {symbol}"})
     saved = book.replace(companies)
