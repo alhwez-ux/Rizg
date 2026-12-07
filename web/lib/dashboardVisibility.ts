@@ -36,6 +36,7 @@ export const VISIBILITY_KEYS = [
   "toolRanking",
   "toolCorrection",
   "toolScalp",
+  "toolAdvisor",
 ] as const;
 
 export type VisibilityKey = (typeof VISIBILITY_KEYS)[number];
@@ -116,6 +117,7 @@ export const VISIBILITY_GROUPS: VisibilityGroup[] = [
       { key: "toolRanking", label: "تصنيف الشركات" },
       { key: "toolCorrection", label: "منبه التصحيح" },
       { key: "toolScalp", label: "أسهم مضاربة" },
+      { key: "toolAdvisor", label: "المستشار الذكي" },
     ],
   },
 ];

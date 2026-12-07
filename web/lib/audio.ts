@@ -53,3 +53,13 @@ export function playSignalSound(kind: "entry" | "exit"): void {
     tone(ctx, 280, now + 0.14, 0.22, 0.1);
   }
 }
+
+/** One short cue. No loop and no bed — the oscillators stop with the tone. */
+export function playAdvisorCue(): void {
+  const ctx = context();
+  if (!ctx || ctx.state !== "running") return;
+  const now = ctx.currentTime;
+  tone(ctx, 784, now, 0.09, 0.12);
+  tone(ctx, 988, now + 0.1, 0.1, 0.12);
+  tone(ctx, 1175, now + 0.21, 0.14, 0.1);
+}
