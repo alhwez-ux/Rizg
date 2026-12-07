@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { mergeKeptLists, type RadarCompany } from "./useMarketRadarList";
+import { mergeKeptLists, promoteFollowed, type RadarCompany } from "./useMarketRadarList";
 
 const kept = (symbol: string): RadarCompany => ({ symbol, symbolName: symbol });
 
@@ -25,3 +25,11 @@ assert.deepEqual(
   newest.map((item) => item.symbol),
   ["1831", "2222", "1120"],
 );
+
+const promoted = promoteFollowed([kept("2222"), kept("6012"), kept("1120")], "6012");
+assert.deepEqual(
+  promoted.map((item) => item.symbol),
+  ["6012", "2222", "1120"],
+);
+assert.equal(promoteFollowed(promoted, "9999"), promoted);
+assert.equal(promoteFollowed(promoted, "6012"), promoted);

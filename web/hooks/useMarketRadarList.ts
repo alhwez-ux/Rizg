@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { listedNameFor } from "@/lib/listedCompanies";
 import { isDebtInstrument, isProhibitedStock, isUnlistedSymbol } from "@/lib/shariah";
+import { SURGE_EVENT } from "@/lib/surgeSession";
 
 export interface RadarCompany {
   symbol: string;
@@ -69,6 +70,14 @@ function unionPinned(primary: RadarCompany[], extra: RadarCompany[]): RadarCompa
     merged.push(item);
   }
   return merged;
+}
+
+/** Move one followed company to the first row. Unknown symbols stay put. */
+export function promoteFollowed(companies: RadarCompany[], symbol: string): RadarCompany[] {
+  const ticker = symbol.trim().toUpperCase();
+  const index = companies.findIndex((item) => item.symbol === ticker);
+  if (index <= 0) return companies;
+  return [companies[index], ...companies.slice(0, index), ...companies.slice(index + 1)];
 }
 
 /** Keep every stored symbol the next list omitted, unless the user deleted it. */
@@ -276,6 +285,31 @@ export function useMarketRadarList() {
     }
     setCompanies(locked);
   }, []);
+
+  const promoteCompany = useCallback((symbol: string) => {
+    const nextList = promoteFollowed(companiesRef.current, symbol);
+    if (nextList === companiesRef.current) return;
+    dirty.current = true;
+    publish.current = true;
+    const locked = mergeKeptLists(nextList, readDurable().companies, readRemoved());
+    writePins(locked);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(locked));
+    } catch {
+      /* the pin list still restores the stocks on the next visit */
+    }
+    companiesRef.current = locked;
+    setCompanies(locked);
+  }, []);
+
+  useEffect(() => {
+    const onSurge = (event: Event) => {
+      const symbol = (event as CustomEvent<{ symbol?: string }>).detail?.symbol;
+      if (symbol) promoteCompany(symbol);
+    };
+    window.addEventListener(SURGE_EVENT, onSurge);
+    return () => window.removeEventListener(SURGE_EVENT, onSurge);
+  }, [promoteCompany]);
 
   const removeCompany = useCallback((symbol: string) => {
     const ticker = symbol.trim().toUpperCase();

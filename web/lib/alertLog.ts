@@ -1,0 +1,70 @@
+import type { MarketAlert } from "@/lib/notifications";
+
+const LOG_KEY = "rizg-alert-log";
+const DELETED_KEY = "rizg-deleted-alerts";
+
+export function mergeAlerts(stored: MarketAlert[], incoming: MarketAlert[], deleted: Set<string>): MarketAlert[] {
+  const byId = new Map<string, MarketAlert>();
+  for (const item of stored) {
+    if (!item?.id || deleted.has(item.id)) continue;
+    byId.set(item.id, item);
+  }
+  for (const item of incoming) {
+    if (!item?.id || deleted.has(item.id)) continue;
+    const prior = byId.get(item.id);
+    byId.set(item.id, prior ? { ...item, at: prior.at, time: prior.time } : item);
+  }
+  return [...byId.values()].sort((left, right) => (left.at < right.at ? 1 : left.at > right.at ? -1 : left.id.localeCompare(right.id)));
+}
+
+function readDeleted(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(DELETED_KEY) || "[]") as unknown;
+    return new Set(Array.isArray(raw) ? raw.map((item) => String(item)) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeDeleted(ids: Set<string>): void {
+  try {
+    window.localStorage.setItem(DELETED_KEY, JSON.stringify([...ids]));
+  } catch {
+    /* the visible list still drops the alert for this visit */
+  }
+}
+
+export function readAlertLog(): MarketAlert[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(LOG_KEY) || "[]") as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((item): item is MarketAlert => Boolean(item && typeof item === "object" && typeof (item as MarketAlert).id === "string"));
+  } catch {
+    return [];
+  }
+}
+
+function writeAlertLog(alerts: MarketAlert[]): void {
+  try {
+    window.localStorage.setItem(LOG_KEY, JSON.stringify(alerts));
+  } catch {
+    /* the in-memory log still shows until the next reload */
+  }
+}
+
+export function mergeAlertLog(incoming: MarketAlert[]): MarketAlert[] {
+  const merged = mergeAlerts(readAlertLog(), incoming, readDeleted());
+  writeAlertLog(merged);
+  return merged;
+}
+
+export function deleteAlertLog(ids: string[]): MarketAlert[] {
+  const deleted = readDeleted();
+  ids.forEach((id) => deleted.add(id));
+  writeDeleted(deleted);
+  const remaining = readAlertLog().filter((item) => !deleted.has(item.id));
+  writeAlertLog(remaining);
+  return remaining;
+}

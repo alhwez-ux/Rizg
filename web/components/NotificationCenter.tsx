@@ -14,40 +14,9 @@ import {
   type NoticeType,
 } from "@/lib/notifications";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { deleteAlertLog, mergeAlertLog, readAlertLog } from "@/lib/alertLog";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
-
-const DISMISS_KEY = "rizg-dismissed-alerts";
-const SURGE_FIRED_KEY = "rizg-surge-session";
-
-function riyadhSessionDay(date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Riyadh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-
-function readFiredSurges(): Set<string> {
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(SURGE_FIRED_KEY) || "{}") as { day?: unknown; symbols?: unknown };
-    if (raw?.day !== riyadhSessionDay() || !Array.isArray(raw.symbols)) return new Set();
-    return new Set(raw.symbols.map((item) => String(item)));
-  } catch {
-    return new Set();
-  }
-}
-
-function writeFiredSurges(symbols: Set<string>): void {
-  try {
-    window.localStorage.setItem(
-      SURGE_FIRED_KEY,
-      JSON.stringify({ day: riyadhSessionDay(), symbols: [...symbols].slice(-400) }),
-    );
-  } catch {
-    /* the in-memory lock still blocks a second popup this visit */
-  }
-}
+import { promoteSurgeSymbol, readFiredSurges, riyadhSessionDay, writeFiredSurges } from "@/lib/surgeSession";
 
 function readDismissed(): Set<string> {
   try {
@@ -128,7 +97,7 @@ export default function NotificationCenter({
     if (!isConnected) return;
     let alive = true;
     const load = async () => {
-      const next = (await collectLiveAlerts()).filter((item) => passesShariahFilter(item.symbol, shariahFilter));
+      const next = await collectLiveAlerts();
       if (!alive) return;
       const dismissed = readDismissed();
       const day = riyadhSessionDay();
@@ -137,18 +106,31 @@ export default function NotificationCenter({
         firedSurges.current = readFiredSurges();
         quietSurges.current = new Set();
       }
-      const lockSurge = (item: MarketAlert) => {
+      const alreadyFired = new Set(firedSurges.current);
+      const logged = new Set(readAlertLog().map((item) => item.id));
+      const forLog = (item: MarketAlert) => {
+        if (item.kind !== "surge" || !item.symbol) return true;
+        if (logged.has(item.id)) return true;
+        return !alreadyFired.has(item.symbol);
+      };
+      const lockSurge = (item: MarketAlert, promote: boolean) => {
         if (item.kind !== "surge" || !item.symbol) return;
+        const fresh = !firedSurges.current.has(item.symbol);
         firedSurges.current.add(item.symbol);
+        if (promote && fresh) promoteSurgeSymbol(item.symbol);
       };
       if (!primed.current) {
+        const freshSurges = next
+          .filter((item) => item.kind === "surge" && item.symbol && !alreadyFired.has(item.symbol))
+          .sort((left, right) => (left.at < right.at ? -1 : left.at > right.at ? 1 : 0));
         next.forEach((item) => {
           known.current.add(item.id);
-          lockSurge(item);
+          lockSurge(item, false);
         });
+        freshSurges.forEach((item) => promoteSurgeSymbol(item.symbol));
         dismissed.forEach((id) => known.current.add(id));
         writeFiredSurges(firedSurges.current);
-        setNotifications(next.filter((item) => !dismissed.has(item.id)));
+        setNotifications(visibleAlerts(mergeAlertLog(next.filter(forLog)), shariahFilter));
         primed.current = true;
         return;
       }
@@ -160,11 +142,13 @@ export default function NotificationCenter({
           quietSurges.current.add(item.id);
           return;
         }
-        lockSurge(item);
+        lockSurge(item, true);
         popup.push(item);
       });
       if (newcomers.some((item) => item.kind === "surge")) writeFiredSurges(firedSurges.current);
-      setNotifications(next.filter((item) => !dismissed.has(item.id) && !quietSurges.current.has(item.id)));
+      setNotifications(
+        visibleAlerts(mergeAlertLog(next.filter((item) => forLog(item) && !quietSurges.current.has(item.id))), shariahFilter),
+      );
       if (popup.length) {
         popup.forEach((item) => pushSystemNotice(item));
         const [first, ...rest] = popup;
@@ -228,7 +212,13 @@ export default function NotificationCenter({
     };
   }, [close, isOpen]);
 
+  useEffect(() => {
+    setNotifications(visibleAlerts(readAlertLog(), shariahFilter));
+  }, [shariahFilter]);
+
   const clearAll = () => {
+    const ids = readAlertLog().map((item) => item.id);
+    deleteAlertLog(ids);
     setNotifications([]);
     setIsOpen(false);
     if (toastId.current) rememberDismissed(toastId.current);
@@ -236,6 +226,11 @@ export default function NotificationCenter({
     queued.current = [];
     toastId.current = null;
     setLatestToast(null);
+  };
+
+  const deleteOne = (id: string) => {
+    setNotifications(visibleAlerts(deleteAlertLog([id]), shariahFilter));
+    if (toastId.current === id) dismissToast(id);
   };
 
   const chrome = (
@@ -274,7 +269,12 @@ export default function NotificationCenter({
               <p className="py-6 text-center text-xs text-zinc-500">{ar.notifyEmpty}</p>
             ) : (
               notifications.map((item) => (
-                <AlertNotice key={item.id} item={item} onOpen={onOpenSymbol ? openAlert : undefined} />
+                <AlertNotice
+                  key={item.id}
+                  item={item}
+                  onOpen={onOpenSymbol ? openAlert : undefined}
+                  onDelete={() => deleteOne(item.id)}
+                />
               ))
             )}
           </div>
@@ -311,13 +311,19 @@ export default function NotificationCenter({
   );
 }
 
+function visibleAlerts(alerts: MarketAlert[], shariahFilter: ShariahFilter): MarketAlert[] {
+  return alerts.filter((item) => passesShariahFilter(item.symbol, shariahFilter));
+}
+
 function AlertNotice({
   item,
   onOpen,
+  onDelete,
   toast = false,
 }: {
   item: MarketAlert;
   onOpen?: (item: MarketAlert) => void;
+  onDelete?: () => void;
   toast?: boolean;
 }) {
   const target = onOpen ? alertCompanyTarget(item) : null;
@@ -334,8 +340,22 @@ function AlertNotice({
     <>
       <div className="flex items-start justify-between gap-2">
         <CompanyName symbol={item.symbol} name={item.name} align="start" />
-        <span dir="ltr" className="shrink-0 whitespace-nowrap font-mono text-[11px] text-zinc-400">
-          {item.time}
+        <span className="flex shrink-0 items-center gap-2">
+          <span dir="ltr" className="whitespace-nowrap font-mono text-[11px] text-zinc-400">
+            {item.time}
+          </span>
+          {onDelete ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onDelete();
+              }}
+              className="text-[11px] font-bold text-rose-200 hover:text-white"
+            >
+              {ar.followedRemove}
+            </button>
+          ) : null}
         </span>
       </div>
       <p className={`text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
@@ -348,19 +368,28 @@ function AlertNotice({
   if (!target || !onOpen) {
     return <div className={idleClass}>{body}</div>;
   }
+  if (toast) {
+    return (
+      <button type="button" onClick={() => onOpen(item)} className="min-w-0 flex-1 text-right">
+        {body}
+      </button>
+    );
+  }
   return (
-    <button
-      type="button"
-      role={toast ? undefined : "menuitem"}
+    <div
+      role="menuitem"
+      tabIndex={0}
       onClick={() => onOpen(item)}
-      className={
-        toast
-          ? "min-w-0 flex-1 text-right"
-          : "w-full space-y-1 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-3 text-right transition hover:border-sky-500/40 hover:bg-zinc-900/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
-      }
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen(item);
+        }
+      }}
+      className="w-full cursor-pointer space-y-1 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-3 text-right transition hover:border-sky-500/40 hover:bg-zinc-900/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
     >
       {body}
-    </button>
+    </div>
   );
 }
 

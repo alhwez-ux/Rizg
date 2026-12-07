@@ -4,6 +4,7 @@ import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
 import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
+import { followedGuidance, GUIDANCE_WATCH } from "@/lib/followedGuidance";
 import { gradeBadgeClass } from "@/components/GradeBadge";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useHeldReport } from "@/hooks/useHeldReport";
@@ -12,6 +13,7 @@ import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLas
 import { ar } from "@/lib/ar";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { shortCompanyName } from "@/lib/shortCompanyName";
+import { readFiredSurges, SURGE_EVENT } from "@/lib/surgeSession";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
@@ -195,14 +197,27 @@ function clickedGridLine(target: EventTarget | null, clientX: number, clientY: n
   return x <= edge || y <= edge || rect.width - x <= edge || rect.height - y <= edge;
 }
 
+function useSessionSurges(): Set<string> {
+  const [symbols, setSymbols] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    const refresh = () => setSymbols(readFiredSurges());
+    refresh();
+    window.addEventListener(SURGE_EVENT, refresh);
+    return () => window.removeEventListener(SURGE_EVENT, refresh);
+  }, []);
+  return symbols;
+}
+
 function FollowedStockRow({
   company,
   grade,
+  surge,
   onOpen,
   onRemove,
 }: {
   company: FollowedCompany;
   grade: FinancialGrade | null;
+  surge: boolean;
   onOpen: (company: { symbol: string; name: string }) => void;
   onRemove: (symbol: string) => void;
 }) {
@@ -232,10 +247,10 @@ function FollowedStockRow({
     heldLows,
     "low",
   );
-  const quotedChange = report?.change_percent ?? report?.book_change ?? null;
-  const changePercent = quotedChange != null && Number.isFinite(quotedChange) ? quotedChange : null;
-  const priceTone = percentTone(openToCurrentPercent(openPrice, currentPrice));
-  const changeTone = percentTone(changePercent);
+  const changePercent = openToCurrentPercent(openPrice, currentPrice);
+  const priceTone = percentTone(changePercent);
+  const changeTone = priceTone;
+  const rowMark = surge ? "surge" : report && followedGuidance(report) === GUIDANCE_WATCH ? "watch" : undefined;
   const openRow = () => onOpen({ symbol: company.symbol, name });
   const onRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
     if (clickedGridLine(event.target, event.clientX, event.clientY)) return;
@@ -245,6 +260,7 @@ function FollowedStockRow({
   return (
     <tr
       data-followed-row={company.symbol}
+      data-row-mark={rowMark}
       tabIndex={0}
       onClick={onRowClick}
       onKeyDown={(event) => {
@@ -322,6 +338,7 @@ export function FollowedStocksBoard({
   const [sessionLive, setSessionLive] = useState(() => isTasiLiveSession());
   const [gridLines, toggleGridLines] = useGridLines();
   const grades = useClassificationGrades();
+  const surges = useSessionSurges();
   useEffect(() => {
     const timer = window.setInterval(() => setSessionLive(isTasiLiveSession()), 15_000);
     return () => window.clearInterval(timer);
@@ -377,6 +394,7 @@ export function FollowedStocksBoard({
                   key={company.symbol}
                   company={company}
                   grade={grades.get(company.symbol.trim().toUpperCase()) ?? null}
+                  surge={surges.has(company.symbol.trim().toUpperCase())}
                   onOpen={onOpen}
                   onRemove={onRemove}
                 />
