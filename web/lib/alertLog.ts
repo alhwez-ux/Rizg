@@ -65,28 +65,39 @@ export function keepSessionAlerts(alerts: MarketAlert[], now = new Date()): Mark
   });
 }
 
+function validAlerts(value: unknown): MarketAlert[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is MarketAlert => Boolean(item && typeof item === "object" && typeof (item as MarketAlert).id === "string"));
+}
+
+/** The today screen keeps every alert still shown in the instant log, plus any already saved today. */
+export function shownAlertsForSession(saved: MarketAlert[], shown: MarketAlert[]): MarketAlert[] {
+  return mergeAlerts(saved, shown, new Set());
+}
+
 export function readTodayAlerts(now = new Date()): MarketAlert[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = JSON.parse(window.localStorage.getItem(TODAY_KEY) || "null") as { day?: unknown; alerts?: unknown } | null;
-    if (!raw || raw.day !== riyadhSessionDay(now) || !Array.isArray(raw.alerts)) return [];
-    return keepSessionAlerts(
-      raw.alerts.filter((item): item is MarketAlert => Boolean(item && typeof item === "object" && typeof (item as MarketAlert).id === "string")),
-      now,
-    );
+    if (!raw || raw.day !== riyadhSessionDay(now)) return [];
+    return validAlerts(raw.alerts);
   } catch {
     return [];
   }
 }
 
 export function rememberTodayAlerts(incoming: MarketAlert[], now = new Date()): MarketAlert[] {
-  const kept = mergeAlerts(readTodayAlerts(now), keepSessionAlerts(incoming, now), new Set());
-  try {
-    window.localStorage.setItem(TODAY_KEY, JSON.stringify({ day: riyadhSessionDay(now), alerts: kept }));
-  } catch {
-    /* the open page still shows the alerts gathered this visit */
+  const kept = shownAlertsForSession(readTodayAlerts(now), incoming);
+  const previous = readTodayAlerts(now);
+  const changed = previous.length !== kept.length || previous.some((item, index) => item.id !== kept[index]?.id || item.message !== kept[index]?.message);
+  if (changed) {
+    try {
+      window.localStorage.setItem(TODAY_KEY, JSON.stringify({ day: riyadhSessionDay(now), alerts: kept }));
+    } catch {
+      /* the open page still shows the alerts gathered this visit */
+    }
   }
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(TODAY_ALERTS_EVENT));
+  if (changed && typeof window !== "undefined") window.dispatchEvent(new CustomEvent(TODAY_ALERTS_EVENT));
   return kept;
 }
 

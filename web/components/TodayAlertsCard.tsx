@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
 import { ar } from "@/lib/ar";
-import { readTodayAlerts, TODAY_ALERTS_EVENT } from "@/lib/alertLog";
+import { readAlertLog, readTodayAlerts, rememberTodayAlerts, TODAY_ALERTS_EVENT } from "@/lib/alertLog";
 import { alertCompanyTarget, type MarketAlert } from "@/lib/notifications";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
@@ -19,6 +19,7 @@ export function TodayAlertsCard({
 
   useEffect(() => {
     const refresh = () => {
+      rememberTodayAlerts(readAlertLog());
       setAlerts(readTodayAlerts().filter((item) => passesShariahFilter(item.symbol, shariahFilter)));
     };
     refresh();

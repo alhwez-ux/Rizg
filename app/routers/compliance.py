@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 from app.models.schemas import (
     ComplianceChangeOut,
@@ -7,9 +8,15 @@ from app.models.schemas import (
     ShariahScreenResponse,
 )
 from app.services.financial_sync import FinancialSyncService
-from app.services.shariah import screen_universe
+from app.services.shariah import remember_shariah_assignment, screen_universe, shariah_assignments
 
 router = APIRouter(prefix="/api/v1/compliance", tags=["compliance"])
+
+
+class ShariahAssignmentIn(BaseModel):
+    symbol: str = Field(min_length=1, max_length=12)
+    status: str = Field(min_length=1, max_length=24)
+    name: str | None = None
 
 
 @router.get("/screen", response_model=ShariahScreenResponse)
@@ -27,6 +34,20 @@ async def get_shariah_screen(
         count=len(rows),
         data=rows,
     )
+
+
+@router.get("/assignments")
+async def get_shariah_assignments() -> dict[str, object]:
+    items = [{"symbol": symbol, "status": status} for symbol, status in sorted(shariah_assignments().items())]
+    return {"items": items}
+
+
+@router.post("/assignments")
+async def post_shariah_assignment(payload: ShariahAssignmentIn) -> dict[str, str]:
+    saved = remember_shariah_assignment(payload.symbol, payload.status, payload.name)
+    if not saved:
+        raise HTTPException(status_code=400, detail="لا يمكن حفظ تصنيف لهذه الشركة")
+    return saved
 
 
 @router.post("/sync", response_model=ComplianceSyncResponse)

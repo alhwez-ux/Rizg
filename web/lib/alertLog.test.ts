@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { keepSessionAlerts, mergeAlerts } from "./alertLog";
+import { keepSessionAlerts, mergeAlerts, shownAlertsForSession } from "./alertLog";
 import type { MarketAlert } from "./notifications";
 
 function alert(id: string, at: string, symbol = "1120"): MarketAlert {
@@ -42,5 +42,14 @@ const today = keepSessionAlerts(
 );
 assert.deepEqual(today.map((item) => item.id), ["a"]);
 assert.deepEqual(keepSessionAlerts([alert("c", "not-a-date")], session), []);
+
+const shown = shownAlertsForSession(
+  [alert("saved", "2026-12-07T06:00:00Z")],
+  [alert("visible", "2026-12-06T08:00:00Z", "2222"), alert("saved", "2026-12-07T09:00:00Z")],
+);
+assert.deepEqual(
+  shown.map((item) => item.id),
+  ["saved", "visible"],
+);
 
 console.log("alert log ok");

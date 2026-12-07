@@ -11,7 +11,25 @@ _CANDIDATES = (
     _ROOT / "data" / "tasi_compliance.json",
 )
 _LISTED_NAMES_PATH = _ROOT / "web" / "prisma" / "tasi-listed-names.json"
+_ASSIGNMENTS_PATH = _ROOT / "data" / "shariah_assignments.json"
 _status_overlay: dict[str, str] = {}
+_assignment_cache: dict[str, str] | None = None
+_ASSIGNMENT_STATUSES = {"PURE", "MIXED", "PROHIBITED"}
+_ASSIGNMENT_ALIASES = {
+    "PURE": "PURE",
+    "HALAL": "PURE",
+    "نقي": "PURE",
+    "نقية": "PURE",
+    "MIXED": "MIXED",
+    "مختلط": "MIXED",
+    "مختلطة": "MIXED",
+    "PROHIBITED": "PROHIBITED",
+    "HARAM": "PROHIBITED",
+    "محرم": "PROHIBITED",
+    "محرّم": "PROHIBITED",
+    "محرمة": "PROHIBITED",
+    "محرّمة": "PROHIBITED",
+}
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 _ALEF = str.maketrans("أإآٱ", "اااا")
 _SYMBOL_RE = re.compile(r"^\d{4}$")
@@ -164,7 +182,7 @@ def classified_status(symbol: str) -> str | None:
         if debt is None and impure is None and securities is None:
             return stored or computed
         return computed or stored
-    return None
+    return shariah_assignments().get(ticker)
 
 
 def is_pure(symbol: str) -> bool:
@@ -199,7 +217,94 @@ def screen_universe(*, pure_only: bool = False) -> list[dict[str, object]]:
                 "purification_rate": _float(item.get("purificationRate")),
             }
         )
+    seen = {str(row["symbol"]) for row in rows}
+    for symbol, status in shariah_assignments().items():
+        if symbol in seen or status == "PROHIBITED":
+            continue
+        if pure_only and status != "PURE":
+            continue
+        if is_unlisted_symbol(symbol) or is_debt_instrument(symbol):
+            continue
+        rows.append(
+            {
+                "symbol": symbol,
+                "name": company_name_for(symbol) or symbol,
+                "sector": sector_for(symbol),
+                "status": status,
+                "status_ar": STATUS_AR.get(status, ""),
+                "debt_ratio": None,
+                "impure_income_ratio": None,
+                "purification_rate": None,
+            }
+        )
     return rows
+
+
+def reset_shariah_assignments() -> None:
+    global _assignment_cache
+    _assignment_cache = None
+
+
+def shariah_assignments() -> dict[str, str]:
+    global _assignment_cache
+    if _assignment_cache is not None:
+        return _assignment_cache
+    loaded: dict[str, str] = {}
+    if _ASSIGNMENTS_PATH.exists():
+        try:
+            payload = json.loads(_ASSIGNMENTS_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            payload = []
+        rows = payload if isinstance(payload, list) else []
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            ticker = str(item.get("symbol") or "").strip().upper()
+            status = _ASSIGNMENT_ALIASES.get(str(item.get("status") or "").strip()) or _ASSIGNMENT_ALIASES.get(
+                str(item.get("status") or "").strip().upper()
+            )
+            if ticker and status in _ASSIGNMENT_STATUSES:
+                loaded[ticker] = status
+    _assignment_cache = loaded
+    return loaded
+
+
+def remember_shariah_assignment(symbol: str, status: str, name: str | None = None) -> dict[str, str] | None:
+    """Store a classification only when the platform lists have none for that symbol."""
+
+    ticker = str(symbol or "").strip().translate(_ARABIC_DIGITS).upper()
+    label = " ".join(part for part in (name, company_name_for(ticker)) if part)
+    chosen = _ASSIGNMENT_ALIASES.get(str(status or "").strip()) or _ASSIGNMENT_ALIASES.get(str(status or "").strip().upper())
+    if (
+        not ticker
+        or not _SYMBOL_RE.fullmatch(ticker)
+        or chosen not in _ASSIGNMENT_STATUSES
+        or is_unlisted_symbol(ticker)
+        or is_debt_instrument(ticker, label)
+        or "صندوق" in label
+    ):
+        return None
+    for item in compliance_universe():
+        if str(item.get("symbol") or "").strip().upper() == ticker:
+            return None
+    stored = dict(shariah_assignments())
+    stored[ticker] = chosen
+    global _assignment_cache
+    _assignment_cache = stored
+    try:
+        _ASSIGNMENTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _ASSIGNMENTS_PATH.write_text(
+            json.dumps(
+                [{"symbol": key, "status": stored[key]} for key in sorted(stored)],
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+    return {"symbol": ticker, "status": chosen}
 
 
 def _ratio(value: float | None) -> float:

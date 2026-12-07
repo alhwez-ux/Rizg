@@ -54,6 +54,7 @@ import { isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
 import { holdDisplayedRows, nextDisplayWake, type HeldRow } from "@/lib/radarHold";
 import type { UnderWatchRow } from "@/lib/underWatch";
 import { parseShariahFilter, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { SHARIAH_ASSIGNMENTS_EVENT, syncShariahAssignments } from "@/lib/shariahAssignments";
 import { FollowedStocksBoard } from "@/components/FollowedStocksBoard";
 import { useTasiTone } from "@/hooks/useTasiTone";
 import { useDashboardVisibility } from "@/hooks/useDashboardVisibility";
@@ -287,6 +288,13 @@ function DashboardShell() {
   const heldWatchRef = useRef<HeldRow<UnderWatchRow>[]>([]);
   const [watchHoldTick, setWatchHoldTick] = useState(0);
   const shariahFilter = parseShariahFilter(searchParams.get("shariah"));
+  const [shariahTick, setShariahTick] = useState(0);
+  useEffect(() => {
+    void syncShariahAssignments();
+    const refresh = () => setShariahTick((value) => value + 1);
+    window.addEventListener(SHARIAH_ASSIGNMENTS_EVENT, refresh);
+    return () => window.removeEventListener(SHARIAH_ASSIGNMENTS_EVENT, refresh);
+  }, []);
   const { rows: dividendRows, hint: dividendHint, asOf: dividendAsOf, error: dividendError, loading: dividendLoading } =
     useDividends(shariahFilter === "pure");
   const { payload: preopenPayload, loading: preopenLoading, error: preopenError } = usePreOpen();
@@ -300,7 +308,7 @@ function DashboardShell() {
   } = useAnalystConsensus(shariahFilter === "pure", 5);
   const visibleRadarCards = useMemo(
     () => radarCards.filter((item) => passesShariahFilter(item.symbol, shariahFilter)),
-    [radarCards, shariahFilter],
+    [radarCards, shariahFilter, shariahTick],
   );
   const [radarScroll, setRadarScroll] = useState(0);
   const visibleWatchRows = useMemo(() => {
@@ -315,7 +323,7 @@ function DashboardShell() {
     });
     heldWatchRef.current = next;
     return next.map((item) => item.row);
-  }, [shariahFilter, underWatchRows, watchHoldTick]);
+  }, [shariahFilter, shariahTick, underWatchRows, watchHoldTick]);
   const [watchOpen, setWatchOpen] = useState(false);
   const showExpectedRatios = visible.expectedRatios && focus === "expectedRatios" && !watchOpen;
   const showWeeklyGift = visible.weeklyGift && focus === "weeklyGift" && !watchOpen;

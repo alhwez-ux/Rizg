@@ -23,7 +23,9 @@ import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { ContinuationBadge, PathBadge } from "@/components/PathBadge";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { resolveRadarSetup, type RadarSetup } from "@/lib/radarSetup";
-import { type ShariahFilter } from "@/lib/shariah";
+import { saveUserShariah, type ShariahFilter } from "@/lib/shariah";
+import { SHARIAH_ASSIGNMENTS_EVENT, syncShariahAssignments } from "@/lib/shariahAssignments";
+import type { ComplianceStatusLabel } from "@/prisma/tasiUniverse";
 import {
   buildTechnicalReadout,
   clearSessionPrints,
@@ -120,7 +122,17 @@ export function LiquidityRadarCard({
       : null,
   );
   const fundamentals = useDossierFundamentals(symbol);
-  const dossier = buildStockDossier(symbol, report?.last_price ?? null, report, fundamentals);
+  const [shariahTick, setShariahTick] = useState(0);
+  useEffect(() => {
+    void syncShariahAssignments();
+    const refresh = () => setShariahTick((value) => value + 1);
+    window.addEventListener(SHARIAH_ASSIGNMENTS_EVENT, refresh);
+    return () => window.removeEventListener(SHARIAH_ASSIGNMENTS_EVENT, refresh);
+  }, []);
+  const dossier = useMemo(
+    () => buildStockDossier(symbol, report?.last_price ?? null, report, fundamentals),
+    [fundamentals, report, shariahTick, symbol],
+  );
   const title = displayCompanyTitle(symbol, symbolName);
   const techAllowed = technicalAllowed(symbol, title || symbolName, shariahFilter);
   useEffect(() => {
@@ -359,7 +371,7 @@ export function LiquidityRadarCard({
           <DataSkeleton kind="card" />
         </div>
       ) : report ? (
-        <ReportBody report={report} source={data?.source} dossier={dossier} />
+        <ReportBody report={report} source={data?.source} dossier={dossier} companyName={title || symbolName} />
       ) : (
         <p className="mt-4 text-center text-sm text-zinc-500 sm:mt-5 sm:text-start">{ar.liveRadarWaiting}</p>
       )}
@@ -581,17 +593,19 @@ function ReportBody({
   report,
   source,
   dossier,
+  companyName,
 }: {
   report: LiveRadarReport;
   source?: string;
   dossier: StockDossier;
+  companyName?: string;
 }) {
   const positive = report.net_flow > 0;
   const negative = report.net_flow < 0;
 
   return (
     <>
-      <DossierStrip dossier={dossier} price={report.last_price} />
+      <DossierStrip dossier={dossier} price={report.last_price} companyName={companyName} />
 
       <div className="mt-2 space-y-2">
         {report.trap ? (
@@ -694,26 +708,69 @@ function ReportBody({
   );
 }
 
-function DossierStrip({ dossier, price }: { dossier: StockDossier; price: number | null }) {
-  const shariah =
-    dossier.shariah === "PURE"
-      ? ar.dossierPure
-      : dossier.shariah === "MIXED"
-        ? ar.dossierMixed
-        : dossier.shariah === "PROHIBITED"
-          ? ar.dossierProhibited
-          : ar.dossierUnknown;
-  const tone =
-    dossier.shariah === "PURE"
-      ? "text-emerald-300"
-      : dossier.shariah === "PROHIBITED"
-        ? "text-rose-300"
-        : "text-amber-200";
+function shariahLabel(status: ComplianceStatusLabel | null): string {
+  if (status === "PURE") return ar.dossierPure;
+  if (status === "MIXED") return ar.dossierMixed;
+  if (status === "PROHIBITED") return ar.dossierProhibited;
+  return ar.dossierUnknown;
+}
+
+function shariahTone(status: ComplianceStatusLabel | null): string {
+  if (status === "PURE") return "text-emerald-300";
+  if (status === "PROHIBITED") return "text-rose-300";
+  return "text-amber-200";
+}
+
+function DossierStrip({
+  dossier,
+  price,
+  companyName,
+}: {
+  dossier: StockDossier;
+  price: number | null;
+  companyName?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<ComplianceStatusLabel | null>(null);
+  const status = dossier.shariah ?? chosen;
+  const shariah = shariahLabel(status);
+  const tone = shariahTone(status);
+  const choices: ComplianceStatusLabel[] = ["PURE", "MIXED", "PROHIBITED"];
+  const addClassification = (next: ComplianceStatusLabel) => {
+    if (!saveUserShariah(dossier.symbol, next, companyName)) return;
+    setChosen(next);
+    setOpen(false);
+  };
   const stance = valuationStance(price, dossier.fairValue);
   return (
     <section className="mt-2 rounded-lg border border-zinc-800 bg-zinc-950/40 px-2 py-1.5">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <DossierMetric label={ar.dossierShariah} value={shariah} valueClass={tone} />
+        {status ? (
+          <DossierMetric label={ar.dossierShariah} value={shariah} valueClass={tone} />
+        ) : (
+          <div className="inline-flex max-w-full flex-wrap items-center gap-1 py-0.5">
+            <p className="text-[11px] text-zinc-500">{ar.dossierShariah}</p>
+            <button
+              type="button"
+              onClick={() => setOpen((value) => !value)}
+              className="rounded-full border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-200 hover:border-sky-500 hover:text-sky-200"
+            >
+              {ar.dossierAddShariah}
+            </button>
+            {open
+              ? choices.map((choice) => (
+                  <button
+                    key={choice}
+                    type="button"
+                    onClick={() => addClassification(choice)}
+                    className="rounded-full border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-100 hover:border-emerald-500"
+                  >
+                    {shariahLabel(choice)}
+                  </button>
+                ))
+              : null}
+          </div>
+        )}
         <DossierMetric label={ar.dossierPe} value={fixed(dossier.peRatio, 2)} state={dossier.peState} />
         <DossierMetric
           label={ar.dossierDebt}

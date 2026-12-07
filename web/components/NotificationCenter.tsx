@@ -14,7 +14,7 @@ import {
   type NoticeType,
 } from "@/lib/notifications";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
-import { deleteAlertLog, mergeAlertLog, readAlertLog, readTodayAlerts, TODAY_ALERTS_EVENT } from "@/lib/alertLog";
+import { deleteAlertLog, mergeAlertLog, readAlertLog, readTodayAlerts, rememberTodayAlerts, TODAY_ALERTS_EVENT } from "@/lib/alertLog";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { promoteSurgeSymbol, readFiredSurges, riyadhSessionDay, writeFiredSurges } from "@/lib/surgeSession";
 
@@ -216,7 +216,9 @@ export default function NotificationCenter({
   }, [close, isOpen]);
 
   useEffect(() => {
-    setNotifications(visibleAlerts(readAlertLog(), shariahFilter));
+    const shown = readAlertLog();
+    rememberTodayAlerts(shown);
+    setNotifications(visibleAlerts(shown, shariahFilter));
   }, [shariahFilter]);
 
   useEffect(() => {

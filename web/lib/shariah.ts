@@ -1,4 +1,5 @@
 import { TASI_COMPLIANCE_UNIVERSE, type ComplianceStatusLabel, type UniverseStock } from "../prisma/tasiUniverse";
+import { publishShariahAssignment, readUserShariah, statusFromLists, writeUserShariah } from "./shariahAssignments";
 
 export type ShariahFilter = "all" | "pure";
 
@@ -32,7 +33,17 @@ export function classifyShariah(
 export function shariahStatus(symbol: string): ComplianceStatusLabel | null {
   const ticker = symbol.trim().toUpperCase();
   const item = BY_SYMBOL.get(ticker);
-  return item ? classifyShariah(item) : null;
+  return statusFromLists(item ? classifyShariah(item) : null, readUserShariah(ticker));
+}
+
+export function saveUserShariah(symbol: string, status: ComplianceStatusLabel, name?: string | null): boolean {
+  const ticker = symbol.trim().toUpperCase();
+  if (!/^[1-8]\d{3}$/.test(ticker) || isUnlistedSymbol(ticker) || isDebtInstrument(ticker, name)) return false;
+  if ((name ?? "").includes("صندوق")) return false;
+  if (BY_SYMBOL.has(ticker)) return false;
+  writeUserShariah(ticker, status);
+  void publishShariahAssignment(ticker, status, name);
+  return true;
 }
 
 export function isPureStock(symbol: string): boolean {

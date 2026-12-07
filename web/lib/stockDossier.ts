@@ -1,5 +1,5 @@
 import { companyBySymbol } from "@/lib/marketData";
-import { classifyShariah } from "@/lib/shariah";
+import { shariahStatus } from "@/lib/shariah";
 import { TASI_COMPLIANCE_UNIVERSE, type ComplianceStatusLabel } from "@/prisma/tasiUniverse";
 
 /** Mid-cycle earnings multiple used only as a labeled estimate, never as a traded price. */
@@ -52,7 +52,7 @@ export function buildStockDossier(
   const ticker = symbol.trim().toUpperCase();
   const book = BY_SYMBOL.get(ticker);
   const market = companyBySymbol(ticker);
-  const shariah = book ? classifyShariah(book) : null;
+  const shariah = shariahStatus(ticker);
   const settled = fundamentals?.settled !== false;
   const peRatio = firstPositive(market?.pe_ratio, fundamentals?.peRatio);
   const dividendYieldPct = firstFinite(market?.dividend_yield, fundamentals?.dividendYieldPct);
