@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+
+import {
+  applyGiftBuys,
+  availableCash,
+  closePosition,
+  emptyBook,
+  marketValue,
+  planGiftBuys,
+  totalPnl,
+  winRate,
+} from "./paperPortfolio";
+
+const picks = [
+  { symbol: "1120", name: "الراجحي", price: 80 },
+  { symbol: "2222", name: "أرامكو", price: 25 },
+];
+
+const planned = planGiftBuys({ picks, cash: 10_000, allocation: 1_000, openSymbols: [] });
+assert.equal(planned.status, "ok");
+assert.equal(planned.orders[0]?.qty, 12);
+assert.equal(planned.orders[1]?.qty, 40);
+
+const none = planGiftBuys({ picks: [], cash: 10_000, allocation: null, openSymbols: [] });
+assert.equal(none.status, "none");
+
+const already = planGiftBuys({ picks, cash: 10_000, allocation: 1_000, openSymbols: ["1120", "2222"] });
+assert.equal(already.status, "open");
+
+const broke = planGiftBuys({ picks, cash: 10, allocation: null, openSymbols: [] });
+assert.equal(broke.status, "cash");
+
+const fund = planGiftBuys({
+  picks: [{ symbol: "4701", name: "صندوق الخبير", price: 10 }],
+  cash: 10_000,
+  allocation: 1_000,
+  openSymbols: [],
+});
+assert.equal(fund.status, "none");
+
+const sukuk = planGiftBuys({
+  picks: [{ symbol: "1120", name: "صكوك الراجحي", price: 80 }],
+  cash: 10_000,
+  allocation: 1_000,
+  openSymbols: [],
+});
+assert.equal(sukuk.status, "none");
+
+let book = applyGiftBuys(emptyBook(100_000), planned.orders, new Date("2026-12-07T12:00:00Z"));
+assert.equal(book.positions.length, 2);
+assert.equal(book.positions[0]?.source, "هدية رزق");
+assert.equal(availableCash(book), 100_000 - 12 * 80 - 40 * 25);
+
+book = closePosition(book, book.positions[0]!.id, 90, new Date("2026-12-07T13:00:00Z"));
+assert.equal(book.closed[0]?.realized, (90 - book.closed[0]!.entryPrice) * book.closed[0]!.qty);
+assert.equal(winRate(book), 100);
+
+const marks = new Map<string, number>([["2222", 26]]);
+assert.equal(marketValue(book, marks), 40 * 26);
+assert.equal(totalPnl(book, marks), book.closed[0]!.realized + (26 - 25) * 40);
+
+console.log("paper portfolio ok");

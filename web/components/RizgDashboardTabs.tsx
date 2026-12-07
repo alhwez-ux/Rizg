@@ -34,6 +34,7 @@ import { SmartMoneyCard } from "@/components/SmartMoneyCard";
 import { RecoveryCard } from "@/components/RecoveryCard";
 import { PurificationCard } from "@/components/PurificationCard";
 import { TodayAlertsCard } from "@/components/TodayAlertsCard";
+import { PaperPortfolioCard } from "@/components/PaperPortfolioCard";
 import { CorrectionRadarCard } from "@/components/CorrectionRadarCard";
 import { IntradayScalpCard } from "@/components/IntradayScalpCard";
 import { DigitalDesk } from "@/components/DigitalDesk";
@@ -79,7 +80,8 @@ type RailId =
   | "dividends"
   | "recovery"
   | "purify"
-  | "todayAlerts";
+  | "todayAlerts"
+  | "portfolio";
 type Focus = "home" | "daily" | "flow" | RailId | ToolId;
 
 function parseTool(value: string | null): ToolId | null {
@@ -115,6 +117,7 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "recovery", icon: "🧮" },
   { id: "purify", icon: "💧" },
   { id: "todayAlerts", icon: "🔔" },
+  { id: "portfolio", icon: "💼" },
 ];
 
 function railShown(id: RailId, visible: VisibilityMap): boolean {
@@ -146,6 +149,8 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
       return visible.toolPurify;
     case "todayAlerts":
       return true;
+    case "portfolio":
+      return visible.toolPortfolio;
     case "dividends":
       return visible.toolDividends;
   }
@@ -181,6 +186,8 @@ function railLabel(id: RailId, recoLabel: string): string {
       return ar.railPurify;
     case "todayAlerts":
       return ar.railTodayAlerts;
+    case "portfolio":
+      return ar.railPortfolio;
     case "dividends":
       return ar.railDividends;
   }
@@ -194,6 +201,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "expectedRatios" || section === "expected" || section === "ratios") return "expectedRatios";
   if (section === "recommendations") return "recommendations";
   if (section === "todayAlerts") return "todayAlerts";
+  if (section === "portfolio") return "portfolio";
   if (section === "followed" || tab === "followed") return "followed";
   if (section === "radar" || tab === "radar") return "radar";
   if (section === "flow") return "flow";
@@ -745,6 +753,7 @@ function DashboardShell() {
         {!watchOpen && focus === "recovery" && visible.toolRecovery ? <PanelBoundary><RecoveryCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} /></PanelBoundary> : null}
         {!watchOpen && focus === "purify" && visible.toolPurify ? <PanelBoundary><PurificationCard shariahFilter={shariahFilter} /></PanelBoundary> : null}
         {!watchOpen && focus === "todayAlerts" ? <PanelBoundary><TodayAlertsCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} /></PanelBoundary> : null}
+        {!watchOpen && focus === "portfolio" && visible.toolPortfolio ? <PanelBoundary><PaperPortfolioCard shariahFilter={shariahFilter} /></PanelBoundary> : null}
         {!watchOpen && focus === "dividends" && visible.toolDividends ? (
           <PanelBoundary>
             <DividendsCalendarCard
