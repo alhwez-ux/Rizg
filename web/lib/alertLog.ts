@@ -1,7 +1,10 @@
 import type { MarketAlert } from "@/lib/notifications";
+import { riyadhSessionDay } from "@/lib/surgeSession";
 
 const LOG_KEY = "rizg-alert-log";
 const DELETED_KEY = "rizg-deleted-alerts";
+const TODAY_KEY = "rizg-today-alerts";
+export const TODAY_ALERTS_EVENT = "rizg-today-alerts";
 
 export function mergeAlerts(stored: MarketAlert[], incoming: MarketAlert[], deleted: Set<string>): MarketAlert[] {
   const byId = new Map<string, MarketAlert>();
@@ -54,9 +57,43 @@ function writeAlertLog(alerts: MarketAlert[]): void {
   }
 }
 
+export function keepSessionAlerts(alerts: MarketAlert[], now = new Date()): MarketAlert[] {
+  const day = riyadhSessionDay(now);
+  return alerts.filter((item) => {
+    const stamp = new Date(item.at);
+    return !Number.isNaN(stamp.getTime()) && riyadhSessionDay(stamp) === day;
+  });
+}
+
+export function readTodayAlerts(now = new Date()): MarketAlert[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(TODAY_KEY) || "null") as { day?: unknown; alerts?: unknown } | null;
+    if (!raw || raw.day !== riyadhSessionDay(now) || !Array.isArray(raw.alerts)) return [];
+    return keepSessionAlerts(
+      raw.alerts.filter((item): item is MarketAlert => Boolean(item && typeof item === "object" && typeof (item as MarketAlert).id === "string")),
+      now,
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function rememberTodayAlerts(incoming: MarketAlert[], now = new Date()): MarketAlert[] {
+  const kept = mergeAlerts(readTodayAlerts(now), keepSessionAlerts(incoming, now), new Set());
+  try {
+    window.localStorage.setItem(TODAY_KEY, JSON.stringify({ day: riyadhSessionDay(now), alerts: kept }));
+  } catch {
+    /* the open page still shows the alerts gathered this visit */
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(TODAY_ALERTS_EVENT));
+  return kept;
+}
+
 export function mergeAlertLog(incoming: MarketAlert[]): MarketAlert[] {
   const merged = mergeAlerts(readAlertLog(), incoming, readDeleted());
   writeAlertLog(merged);
+  rememberTodayAlerts(merged);
   return merged;
 }
 

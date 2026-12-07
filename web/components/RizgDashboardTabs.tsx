@@ -32,6 +32,8 @@ import { DividendsCalendarCard } from "@/components/DividendsCalendarCard";
 import { PreOpenCard } from "@/components/PreOpenCard";
 import { SmartMoneyCard } from "@/components/SmartMoneyCard";
 import { RecoveryCard } from "@/components/RecoveryCard";
+import { PurificationCard } from "@/components/PurificationCard";
+import { TodayAlertsCard } from "@/components/TodayAlertsCard";
 import { CorrectionRadarCard } from "@/components/CorrectionRadarCard";
 import { IntradayScalpCard } from "@/components/IntradayScalpCard";
 import { DigitalDesk } from "@/components/DigitalDesk";
@@ -60,7 +62,7 @@ import { recommendationsNavLabel } from "@/lib/tasiClock";
 import type { VisibilityMap } from "@/lib/dashboardVisibility";
 
 type PrimaryTab = "home" | "opportunities" | "consensus" | "tools";
-type ToolId = "preopen" | "funds" | "analysts" | "recovery" | "dividends" | "ranking" | "correction" | "scalp";
+type ToolId = "preopen" | "funds" | "analysts" | "recovery" | "purify" | "dividends" | "ranking" | "correction" | "scalp";
 type RailId =
   | "followed"
   | "radar"
@@ -74,7 +76,9 @@ type RailId =
   | "weeklyGift"
   | "ranking"
   | "dividends"
-  | "recovery";
+  | "recovery"
+  | "purify"
+  | "todayAlerts";
 type Focus = "home" | "daily" | "flow" | RailId | ToolId;
 
 function parseTool(value: string | null): ToolId | null {
@@ -83,6 +87,7 @@ function parseTool(value: string | null): ToolId | null {
     value === "funds" ||
     value === "analysts" ||
     value === "recovery" ||
+    value === "purify" ||
     value === "dividends" ||
     value === "ranking" ||
     value === "correction" ||
@@ -107,6 +112,8 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "ranking", icon: "🏅" },
   { id: "dividends", icon: "💵" },
   { id: "recovery", icon: "🧮" },
+  { id: "purify", icon: "💧" },
+  { id: "todayAlerts", icon: "🔔" },
 ];
 
 function railShown(id: RailId, visible: VisibilityMap): boolean {
@@ -134,6 +141,10 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
       return visible.toolRanking;
     case "recovery":
       return visible.toolRecovery;
+    case "purify":
+      return visible.toolPurify;
+    case "todayAlerts":
+      return true;
     case "dividends":
       return visible.toolDividends;
   }
@@ -165,6 +176,10 @@ function railLabel(id: RailId, recoLabel: string): string {
       return ar.railRanking;
     case "recovery":
       return ar.railRecovery;
+    case "purify":
+      return ar.railPurify;
+    case "todayAlerts":
+      return ar.railTodayAlerts;
     case "dividends":
       return ar.railDividends;
   }
@@ -177,6 +192,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "weeklyGift" || section === "gift") return "weeklyGift";
   if (section === "expectedRatios" || section === "expected" || section === "ratios") return "expectedRatios";
   if (section === "recommendations") return "recommendations";
+  if (section === "todayAlerts") return "todayAlerts";
   if (section === "followed" || tab === "followed") return "followed";
   if (section === "radar" || tab === "radar") return "radar";
   if (section === "flow") return "flow";
@@ -201,6 +217,7 @@ function toolForFocus(focus: Focus): ToolId | null {
     focus === "funds" ||
     focus === "analysts" ||
     focus === "recovery" ||
+    focus === "purify" ||
     focus === "dividends" ||
     focus === "ranking" ||
     focus === "correction" ||
@@ -718,6 +735,8 @@ function DashboardShell() {
           </PanelBoundary>
         ) : null}
         {!watchOpen && focus === "recovery" && visible.toolRecovery ? <PanelBoundary><RecoveryCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} /></PanelBoundary> : null}
+        {!watchOpen && focus === "purify" && visible.toolPurify ? <PanelBoundary><PurificationCard shariahFilter={shariahFilter} /></PanelBoundary> : null}
+        {!watchOpen && focus === "todayAlerts" ? <PanelBoundary><TodayAlertsCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} /></PanelBoundary> : null}
         {!watchOpen && focus === "dividends" && visible.toolDividends ? (
           <PanelBoundary>
             <DividendsCalendarCard

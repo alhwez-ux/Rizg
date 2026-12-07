@@ -14,7 +14,7 @@ import {
   type NoticeType,
 } from "@/lib/notifications";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
-import { deleteAlertLog, mergeAlertLog, readAlertLog } from "@/lib/alertLog";
+import { deleteAlertLog, mergeAlertLog, readAlertLog, readTodayAlerts, TODAY_ALERTS_EVENT } from "@/lib/alertLog";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { promoteSurgeSymbol, readFiredSurges, riyadhSessionDay, writeFiredSurges } from "@/lib/surgeSession";
 
@@ -78,6 +78,7 @@ export default function NotificationCenter({
   embedded?: boolean;
 }) {
   const [notifications, setNotifications] = useState<MarketAlert[]>([]);
+  const [todayCount, setTodayCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   const [latestToast, setLatestToast] = useState<MarketAlert | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -218,6 +219,13 @@ export default function NotificationCenter({
     setNotifications(visibleAlerts(readAlertLog(), shariahFilter));
   }, [shariahFilter]);
 
+  useEffect(() => {
+    const refresh = () => setTodayCount(visibleAlerts(readTodayAlerts(), shariahFilter).length);
+    refresh();
+    window.addEventListener(TODAY_ALERTS_EVENT, refresh);
+    return () => window.removeEventListener(TODAY_ALERTS_EVENT, refresh);
+  }, [shariahFilter]);
+
   const clearAll = () => {
     const ids = readAlertLog().map((item) => item.id);
     deleteAlertLog(ids);
@@ -242,14 +250,14 @@ export default function NotificationCenter({
         onClick={() => setIsOpen((open) => !open)}
         aria-expanded={isOpen}
         aria-haspopup="menu"
-        title={ar.notifyBell}
-        aria-label={ar.notifyBell}
+        title={todayCount > 0 ? `${ar.notifyBell} ${todayCount}` : ar.notifyBell}
+        aria-label={todayCount > 0 ? `${ar.notifyBell} ${todayCount}` : ar.notifyBell}
         className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-zinc-800 bg-zinc-950 p-0 text-zinc-300 shadow-md transition-all hover:bg-zinc-800"
       >
         <span aria-hidden="true">🔔</span>
-        {notifications.length > 0 ? (
-          <span className="absolute -top-1 left-auto right-0 flex h-5 w-5 animate-pulse items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white">
-            {notifications.length > 9 ? "9+" : notifications.length}
+        {todayCount > 0 ? (
+          <span className="rizg-notify-count absolute -top-1 left-auto right-0 z-10 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+            {todayCount > 9 ? "9+" : todayCount}
           </span>
         ) : null}
       </button>

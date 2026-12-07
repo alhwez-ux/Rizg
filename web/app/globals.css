@@ -425,6 +425,10 @@ body {
   [data-header-frame="controls"] .whitespace-nowrap {
     white-space: nowrap;
   }
+  [data-header-frame="controls"] .rizg-notify-anchor,
+  [data-header-frame="controls"] .rizg-notify-anchor > button {
+    overflow: visible !important;
+  }
   [data-header-frame="alert"] {
     overflow: hidden !important;
     min-width: 0;
