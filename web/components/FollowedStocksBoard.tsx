@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
@@ -213,6 +213,7 @@ function FollowedStockRow({
   grade,
   surge,
   startDelay = 0,
+  swiped,
   onOpen,
   onRemove,
 }: {
@@ -220,6 +221,7 @@ function FollowedStockRow({
   grade: FinancialGrade | null;
   surge: boolean;
   startDelay?: number;
+  swiped: () => boolean;
   onOpen: (company: { symbol: string; name: string }) => void;
   onRemove: (symbol: string) => void;
 }) {
@@ -261,6 +263,7 @@ function FollowedStockRow({
   const rowMark = surge ? "surge" : report && followedGuidance(report) === GUIDANCE_WATCH ? "watch" : undefined;
   const openRow = () => onOpen({ symbol: company.symbol, name });
   const onRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
+    if (swiped()) return;
     if (clickedGridLine(event.target, event.clientX, event.clientY)) return;
     openRow();
   };
@@ -355,16 +358,33 @@ export function FollowedStocksBoard({
     return () => window.clearInterval(timer);
   }, []);
   const closeHeader = sessionLive ? ar.followedLive : ar.followedColClose;
+  const gesture = useRef({ x: 0, y: 0, moved: false });
+  const notePointer = (event: ReactPointerEvent) => {
+    gesture.current = { x: event.clientX, y: event.clientY, moved: false };
+  };
+  const trackPointer = (event: ReactPointerEvent) => {
+    const dx = Math.abs(event.clientX - gesture.current.x);
+    const dy = Math.abs(event.clientY - gesture.current.y);
+    if (dx > 10 || dy > 10) gesture.current.moved = true;
+  };
+  const swiped = () => gesture.current.moved;
 
   return (
-    <section className="space-y-3 text-start" data-followed-board data-grid={gridLines ? "on" : "off"}>
+    <section
+      className="min-w-0 max-w-full space-y-3 overflow-x-hidden text-start"
+      data-followed-board
+      data-grid={gridLines ? "on" : "off"}
+      onPointerDown={notePointer}
+      onPointerMove={trackPointer}
+    >
       {companies.length === 0 ? (
         <p className="text-center text-sm text-zinc-500">{emptyLabel}</p>
       ) : (
-        <div className="w-full max-w-none overflow-x-hidden">
+        <div className="w-full min-w-0 max-w-full overflow-x-hidden">
           <table
-            className="w-full max-w-none table-fixed border-collapse text-center"
+            className="w-full min-w-0 max-w-full table-fixed border-collapse text-center"
             onClick={(event) => {
+              if (swiped()) return;
               if (!clickedGridLine(event.target, event.clientX, event.clientY)) return;
               event.preventDefault();
               event.stopPropagation();
@@ -407,6 +427,7 @@ export function FollowedStocksBoard({
                   grade={grades.get(company.symbol.trim().toUpperCase()) ?? null}
                   surge={surges.has(company.symbol.trim().toUpperCase())}
                   startDelay={pace ? Math.min(index * 150, 30_000) : 0}
+                  swiped={swiped}
                   onOpen={onOpen}
                   onRemove={onRemove}
                 />

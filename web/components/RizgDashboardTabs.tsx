@@ -412,6 +412,7 @@ function DashboardShell() {
   );
   const place = `${activeTab}:${activeTool ?? ""}`;
   const placeRef = useRef(place);
+  const railGesture = useRef({ x: 0, y: 0, moved: false });
   const [navClock, setNavClock] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNavClock(Date.now()), 15_000);
@@ -669,7 +670,15 @@ function DashboardShell() {
         <nav
           aria-label={ar.brand}
           data-section-rail
-          className="flex w-full min-w-0 content-start items-stretch gap-1 overflow-visible"
+          className="flex w-full min-w-0 max-w-full content-start items-stretch gap-1 overflow-x-hidden"
+          onPointerDown={(event) => {
+            railGesture.current = { x: event.clientX, y: event.clientY, moved: false };
+          }}
+          onPointerMove={(event) => {
+            const dx = Math.abs(event.clientX - railGesture.current.x);
+            const dy = Math.abs(event.clientY - railGesture.current.y);
+            if (dx > 10 || dy > 10) railGesture.current.moved = true;
+          }}
         >
           {railItems.map((item) => {
             const selected = focus === item.id;
@@ -679,7 +688,14 @@ function DashboardShell() {
                 type="button"
                 data-rail={item.id}
                 aria-current={selected ? "page" : undefined}
-                onClick={() => selectRail(item.id)}
+                onClick={() => {
+                  if (railGesture.current.moved) {
+                    railGesture.current.moved = false;
+                    return;
+                  }
+                  if (window.matchMedia("(max-width: 768px)").matches && focus === item.id) return;
+                  selectRail(item.id);
+                }}
                 className={`flex min-h-0 w-max min-w-full shrink-0 items-center justify-start gap-1.5 overflow-visible whitespace-nowrap rounded-lg px-2.5 py-1.5 text-start text-[13px] font-bold leading-none transition-colors ${
                   selected
                     ? "bg-sky-600 text-white shadow-md shadow-sky-900/30"
