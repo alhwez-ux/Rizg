@@ -3,7 +3,7 @@ import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol } from "@/lib/shariah";
 
 export type CloudPosition = "above" | "inside" | "below";
-export type IchimokuSignal = "entry" | "exit" | "watch";
+export type IchimokuSignal = "entry" | "give" | "exit" | "weaken" | "watch";
 
 export interface DigitalTapeRow {
   symbol: string;
@@ -33,7 +33,7 @@ function parseCloud(value: unknown): CloudPosition | null {
 }
 
 function parseCloudSignal(value: unknown): IchimokuSignal | null {
-  if (value === "entry" || value === "exit" || value === "watch") return value;
+  if (value === "entry" || value === "give" || value === "exit" || value === "weaken" || value === "watch") return value;
   return null;
 }
 

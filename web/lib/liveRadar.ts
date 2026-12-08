@@ -69,7 +69,7 @@ export interface LiveRadarReport {
   explosive?: boolean;
   hidden_accumulation?: boolean;
   ichimoku_trend?: "up" | "range" | "down" | null;
-  ichimoku_signal?: "entry" | "exit" | "watch" | null;
+  ichimoku_signal?: "entry" | "give" | "exit" | "weaken" | "watch" | null;
 }
 
 export interface LiveRadarResponse {
@@ -222,7 +222,11 @@ function parseReport(raw: unknown): LiveRadarReport | null {
         ? row.ichimoku_trend
         : null,
     ichimoku_signal:
-      row.ichimoku_signal === "entry" || row.ichimoku_signal === "exit" || row.ichimoku_signal === "watch"
+      row.ichimoku_signal === "entry" ||
+      row.ichimoku_signal === "give" ||
+      row.ichimoku_signal === "exit" ||
+      row.ichimoku_signal === "weaken" ||
+      row.ichimoku_signal === "watch"
         ? row.ichimoku_signal
         : null,
   };

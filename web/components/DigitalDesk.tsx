@@ -87,11 +87,15 @@ function cloudLabel(row: DigitalTapeRow): string {
   const cross =
     row.cloudSignal === "entry"
       ? ar.ichimokuEntry
-      : row.cloudSignal === "exit"
-        ? ar.ichimokuExit
-        : row.cloudSignal === "watch"
-          ? ar.ichimokuWatch
-          : "";
+      : row.cloudSignal === "give"
+        ? ar.ichimokuGive
+        : row.cloudSignal === "exit"
+          ? ar.ichimokuExit
+          : row.cloudSignal === "weaken"
+            ? ar.ichimokuWeaken
+            : row.cloudSignal === "watch"
+              ? ar.ichimokuWatch
+              : "";
   if (place && cross) return `${place} · ${cross}`;
   return place || cross || "—";
 }

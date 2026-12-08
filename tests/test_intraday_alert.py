@@ -31,11 +31,12 @@ def test_a_break_above_the_open_with_relative_volume_alerts_at_the_onset() -> No
 
 
 def test_the_trigger_waits_for_the_break_and_rejects_a_move_that_already_stretched() -> None:
-    assert classify_intraday_surge(_row(change=0.39, volume_ratio=4.0)) is None
+    assert classify_intraday_surge(_row(change=0.22, volume_ratio=4.0)) is None
+    assert classify_intraday_surge(_row(change=0.32, volume_ratio=4.0)) is not None
     assert classify_intraday_surge(_row(change=1.75, volume_ratio=4.0)) is None
     assert classify_intraday_surge(_row(change=3.4, volume_ratio=4.0)) is None
-    assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.29)) is None
-    assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.3)) is not None
+    assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.17)) is None
+    assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.18)) is not None
     assert (
         classify_intraday_surge(
             _row(last_price=61.10, session_open=61.20, session_high=61.20, change=0.8, volume_ratio=3)

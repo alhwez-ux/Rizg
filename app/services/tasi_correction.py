@@ -647,6 +647,48 @@ def _band_after_break(
     return floor, old_support
 
 
+def _recovery_lost(published: dict[str, Any], price: float | None, change: float | None) -> bool:
+    """A recovery phrase cannot cite a level the live index has already lost on a down day."""
+
+    if published.get("state") not in {STATE_ENDING, STATE_REBOUND}:
+        return False
+    level = _positive(published.get("level"))
+    if level is None or price is None or price <= 0:
+        return False
+    if price >= level * (1.0 - _BREAK_CUSHION):
+        return False
+    return change is not None and change < 0
+
+
+def _as_support_break(published: dict[str, Any]) -> dict[str, Any]:
+    broken = dict(published)
+    broken["state"] = STATE_CONFIRMED
+    broken["label"] = LABELS[STATE_CONFIRMED]
+    broken["alert"] = True
+    reasons = [item for item in (broken.get("reasons") or []) if isinstance(item, str)]
+    if REASON_SUPPORT not in reasons:
+        reasons.append(REASON_SUPPORT)
+    broken["reasons"] = reasons
+    return broken
+
+
+def _keep_or_mark_lost_support(
+    held: IndexAlertHold,
+    fresh: dict[str, Any],
+    price: float | None,
+    change: float | None,
+) -> IndexAlertHold:
+    """Stay on the latched alert unless the cited recovery level has broken, twice."""
+
+    published = _quiet_copy(held.published, fresh)
+    if not _recovery_lost(published, price, change):
+        return IndexAlertHold(published, held.support, held.resistance)
+    votes = held.votes + 1 if held.arm == "lost-support" else 1
+    if votes < _BREAK_CONFIRMATIONS:
+        return IndexAlertHold(published, held.support, held.resistance, "lost-support", votes)
+    return IndexAlertHold(_as_support_break(published), held.support, held.resistance)
+
+
 def hold_index_alert(
     held: IndexAlertHold | None,
     fresh: dict[str, Any],
@@ -654,26 +696,35 @@ def hold_index_alert(
     price: float | None,
     support: float | None,
     resistance: float | None,
+    session_change: float | None = None,
 ) -> IndexAlertHold:
     """Publish a new index alert only after a confirmed support or resistance break.
 
     Inside the latched band the fresh classification is ignored, so leader ticks
-    and small swings cannot change the lamp. Stock guidance is not consulted.
+    and small swings cannot change the lamp. A recovery reading is the exception
+    when the live index is already through the level it cites, on a down day.
+    Stock guidance is not consulted.
     """
 
+    change = session_change if session_change is not None else _num(fresh.get("change_percent"))
     if fresh.get("state") is None:
         if held is None:
             return IndexAlertHold(dict(fresh), support, resistance)
         return held
     if held is None or held.published.get("state") is None:
-        return IndexAlertHold(dict(fresh), support, resistance)
+        opened = IndexAlertHold(dict(fresh), support, resistance)
+        if _recovery_lost(opened.published, price, change):
+            return _keep_or_mark_lost_support(opened, fresh, price, change)
+        return opened
     if price is None or price <= 0 or (held.support is None and held.resistance is None):
+        if price is not None and price > 0:
+            return _keep_or_mark_lost_support(held, fresh, price, change)
         return IndexAlertHold(_quiet_copy(held.published, fresh), held.support, held.resistance)
 
     broke_support = held.support is not None and price < held.support * (1 - _BREAK_CUSHION)
     broke_resistance = held.resistance is not None and price > held.resistance * (1 + _BREAK_CUSHION)
     if broke_support == broke_resistance:
-        return IndexAlertHold(_quiet_copy(held.published, fresh), held.support, held.resistance)
+        return _keep_or_mark_lost_support(held, fresh, price, change)
 
     side = "support" if broke_support else "resistance"
     votes = held.votes + 1 if held.arm == side else 1
@@ -721,14 +772,22 @@ def build_tasi_correction(
         }
     closes = [close for _day, close, _volume in series]
     support, resistance = index_band(closes)
+    quote = current_tasi_index()
+    session_change = _num(quote.get("change_percent")) if isinstance(quote, dict) else None
     if live_price is None or live_price <= 0:
-        quote = current_tasi_index()
         live_price = _positive(quote.get("value")) if isinstance(quote, dict) else None
     price = live_price if live_price is not None else closes[-1]
     global _index_hold
     slot = hold if hold is not None else None
     current = slot[0] if slot is not None else _index_hold
-    updated = hold_index_alert(current, classified, price=price, support=support, resistance=resistance)
+    updated = hold_index_alert(
+        current,
+        classified,
+        price=price,
+        support=support,
+        resistance=resistance,
+        session_change=session_change,
+    )
     if slot is not None:
         slot[0] = updated
     else:

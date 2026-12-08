@@ -16,6 +16,7 @@ import { useHeldReport } from "@/hooks/useHeldReport";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
 import { useSymbolRegime } from "@/hooks/useSymbolRegime";
 import { type LiveRadarReport, type LiveRadarSignal } from "@/lib/liveRadar";
+import { useConfirmedReading } from "@/lib/readingHold";
 import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { useLiquiditySocket } from "@/hooks/useLiquiditySocket";
 import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
@@ -44,30 +45,47 @@ import { buildStockDossier, resolveTapePath, valuationStance, type FieldState, t
 type QuoteMode = "live" | "waiting" | "last_close";
 
 function IchimokuBadge({
+  symbol,
   trend,
   signal,
 }: {
+  symbol: string;
   trend?: "up" | "range" | "down" | null;
-  signal?: "entry" | "exit" | "watch" | null;
+  signal?: "entry" | "give" | "exit" | "weaken" | "watch" | null;
 }) {
-  if (!trend && !signal) return null;
+  const shownTrend = useConfirmedReading(`cloud:${symbol}`, trend ?? null);
+  const shownSignal = useConfirmedReading(`cloud-signal:${symbol}`, signal ?? null);
+  if (!shownTrend && !shownSignal) return null;
   const trendLabel =
-    trend === "up" ? `${ar.ichimokuUp} 🟢` : trend === "range" ? `${ar.ichimokuRange} 🟡` : trend === "down" ? `${ar.ichimokuDown} 🔴` : null;
+    shownTrend === "up" ? `${ar.ichimokuUp} 🟢` : shownTrend === "range" ? `${ar.ichimokuRange} 🟡` : shownTrend === "down" ? `${ar.ichimokuDown} 🔴` : null;
   const trendClass =
-    trend === "up"
+    shownTrend === "up"
       ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-100"
-      : trend === "range"
+      : shownTrend === "range"
         ? "border-amber-400/40 bg-amber-500/15 text-amber-100"
-        : trend === "down"
+        : shownTrend === "down"
           ? "border-rose-400/40 bg-rose-500/15 text-rose-100"
           : "";
-  const signalLabel = signal === "entry" ? ar.ichimokuEntry : signal === "exit" ? ar.ichimokuExit : signal === "watch" ? ar.ichimokuWatch : null;
+  const signalLabel =
+    shownSignal === "entry"
+      ? ar.ichimokuEntry
+      : shownSignal === "give"
+        ? ar.ichimokuGive
+        : shownSignal === "exit"
+          ? ar.ichimokuExit
+          : shownSignal === "weaken"
+            ? ar.ichimokuWeaken
+            : shownSignal === "watch"
+              ? ar.ichimokuWatch
+              : null;
   const signalClass =
-    signal === "entry"
+    shownSignal === "entry" || shownSignal === "give"
       ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-100"
-      : signal === "exit"
+      : shownSignal === "exit"
         ? "border-rose-400/40 bg-rose-500/10 text-rose-100"
-        : "border-zinc-500/40 bg-zinc-800/80 text-zinc-200";
+        : shownSignal === "weaken"
+          ? "border-amber-400/40 bg-amber-500/10 text-amber-100"
+          : "border-zinc-500/40 bg-zinc-800/80 text-zinc-200";
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       {trendLabel ? (
@@ -251,7 +269,7 @@ export function LiquidityRadarCard({
           <span className="whitespace-nowrap font-mono text-sm text-zinc-400" dir="ltr">
             {symbol}
           </span>
-          <IchimokuBadge trend={report?.ichimoku_trend} signal={report?.ichimoku_signal} />
+          <IchimokuBadge symbol={symbol} trend={report?.ichimoku_trend} signal={report?.ichimoku_signal} />
         </h3>
         <div className="inline-flex items-baseline gap-2 whitespace-nowrap">
           <p className="text-[10px] text-zinc-500">{priceLabel}</p>
@@ -268,7 +286,7 @@ export function LiquidityRadarCard({
         <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5">
           {report ? (
             <>
-              <GuidanceBadge report={report} />
+              <GuidanceBadge report={report} symbol={symbol} />
               <DataCompletenessBadge symbol={symbol} report={report} />
               <PathBadge price={report.last_price} vwap={report.session_vwap} change={report.change_percent} />
               <ContinuationBadge

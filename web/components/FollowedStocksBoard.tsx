@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, typ
 import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { followedGuidance, GUIDANCE_WATCH } from "@/lib/followedGuidance";
+import { useConfirmedReading } from "@/lib/readingHold";
 import {
   compareFollowedMetrics,
   nextFollowedSort,
@@ -123,8 +124,13 @@ function openToCurrentPercent(open: number | null, current: number | null): numb
   return ((to - from) / from) * 100;
 }
 
-function IchimokuMark({ report }: { report: LiveRadarReport | null }) {
-  const trend = report?.ichimoku_trend;
+function IchimokuMark({ report, symbol }: { report: LiveRadarReport | null; symbol: string }) {
+  const trend = useConfirmedReading(
+    `cloud:${symbol}`,
+    report?.ichimoku_trend === "up" || report?.ichimoku_trend === "range" || report?.ichimoku_trend === "down"
+      ? report.ichimoku_trend
+      : null,
+  );
   const mark =
     trend === "up"
       ? { dot: "bg-[#22c55e]", label: "صاعد", tone: "followed-up" }
@@ -267,14 +273,16 @@ function FollowedStockRow({
     "low",
   );
   const changePercent = openToCurrentPercent(openPrice, currentPrice);
-  const ichimoku = report?.ichimoku_trend === "up" || report?.ichimoku_trend === "range" || report?.ichimoku_trend === "down" ? report.ichimoku_trend : null;
-  const guidance = report ? followedGuidance(report) : null;
+  const rawIchimoku = report?.ichimoku_trend === "up" || report?.ichimoku_trend === "range" || report?.ichimoku_trend === "down" ? report.ichimoku_trend : null;
+  const ichimoku = useConfirmedReading(`cloud:${company.symbol}`, rawIchimoku);
+  const rawGuidance = report ? followedGuidance(report) : null;
+  const guidance = useConfirmedReading(`guide:${company.symbol}`, rawGuidance);
   useEffect(() => {
     onMetrics(company.symbol, { grade, change: changePercent, ichimoku, guidance });
   }, [changePercent, company.symbol, grade, guidance, ichimoku, onMetrics]);
   const priceTone = percentTone(changePercent);
   const changeTone = priceTone;
-  const rowMark = surge ? "surge" : report && followedGuidance(report) === GUIDANCE_WATCH ? "watch" : undefined;
+  const rowMark = surge ? "surge" : guidance === GUIDANCE_WATCH ? "watch" : undefined;
   const openRow = () => onOpen({ symbol: company.symbol, name });
   const onRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
     if (swiped()) return;
@@ -321,13 +329,13 @@ function FollowedStockRow({
       <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}>
         <span dir="ltr">{pending ? dash : money(lowPrice)}</span>
       </td>
-      <Cell>{pending ? dash : <IchimokuMark report={report} />}</Cell>
+      <Cell>{pending ? dash : <IchimokuMark report={report} symbol={company.symbol} />}</Cell>
       <td data-guidance-cell className={`${CELL} min-w-0 max-w-full`}>
         {pending || !report ? (
           dash
         ) : (
           <span className="flex min-w-0 max-w-full flex-col items-center gap-0.5">
-            <GuidanceBadge report={report} />
+            <GuidanceBadge report={report} symbol={company.symbol} />
             <DataCompletenessBadge symbol={company.symbol} report={report} />
           </span>
         )}

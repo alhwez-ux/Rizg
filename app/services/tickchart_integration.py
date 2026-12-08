@@ -1963,10 +1963,18 @@ class TickChartFeed:
         reading = ichimoku_reading(self._quotes.close_history(ticker), today)
         if not reading:
             return {"ichimoku_trend": None, "ichimoku_signal": None, "ichimoku_position": None}
+        from app.services.ichimoku import publish_cloud
+
+        trend, signal, position = publish_cloud(
+            ticker,
+            reading["trend"],
+            reading["signal"],
+            reading["position"],
+        )
         return {
-            "ichimoku_trend": reading["trend"],
-            "ichimoku_signal": reading["signal"],
-            "ichimoku_position": reading["position"],
+            "ichimoku_trend": trend,
+            "ichimoku_signal": signal,
+            "ichimoku_position": position,
         }
 
     def _ensure_session_price(self, symbol: str) -> None:

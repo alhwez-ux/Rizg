@@ -313,7 +313,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
               <li key={item.id} className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CompanyName symbol={item.symbol} name={item.name} align="start" />
-                  <GuidanceBadge report={reports[item.symbol] ?? null} />
+                  <GuidanceBadge report={reports[item.symbol] ?? null} symbol={item.symbol} />
                 </div>
                 <p className="mt-1 text-[11px] text-zinc-400">
                   {item.source} · {stamp(item.openedAt)}

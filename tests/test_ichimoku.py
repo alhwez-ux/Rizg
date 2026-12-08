@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from app.services.ichimoku import ichimoku_reading
+from app.services.ichimoku import ichimoku_reading, publish_cloud, reset_cloud_latch
 from app.services.last_quotes import LastQuoteBook
 from app.services.session_history import parse_chart_ohlc
 
@@ -42,7 +42,7 @@ def test_rising_sessions_are_an_uptrend_without_a_fresh_entry():
     assert reading is not None
     assert reading["trend"] == "up"
     assert reading["position"] == "above"
-    assert reading["signal"] == "watch"
+    assert reading["signal"] == "give"
     assert reading["future_span_a"] > reading["future_span_b"]
 
 
@@ -86,7 +86,7 @@ def test_bullish_engulfing_is_named_and_a_flat_future_cloud_stays_unlabeled():
     reading = ichimoku_reading(_bars(rows))
     assert reading is not None
     assert reading["pattern"] == "bullish_engulfing"
-    assert reading["signal"] == "watch"
+    assert reading["signal"] == "entry"
     assert reading["trend"] is None
 
 
@@ -127,6 +127,16 @@ def test_merge_keeps_high_and_low_when_a_later_close_has_no_range(tmp_path):
     assert stored["high"] == 62.0
     assert stored["low"] == 58.0
     assert stored["open"] == 59.0
+
+
+def test_a_one_tick_cloud_flip_does_not_publish_until_it_repeats():
+    reset_cloud_latch()
+    assert publish_cloud("1120", "up", "give", "above") == ("up", "give", "above")
+    assert publish_cloud("1120", "down", "exit", "below") == ("up", "give", "above")
+    assert publish_cloud("1120", "up", "give", "above") == ("up", "give", "above")
+    assert publish_cloud("1120", "down", "weaken", "below") == ("up", "give", "above")
+    assert publish_cloud("1120", "down", "weaken", "below") == ("down", "weaken", "below")
+    reset_cloud_latch()
 
 
 def test_chart_parser_keeps_open_high_low_and_skips_a_bar_without_them():

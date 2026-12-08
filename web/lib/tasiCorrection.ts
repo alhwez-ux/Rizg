@@ -76,6 +76,25 @@ export async function fetchTasiCorrection(): Promise<TasiCorrectionPayload | nul
   return parseTasiCorrection((await response.json()) as TasiCorrectionPayload);
 }
 
+const BREAK_CUSHION = 0.0015;
+
+/** Drop a recovery phrase when the live index is already through that level on a down day. */
+export function indexAlertState(
+  state: TasiCorrectionState | null | undefined,
+  level: number | null | undefined,
+  live: number | null | undefined,
+  change: number | null | undefined,
+): TasiCorrectionState | null {
+  if (state == null) return null;
+  if (state !== "ending" && state !== "rebound") return state;
+  if (level == null || live == null || !Number.isFinite(level) || !Number.isFinite(live) || level <= 0 || live <= 0) {
+    return state;
+  }
+  if (change == null || !Number.isFinite(change) || change >= 0) return state;
+  if (live >= level * (1 - BREAK_CUSHION)) return state;
+  return "confirmed";
+}
+
 export function correctionLamp(state: TasiCorrectionState | null | undefined): "danger" | "warn" | "calm" | "settle" | "soft" | "off" {
   if (state === "confirmed") return "danger";
   if (state === "approach") return "warn";

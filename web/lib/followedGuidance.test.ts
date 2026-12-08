@@ -65,3 +65,29 @@ assert.equal(
 );
 assert.equal(followedGuidance(null), "مراقبة");
 assert.equal(followedGuidance({ signal: "neutral", change_percent: 0.2 }), "مراقبة");
+assert.equal(followedGuidance({ ...aligned, ichimoku_signal: "give" }), "دخول آمن");
+assert.equal(followedGuidance({ ichimoku_trend: "up", ichimoku_signal: "give" }), "مراقبة");
+assert.equal(
+  followedGuidance({
+    change_percent: -0.4,
+    last_price: 18,
+    vwap: 19,
+    ichimoku_signal: "weaken",
+  }),
+  "خروج حذر",
+);
+assert.equal(followedGuidance({ ichimoku_signal: "weaken", change_percent: 0.2 }), "مراقبة");
+assert.equal(
+  followedGuidance({
+    signal: "exit",
+    exit: true,
+    flow_verified: true,
+    net_flow: -4,
+    change_percent: -1.1,
+    last_price: 18,
+    vwap: 19,
+    ichimoku_trend: "down",
+    ichimoku_signal: "exit",
+  }),
+  "خروج كلي",
+);

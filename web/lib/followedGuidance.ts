@@ -30,16 +30,24 @@ export interface GuidanceReading {
   ichimoku_signal?: LiveRadarReport["ichimoku_signal"];
 }
 
-/** Same cloud reading the followed table already colors. Mixed stays neither vote. */
+/**
+ * Cloud vote for التوجيه. The agreement counts in followedGuidance stay as they are.
+ * عطاء and دخول add the bullish vote. قرب هبوط adds one bearish vote, so it can
+ * tighten the label only when another reading agrees. بداية الهبوط is the down vote.
+ * A range, or a cloud that disagrees with itself, stays neither vote.
+ */
 export function ichimokuTone(report: GuidanceReading | null): "up" | "down" | "mixed" | "none" {
   if (!report?.ichimoku_trend && !report?.ichimoku_signal) return "none";
   const trend = report.ichimoku_trend;
   const signal = report.ichimoku_signal;
-  if (trend === "range" || signal === "watch" || (trend === "up" && signal === "exit") || (trend === "down" && signal === "entry")) {
+  if (signal === "weaken") return "down";
+  if (trend === "range" || signal === "watch") return "mixed";
+  if ((trend === "up" && signal === "exit") || (trend === "down" && (signal === "entry" || signal === "give"))) {
     return "mixed";
   }
-  if (trend === "up" || signal === "entry") return "up";
-  if (trend === "down" || signal === "exit") return "down";
+  if ((signal === "give" || signal === "entry") && trend !== "up") return "mixed";
+  if (signal === "give" || signal === "entry" || trend === "up") return "up";
+  if (signal === "exit" || trend === "down") return "down";
   return "mixed";
 }
 

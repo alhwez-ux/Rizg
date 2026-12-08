@@ -15,6 +15,10 @@ KIJUN = 26
 SENKOU_B = 52
 SHIFT = 26
 _MIN_BARS = SENKOU_B + SHIFT
+# A break must clear the cloud by this fraction. A touch does not flip the signal.
+_CLEAR = 0.0015
+# Weakening counts only this close to the lower cloud or the kijun, not on every dip.
+_NEAR = 0.008
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,60 @@ class _Bar:
     high: float
     low: float
     close: float
+
+
+CLOUD_CONFIRMS = 2
+
+
+class CloudLatch:
+    """Publish a cloud change only after the same trend and signal arrive twice.
+
+    The first reading is shown at once. A one-tick flip back keeps the prior label.
+    """
+
+    def __init__(self) -> None:
+        self._slots: dict[str, tuple[Any, ...]] = {}
+
+    def publish(
+        self,
+        symbol: str,
+        trend: str | None,
+        signal: str | None,
+        position: str | None,
+    ) -> tuple[str | None, str | None, str | None]:
+        ticker = str(symbol or "").strip().upper()
+        fresh = (trend, signal, position)
+        slot = self._slots.get(ticker)
+        if slot is None:
+            self._slots[ticker] = (*fresh, None, None, None, 0)
+            return fresh
+        published = slot[:3]
+        if fresh == published:
+            self._slots[ticker] = (*fresh, None, None, None, 0)
+            return fresh
+        pending = slot[3:6]
+        votes = slot[6] + 1 if fresh == pending else 1
+        if votes >= CLOUD_CONFIRMS:
+            self._slots[ticker] = (*fresh, None, None, None, 0)
+            return fresh
+        self._slots[ticker] = (*published, *fresh, votes)
+        return published[0], published[1], published[2]
+
+
+_cloud_latch = CloudLatch()
+
+
+def publish_cloud(
+    symbol: str,
+    trend: str | None,
+    signal: str | None,
+    position: str | None,
+) -> tuple[str | None, str | None, str | None]:
+    return _cloud_latch.publish(symbol, trend, signal, position)
+
+
+def reset_cloud_latch() -> None:
+    _cloud_latch._slots.clear()
 
 
 def history_has_cloud(bars: list[dict[str, Any]]) -> bool:
@@ -54,15 +112,36 @@ def ichimoku_reading(bars: list[dict[str, Any]], today: dict[str, Any] | None = 
     if future_a is None or future_b is None:
         return None
     pattern = _pattern(series[previous], series[last])
-    bullish_cross = tenkan[last] > kijun[last] and tenkan[previous] <= kijun[previous]
-    bearish_cross = tenkan[last] < kijun[last] and tenkan[previous] >= kijun[previous]
+    tenkan_now = float(tenkan[last])
+    tenkan_prev = float(tenkan[previous])
+    kijun_now = float(kijun[last])
+    bullish_cross = tenkan_now > kijun_now and tenkan_prev <= float(kijun[previous])
+    bearish_cross = tenkan_now < kijun_now and tenkan_prev >= float(kijun[previous])
     breakout = close > cloud_top and prior_close <= prior_top
     breakdown = close < cloud_bottom and prior_close >= prior_bottom
+    bullish_close = close > series[last].open
+    bearish_close = close < series[last].open
+    reclaimed = prior_close <= tenkan_prev and close > tenkan_now and close > cloud_top
+    above = close > cloud_top
+    below = close < cloud_bottom * (1.0 - _CLEAR)
+    pressure_down = bearish_close or close < prior_close or pattern in {"shooting_star", "bearish_engulfing"}
+    near_floor = cloud_bottom > 0 and 0 <= (close - cloud_bottom) / cloud_bottom <= _NEAR
+    near_kijun = kijun_now > 0 and close < kijun_now and (kijun_now - close) / kijun_now <= _NEAR
     signal = "watch"
-    if breakout and bullish_cross and pattern in {"hammer", "bullish_engulfing"}:
-        signal = "entry"
-    elif (breakdown or bearish_cross) and pattern in {"shooting_star", "bearish_engulfing"}:
+    if below and pressure_down and (breakdown or bearish_cross or close < kijun_now):
         signal = "exit"
+    elif above and close > tenkan_now and tenkan_now >= kijun_now and bullish_close and (breakout or bullish_cross or reclaimed):
+        signal = "entry"
+    elif above and close > tenkan_now and tenkan_now > kijun_now and close >= series[last].open and future_a > future_b:
+        signal = "give"
+    elif (
+        not below
+        and close < tenkan_now
+        and tenkan_now < tenkan_prev
+        and (near_floor or near_kijun)
+        and (bearish_close or close < prior_close)
+    ):
+        signal = "weaken"
     trend = _trend(close, cloud_top, cloud_bottom, future_a, future_b)
     return {
         "trend": trend,

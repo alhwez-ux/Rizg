@@ -8,6 +8,7 @@ from app.services.tasi_correction import (
     STATE_REBOUND,
     STATE_SAFE,
     STATE_UP,
+    REASON_SUPPORT,
     IndexAlertHold,
     classify_tasi_index,
     completed_sessions,
@@ -300,6 +301,36 @@ def test_a_confirmed_resistance_break_then_holds_the_new_index_alert() -> None:
     assert twice.support == 104.0
     higher = hold_index_alert(twice, _alert(STATE_APPROACH, 108.0), price=105.5, support=98.0, resistance=106.0)
     assert higher.published["state"] == STATE_UP
+
+
+def test_a_recovery_phrase_yields_after_the_live_index_loses_that_level() -> None:
+    held = IndexAlertHold(_alert(STATE_ENDING, 10204.30), 9800.0, 10500.0)
+    fresh = _alert(STATE_ENDING, 10204.30)
+    fresh["change_percent"] = -0.36
+    once = hold_index_alert(
+        held, fresh, price=10183.56, support=9800.0, resistance=10500.0, session_change=-0.36
+    )
+    assert once.published["state"] == STATE_ENDING
+    assert once.votes == 1
+    twice = hold_index_alert(
+        once, fresh, price=10183.56, support=9800.0, resistance=10500.0, session_change=-0.36
+    )
+    assert twice.published["state"] == STATE_CONFIRMED
+    assert twice.published["level"] == 10204.30
+    assert REASON_SUPPORT in twice.published["reasons"]
+    held_on = hold_index_alert(
+        twice, fresh, price=10170.0, support=9800.0, resistance=10500.0, session_change=-0.5
+    )
+    assert held_on.published["state"] == STATE_CONFIRMED
+    shallow = hold_index_alert(
+        held, fresh, price=10200.0, support=9800.0, resistance=10500.0, session_change=-0.05
+    )
+    assert shallow.published["state"] == STATE_ENDING
+    assert shallow.votes == 0
+    up_day = hold_index_alert(
+        held, fresh, price=10183.56, support=9800.0, resistance=10500.0, session_change=0.2
+    )
+    assert up_day.published["state"] == STATE_ENDING
 
 
 def test_stored_net_flow_does_not_count_as_leader_outflow() -> None:
