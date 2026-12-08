@@ -7,6 +7,7 @@ import {
   applyTaggedBuys,
   availableCash,
   closePosition,
+  removeClosedTrade,
   removePosition,
   emptyBook,
   marketValue,
@@ -158,6 +159,12 @@ assert.equal(removed.positions.some((item) => item.symbol === "1120"), true);
 assert.equal(removed.closed.length, followedBook.closed.length);
 assert.equal(availableCash(removed), availableCash(followedBook) + 250);
 assert.equal(removePosition(removed, "missing"), removed);
+const sold = closePosition(removed, removed.positions[0]!.id, removed.positions[0]!.entryPrice + 1);
+const dropped = removeClosedTrade(sold, sold.closed[0]!.id);
+assert.equal(dropped.closed.length, 0);
+assert.equal(dropped.positions.length, sold.positions.length);
+assert.equal(availableCash(dropped), availableCash(sold) - sold.closed[0]!.realized);
+assert.equal(removeClosedTrade(dropped, "missing"), dropped);
 assert.equal(planCloseBuys({ picks: closePicks, cash: 10, allocation: null, openSymbols: [] }).status, "cash");
 
 const percentPlan = planPercentBuys({

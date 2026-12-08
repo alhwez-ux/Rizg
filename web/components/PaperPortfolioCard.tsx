@@ -18,6 +18,7 @@ import {
   availableCash,
   CLOSE_SOURCE,
   closePosition,
+  removeClosedTrade,
   removePosition,
   DEFAULT_CAPITAL,
   emptyBook,
@@ -574,6 +575,13 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                 {item.source}
                 {item.exitReason ? ` · ${item.exitReason}` : ""} · {stamp(item.closedAt)}
               </p>
+              <button
+                type="button"
+                onClick={() => setBook((current) => removeClosedTrade(current, item.id))}
+                className="mt-2 max-w-full whitespace-normal rounded-full border border-zinc-600 px-3 py-1 text-[11px] text-zinc-200"
+              >
+                {ar.portfolioDelete} {shortCompanyName(item.name)}
+              </button>
             </li>
           ))}
         </ul>

@@ -383,6 +383,12 @@ export function removePosition(book: PaperBook, id: string): PaperBook {
   return { ...book, positions: book.positions.filter((item) => item.id !== id) };
 }
 
+/** Drop one closed trade. Realized profit stays the sum of the trades that remain. */
+export function removeClosedTrade(book: PaperBook, id: string): PaperBook {
+  if (!book.closed.some((item) => item.id === id)) return book;
+  return { ...book, closed: book.closed.filter((item) => item.id !== id) };
+}
+
 export function closePosition(book: PaperBook, id: string, exitPrice: number, now = new Date()): PaperBook {
   const position = book.positions.find((item) => item.id === id);
   if (!position || !(exitPrice > 0)) return book;
