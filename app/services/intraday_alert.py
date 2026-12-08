@@ -1,9 +1,11 @@
-"""Immediate intraday alert when a stock is up at least 2.5% with elevated liquidity.
+"""Immediate intraday alert at the onset of a breakout, not after the move has stretched.
 
-Block prints are not required. Relative volume of 1.3x qualifies on its own.
-When those prints and the explicit flow fields are missing, a volume-versus-average
-multiple or a strong positive flow reading is enough, and a name is never dropped
-only because the block tape is empty.
+The print must be a fresh break above the opening price, or above VWAP when the
+open is missing. The extension off that reference stays inside the first leg.
+A day that is already up through the old late threshold, or a session whose high
+has already traveled a multi-percent range, is not an onset. Liquidity is unchanged:
+relative volume of 1.3x qualifies on its own, and a buy-side flow reading qualifies
+when the block tape is empty.
 """
 
 from __future__ import annotations
@@ -15,7 +17,9 @@ from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import classified_status, company_name_for, is_debt_instrument, is_prohibited, shariah_label
 from app.services.tasi_clock import TASI_TZ
 
-MIN_CHANGE = 2.5
+ONSET_MIN = 0.40
+ONSET_MAX = 1.75
+STRETCHED_RANGE = 2.5
 MIN_RVOL = 1.3
 FLOW_SHARE_MIN = 0.62
 COOLDOWN_SECONDS = 15 * 60
@@ -39,14 +43,16 @@ def classify_intraday_surge(row: dict[str, Any] | None) -> dict[str, Any] | None
     ):
         return None
     price = _positive(row.get("last_price") if row.get("last_price") not in (None, "") else row.get("price"))
-    change = _number(row.get("change_percent") if row.get("change_percent") not in (None, "") else row.get("intraday_change_percent"))
-    if price is None or change is None or change < MIN_CHANGE:
+    if price is None or "صندوق" in raw_name or "صندوق" in sector:
+        return None
+    change = _onset_extension(row, price)
+    if change is None:
         return None
     multiple, kind = _elevated_liquidity(row)
     if kind is None:
         return None
     name = _listed_name(symbol, raw_name)
-    if not name or name == symbol:
+    if not name or name == symbol or "صندوق" in name:
         return None
     gain = f"+{change:.2f}%"
     liquidity = f"سيولة {multiple:.2f}×" if kind == "rvol" and multiple is not None else "تدفق شرائي مرتفع"
@@ -101,6 +107,41 @@ class SurgeCooldown:
         notice_id = f"surge-{symbol}-{int(when.timestamp())}"
         self._slots[symbol] = (when, notice_id, True)
         return {**decision, "id": notice_id}
+
+
+def _onset_extension(row: dict[str, Any], price: float) -> float | None:
+    """Percent gained since the opening or intraday reference, while the move is still young."""
+
+    session_change = _number(
+        row.get("change_percent") if row.get("change_percent") not in (None, "") else row.get("intraday_change_percent")
+    )
+    if session_change is not None and session_change >= ONSET_MAX:
+        return None
+    reference = _break_reference(row, price)
+    if reference is None or price <= reference:
+        return None
+    extension = (price - reference) / reference * 100.0
+    if extension < ONSET_MIN or extension >= ONSET_MAX:
+        return None
+    high = _positive(row.get("session_high") if row.get("session_high") not in (None, "") else row.get("high"))
+    if high is not None and (high - reference) / reference * 100.0 >= STRETCHED_RANGE:
+        return None
+    return extension
+
+
+def _break_reference(row: dict[str, Any], price: float) -> float | None:
+    for key in ("session_open", "open"):
+        opened = _positive(row.get(key))
+        if opened is not None:
+            return opened
+    for key in ("session_vwap", "vwap"):
+        anchor = _positive(row.get(key))
+        if anchor is not None:
+            return anchor
+    change = _number(row.get("change_percent") if row.get("change_percent") not in (None, "") else row.get("intraday_change_percent"))
+    if change is None or change <= -99:
+        return None
+    return price / (1.0 + change / 100.0)
 
 
 def _elevated_liquidity(row: dict[str, Any]) -> tuple[float | None, str | None]:

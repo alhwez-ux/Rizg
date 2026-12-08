@@ -2475,7 +2475,7 @@ class TickChartFeed:
         return self._alert_clock.stamp_all(_visible_notices(items))
 
     def _intraday_surge_notices(self) -> list[dict[str, Any]]:
-        """+3% movers with elevated liquidity. One notice per symbol each session."""
+        """Opening-break onset with elevated liquidity. One notice per symbol each session."""
 
         if session_phase(now_riyadh()) not in {"preopen", "open", "auction"}:
             return []
@@ -2545,6 +2545,16 @@ class TickChartFeed:
         tape_matches = tape_price is None or _same_price(tape_price, shown)
         if tape_matches and live.get("volume_ratio") is not None:
             quote["volume_ratio"] = live.get("volume_ratio")
+        opened = _json_number(stored.get("open"))
+        if opened is not None and opened > 0:
+            quote["session_open"] = opened
+        high = _json_number(stored.get("high"))
+        if tape_matches:
+            live_high = _json_number(live.get("session_high"))
+            if live_high is not None and live_high > 0:
+                high = live_high
+        if high is not None and high > 0:
+            quote["session_high"] = high
         if tape_matches:
             for key in (
                 "inflow",
