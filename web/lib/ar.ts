@@ -314,6 +314,11 @@ export const ar = {
   railPurify: "حاسبة التطهير",
   railTodayAlerts: "تنبيهات اليوم",
   railPortfolio: "محفظة رزق",
+  railDiscover: "استكشاف السوق",
+  discoverBuy: "حركة طلبات شراء قوية",
+  discoverSell: "حركة بيع قوية",
+  discoverHint: "تُلتقط الأسماء خلال نصف ساعة قبل الافتتاح ونصف الساعة الأولى بعده، وتبقى حتى نهاية جلسة التداول.",
+  discoverEmpty: "لا توجد أسماء ملتقطة في هذه النافذة.",
   railAdvisor: "المستشار الذكي",
   advisorTitle: "المستشار الذكي",
   advisorIntro:

@@ -10,7 +10,7 @@ import { DailyLiquidityCard } from "@/components/DailyLiquidityCard";
 import { DailyOpportunitiesCard } from "@/components/DailyOpportunitiesCard";
 import { ExpectedRatiosCard } from "@/components/ExpectedRatiosCard";
 import { WeeklyGiftCard } from "@/components/WeeklyGiftCard";
-import { OpeningBreakoutStrip } from "@/components/OpeningBreakoutStrip";
+import { MarketDiscoverCard } from "@/components/MarketDiscoverCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { InstallAppButton } from "@/components/InstallAppButton";
 import { LiquidityRadarCard } from "@/components/LiquidityRadarCard";
@@ -44,6 +44,7 @@ import { useAnalystConsensus } from "@/hooks/useAnalystConsensus";
 import { useDailyOpportunities } from "@/hooks/useDailyOpportunities";
 import { useExpectedRatios } from "@/hooks/useExpectedRatios";
 import { useWeeklyGift } from "@/hooks/useWeeklyGift";
+import { useMarketDiscover } from "@/hooks/useMarketDiscover";
 import { useOpeningBreakout } from "@/hooks/useOpeningBreakout";
 import { useMarketRadarList } from "@/hooks/useMarketRadarList";
 import { useUnderWatch } from "@/hooks/useUnderWatch";
@@ -83,7 +84,8 @@ type RailId =
   | "recovery"
   | "purify"
   | "todayAlerts"
-  | "portfolio";
+  | "portfolio"
+  | "discover";
 type Focus = "home" | "daily" | "flow" | RailId | ToolId;
 
 function parseTool(value: string | null): ToolId | null {
@@ -121,6 +123,7 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "purify", icon: "💧" },
   { id: "todayAlerts", icon: "🔔" },
   { id: "portfolio", icon: "💼" },
+  { id: "discover", icon: "◎" },
 ];
 
 function railShown(id: RailId, visible: VisibilityMap): boolean {
@@ -156,6 +159,8 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
       return true;
     case "portfolio":
       return visible.toolPortfolio;
+    case "discover":
+      return visible.toolDiscover;
     case "dividends":
       return visible.toolDividends;
   }
@@ -195,6 +200,8 @@ function railLabel(id: RailId, recoLabel: string): string {
       return ar.railTodayAlerts;
     case "portfolio":
       return ar.railPortfolio;
+    case "discover":
+      return ar.railDiscover;
     case "dividends":
       return ar.railDividends;
   }
@@ -209,6 +216,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "recommendations") return "recommendations";
   if (section === "todayAlerts") return "todayAlerts";
   if (section === "portfolio") return "portfolio";
+  if (section === "discover") return "discover";
   if (section === "advisor" || tab === "advisor") return "advisor";
   if (section === "followed" || tab === "followed") return "followed";
   if (section === "radar" || tab === "radar") return "radar";
@@ -357,7 +365,14 @@ function DashboardShell() {
     payload: openingPayload,
     loading: openingLoading,
     error: openingError,
-  } = useOpeningBreakout(shariahFilter === "pure", visible.openingAlert);
+  } = useOpeningBreakout(shariahFilter === "pure", visible.openingAlert && visible.toolDiscover);
+  const discoverBook = useMarketDiscover(
+    preopenPayload?.data,
+    preopenPayload?.reading ?? "preopen",
+    preopenPayload?.scanned_at ?? "",
+    Boolean(preopenPayload?.in_window),
+    shariahFilter,
+  );
   const [digital, setDigital] = useState(false);
   const [watchSnapshot, setWatchSnapshot] = useState<UnderWatchRow[]>([]);
   const watchSymbols = useMemo(() => (watchOpen ? watchSnapshot.map((row) => row.symbol) : []), [watchOpen, watchSnapshot]);
@@ -772,6 +787,19 @@ function DashboardShell() {
           </PanelBoundary>
         ) : null}
         {!watchOpen && focus === "portfolio" && visible.toolPortfolio ? <PanelBoundary><PaperPortfolioCard shariahFilter={shariahFilter} /></PanelBoundary> : null}
+        {!watchOpen && focus === "discover" && visible.toolDiscover ? (
+          <PanelBoundary>
+            <MarketDiscoverCard
+              buys={discoverBook.buys}
+              sells={discoverBook.sells}
+              shariahFilter={shariahFilter}
+              openingPayload={openingPayload}
+              openingLoading={openingLoading}
+              openingError={openingError}
+              showOpening={visible.openingAlert}
+            />
+          </PanelBoundary>
+        ) : null}
         {!watchOpen && focus === "dividends" && visible.toolDividends ? (
           <PanelBoundary>
             <DividendsCalendarCard
@@ -915,16 +943,6 @@ function DashboardShell() {
               </>
             )}
           </div>
-        ) : null}
-        {visible.openingAlert ? (
-          <PanelBoundary>
-            <OpeningBreakoutStrip
-              payload={openingPayload}
-              loading={openingLoading}
-              error={openingError}
-              shariahFilter={shariahFilter}
-            />
-          </PanelBoundary>
         ) : null}
       </div>
       </div>

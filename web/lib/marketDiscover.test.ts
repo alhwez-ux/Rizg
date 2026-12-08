@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+
+import { GUIDANCE_CAUTIOUS_ENTRY, GUIDANCE_FULL_EXIT, GUIDANCE_WATCH } from "./followedGuidance";
+import {
+  admitDiscover,
+  discoverCapturePhase,
+  discoverSessionLive,
+  pinDiscover,
+  pinsFromPreopen,
+  pinsFromScreener,
+  readDiscoverBook,
+  riyadhDay,
+  type DiscoverBook,
+} from "./marketDiscover";
+import type { PreOpenRow } from "./preopen";
+import type { ScreenerRow } from "./screener";
+
+function preopen(patch: Partial<PreOpenRow> & Pick<PreOpenRow, "symbol" | "signal_kind" | "score">): PreOpenRow {
+  return {
+    name: patch.symbol,
+    sector: "",
+    expected_open: 10,
+    prev_close: 10,
+    open_variation_pct: 0.4,
+    buy_volume: 0,
+    sell_volume: 0,
+    book_imbalance: null,
+    buy_share: null,
+    block_trades: 0,
+    last_block_value: null,
+    large_block_side: null,
+    signal: "",
+    liquidity_state: "توازن",
+    ...patch,
+  };
+}
+
+function screener(patch: Partial<ScreenerRow> & Pick<ScreenerRow, "symbol">): ScreenerRow {
+  return {
+    name: patch.symbol,
+    price: 10,
+    change_percent: 1,
+    volume: 100,
+    value: 1000,
+    inflow: 0,
+    outflow: 0,
+    net_flow: 0,
+    buy_volume: 0,
+    sell_volume: 0,
+    buy_ratio: null,
+    sell_ratio: null,
+    volume_surge: null,
+    score: 0,
+    entry_signal: false,
+    exit_signal: false,
+    recommendation: null,
+    unexpected: false,
+    flow_verified: true,
+    tracked: false,
+    vwap: null,
+    atr: null,
+    bid: null,
+    ask: null,
+    book_pressure: null,
+    suggested_entry: null,
+    suggested_exit: null,
+    target_price: null,
+    stop_loss: null,
+    reasons: [],
+    sources: [],
+    updated_at: null,
+    ...patch,
+  };
+}
+
+const tuesdayOpen = new Date("2026-12-08T07:10:00.000Z");
+const tuesdayLate = new Date("2026-12-08T08:00:00.000Z");
+const tuesdayClose = new Date("2026-12-08T12:40:00.000Z");
+
+assert.equal(riyadhDay(tuesdayOpen), "2026-12-08");
+assert.equal(discoverCapturePhase(new Date("2026-12-08T06:40:00.000Z")), "preopen");
+assert.equal(discoverCapturePhase(tuesdayOpen), "open30");
+assert.equal(discoverCapturePhase(tuesdayLate), null);
+assert.equal(discoverSessionLive(tuesdayLate), true);
+assert.equal(discoverSessionLive(tuesdayClose), false);
+
+const captured = pinsFromPreopen(
+  [
+    preopen({ symbol: "2222", name: "أرامكو السعودية", signal_kind: "accumulation", score: 0.4, buy_volume: 500, sell_volume: 100 }),
+    preopen({ symbol: "1120", name: "الراجحي", signal_kind: "accumulation", score: 0.2, buy_volume: 900, sell_volume: 100 }),
+    preopen({ symbol: "2010", signal_kind: "balanced", score: 0.01, buy_volume: 10, sell_volume: 10 }),
+    preopen({ symbol: "4701", name: "صندوق الخبير للنمو والدخل المتداول", signal_kind: "accumulation", score: 0.9, buy_volume: 9999 }),
+    preopen({ symbol: "4280", name: "صندوق البلاد", signal_kind: "distribution", score: -0.5, sell_volume: 800 }),
+    preopen({ symbol: "1211", name: "معادن", signal_kind: "distribution", score: -0.3, sell_volume: 400, buy_volume: 50, open_variation_pct: -1.2 }),
+    preopen({ symbol: "1301", name: "أسلاك صكوك", signal_kind: "accumulation", score: 0.8, buy_volume: 700 }),
+  ],
+  "all",
+);
+assert.deepEqual(
+  captured.buys.map((row) => row.symbol),
+  ["1120", "2222"],
+);
+assert.deepEqual(
+  captured.sells.map((row) => row.symbol),
+  ["1211"],
+);
+assert.equal(captured.buys[0]?.guidance, GUIDANCE_CAUTIOUS_ENTRY);
+assert.ok(captured.sells[0]?.guidance === GUIDANCE_FULL_EXIT || captured.sells[0]?.guidance === GUIDANCE_WATCH || captured.sells[0]?.guidance === "خروج حذر");
+
+const flow = pinsFromScreener(
+  [
+    screener({ symbol: "1120", name: "الراجحي", entry_signal: true, net_flow: 2_000_000, buy_volume: 2000, change_percent: 1.1, price: 90, vwap: 88 }),
+    screener({ symbol: "2222", exit_signal: true, net_flow: -800_000, sell_volume: 900, change_percent: -1, price: 25, vwap: 27 }),
+    screener({ symbol: "2010", entry_signal: true, exit_signal: true, net_flow: 50 }),
+    screener({ symbol: "1830", name: "صندوق الراجحي", entry_signal: true, net_flow: 9_000_000, buy_volume: 1 }),
+  ],
+  "all",
+);
+assert.equal(flow.buys[0]?.symbol, "1120");
+assert.equal(flow.sells[0]?.symbol, "2222");
+assert.equal(flow.buys.some((row) => row.name.includes("صندوق")), false);
+
+const day = "2026-12-08";
+const pinned = pinDiscover(null, day, captured, true, true);
+const later = pinDiscover(pinned, day, { buys: [], sells: [] }, false, true);
+assert.deepEqual(later.buys.map((row) => row.symbol), ["1120", "2222"]);
+const flipped = pinDiscover(later, day, { buys: [], sells: [captured.buys[1]!] }, true, true);
+assert.equal(flipped.buys.some((row) => row.symbol === "2222"), false);
+assert.equal(flipped.sells.some((row) => row.symbol === "2222"), true);
+const closed = pinDiscover(flipped, day, captured, true, false);
+assert.equal(closed.buys.length, 0);
+
+const stored: DiscoverBook = pinned;
+const restored = readDiscoverBook(JSON.stringify(stored), day, true);
+assert.equal(restored.buys[0]?.symbol, "1120");
+assert.equal(readDiscoverBook(JSON.stringify(stored), day, false).buys.length, 0);
+assert.equal(readDiscoverBook(JSON.stringify(stored), "2026-12-09", true).buys.length, 0);
+const kept = admitDiscover(flipped, day, captured, true);
+assert.equal(kept.buys.some((row) => row.symbol === "2222"), false);
+assert.equal(kept.sells.some((row) => row.symbol === "2222"), true);
+
+console.log("market discover ok");
