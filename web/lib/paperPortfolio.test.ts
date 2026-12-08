@@ -4,11 +4,13 @@ import {
   applyAdvisorBuys,
   applyAutoExits,
   applyGiftBuys,
+  applyTaggedBuys,
   availableCash,
   closePosition,
   emptyBook,
   marketValue,
   planAdvisorBuys,
+  planCloseBuys,
   planGiftBuys,
   totalPnl,
   winRate,
@@ -121,5 +123,33 @@ const stopped = applyAutoExits(advisorBook, new Map([["1120", 70]]));
 assert.equal(stopped.book.closed[0]?.exitReason, "حد الخروج الصارم");
 assert.equal(stopped.book.closed[0]?.qty, 10);
 assert.equal(stopped.book.positions.some((item) => item.symbol === "1120"), false);
+
+const closePicks = [
+  { symbol: "1120", name: "الراجحي", price: 80, retest: true, target: 88, stop: 76 },
+  { symbol: "2010", name: "سابك", price: 60, retest: false, target: 66, stop: 57 },
+  { symbol: "4701", name: "صندوق الخبير", price: 10, retest: true },
+];
+const closePlan = planCloseBuys({ picks: closePicks, cash: 10_000, allocation: 1_000, openSymbols: [] });
+assert.equal(closePlan.status, "ok");
+assert.deepEqual(closePlan.orders.map((order) => order.symbol), ["1120"]);
+assert.equal(closePlan.orders[0]?.targetPrice, 88);
+assert.equal(closePlan.orders[0]?.stopPrice, 76);
+const unmet = planCloseBuys({
+  picks: [{ symbol: "2010", name: "سابك", price: 60, retest: false }],
+  cash: 10_000,
+  allocation: 1_000,
+  openSymbols: [],
+});
+assert.equal(unmet.status, "unmet");
+const closeBook = applyTaggedBuys(emptyBook(10_000), closePlan.orders, "توصيات بعد الإغلاق", new Date("2026-12-08T13:00:00Z"));
+assert.equal(closeBook.positions[0]?.source, "توصيات بعد الإغلاق");
+const followedBook = applyTaggedBuys(
+  closeBook,
+  [{ symbol: "2222", name: "أرامكو", qty: 10, price: 25, cost: 250 }],
+  "أسهم المتابعة",
+  new Date("2026-12-08T13:01:00Z"),
+);
+assert.equal(followedBook.positions[0]?.source, "أسهم المتابعة");
+assert.equal(planCloseBuys({ picks: closePicks, cash: 10, allocation: null, openSymbols: [] }).status, "cash");
 
 console.log("paper portfolio ok");

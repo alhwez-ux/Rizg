@@ -42,6 +42,12 @@ export function recommendationButtonLabel(live: boolean): "توصيات لحظي
 
 /** Sidebar label for the close-recommendations slot.
  * Continuous trading opens 10:00 Asia/Riyadh, so the prior 30 minutes (09:30–10:00, the pre-open phase) use the pre-open label. */
+/** True outside the session, including after the 15:30 close and before the next open. */
+export function isPostCloseSession(moment: Date = new Date()): boolean {
+  const phase = tasiSessionPhase(moment);
+  return phase === "closed" || phase === "weekend";
+}
+
 export function recommendationsNavLabel(moment: Date = new Date()): "توصيات ما قبل الافتتاح" | "توصيات الاغلاق" {
   return tasiSessionPhase(moment) === "preopen" ? "توصيات ما قبل الافتتاح" : "توصيات الاغلاق";
 }

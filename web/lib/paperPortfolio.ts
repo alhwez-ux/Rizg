@@ -3,8 +3,10 @@ export const ADVISOR_ORDERS_KEY = "rizg-advisor-orders";
 export const DEFAULT_CAPITAL = 100_000;
 export const GIFT_SOURCE = "هدية رزق";
 export const ADVISOR_SOURCE = "المستشار الذكي";
+export const CLOSE_SOURCE = "توصيات بعد الإغلاق";
+export const FOLLOWED_SOURCE = "أسهم المتابعة";
 
-export const PAPER_SOURCES = [GIFT_SOURCE, ADVISOR_SOURCE, "دخول آمن", "انطلاقة لحظية", "ارتداد"] as const;
+export const PAPER_SOURCES = [GIFT_SOURCE, ADVISOR_SOURCE, CLOSE_SOURCE, FOLLOWED_SOURCE, "دخول آمن", "انطلاقة لحظية", "ارتداد"] as const;
 export type PaperSource = (typeof PAPER_SOURCES)[number];
 
 export interface PaperPosition {
@@ -237,6 +239,71 @@ export function readAdvisorOrders(): AdvisorBuyOrder[] {
   } catch {
     return [];
   }
+}
+
+export interface ClosePick {
+  symbol: string;
+  name: string;
+  price: number;
+  retest: boolean;
+  target?: number;
+  stop?: number;
+}
+
+export interface TaggedBuy extends PlannedGiftBuy {
+  targetPrice?: number;
+  stopPrice?: number;
+}
+
+export type CloseBuyStatus = GiftBuyStatus | "unmet";
+
+/** Buy only the picks the close scan already marked as a breakout after a retest. */
+export function planCloseBuys(input: {
+  picks: ClosePick[];
+  cash: number;
+  allocation: number | null;
+  openSymbols: string[];
+}): { status: CloseBuyStatus; orders: TaggedBuy[] } {
+  const listed = input.picks.filter((pick) => tradableName(pick.symbol, pick.name) && pick.price > 0);
+  if (listed.length === 0) return { status: "none", orders: [] };
+  const ready = listed.filter((pick) => pick.retest);
+  if (ready.length === 0) return { status: "unmet", orders: [] };
+  const plan = planGiftBuys({
+    picks: ready.map((pick) => ({ symbol: pick.symbol, name: pick.name, price: pick.price })),
+    cash: input.cash,
+    allocation: input.allocation,
+    openSymbols: input.openSymbols,
+  });
+  const bySymbol = new Map(ready.map((pick) => [pick.symbol.trim().toUpperCase(), pick]));
+  return {
+    status: plan.status,
+    orders: plan.orders.map((order) => {
+      const pick = bySymbol.get(order.symbol);
+      return {
+        ...order,
+        targetPrice: pick?.target != null && pick.target > order.price ? pick.target : undefined,
+        stopPrice: pick?.stop != null && pick.stop > 0 && pick.stop < order.price ? pick.stop : undefined,
+      };
+    }),
+  };
+}
+
+export function applyTaggedBuys(book: PaperBook, orders: TaggedBuy[], source: string, now = new Date()): PaperBook {
+  const positions = [
+    ...orders.map((order, index) => ({
+      id: `${order.symbol}-${source}-${now.getTime()}-${index}`,
+      symbol: order.symbol,
+      name: order.name,
+      qty: order.qty,
+      entryPrice: order.price,
+      openedAt: now.toISOString(),
+      source,
+      targetPrice: order.targetPrice,
+      stopPrice: order.stopPrice,
+    })),
+    ...book.positions,
+  ];
+  return { ...book, positions };
 }
 
 export function applyGiftBuys(book: PaperBook, orders: PlannedGiftBuy[], now = new Date()): PaperBook {

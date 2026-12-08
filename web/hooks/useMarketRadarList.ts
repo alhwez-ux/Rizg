@@ -115,6 +115,11 @@ function writePins(companies: RadarCompany[]): void {
   }
 }
 
+export function readFollowedCompanies(): RadarCompany[] {
+  if (typeof window === "undefined") return [];
+  return readDurable().companies;
+}
+
 function readDurable(): { present: boolean; companies: RadarCompany[] } {
   const rawList = window.localStorage.getItem(STORAGE_KEY);
   const rawPins = window.localStorage.getItem(PINS_KEY);
