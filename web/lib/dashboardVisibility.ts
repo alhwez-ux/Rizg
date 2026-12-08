@@ -38,6 +38,7 @@ export const VISIBILITY_KEYS = [
   "toolScalp",
   "toolAdvisor",
   "toolDiscover",
+  "toolCatalogue",
 ] as const;
 
 export type VisibilityKey = (typeof VISIBILITY_KEYS)[number];
@@ -92,6 +93,7 @@ export const VISIBILITY_GROUPS: VisibilityGroup[] = [
     items: [
       { key: "heatmap", label: "خريطة السيولة القطاعية" },
       { key: "followedRadar", label: "أسهم المتابعة ورادار الأسهم" },
+      { key: "toolCatalogue", label: "قائمة الأسهم" },
     ],
   },
   {

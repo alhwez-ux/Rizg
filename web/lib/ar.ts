@@ -299,6 +299,8 @@ export const ar = {
   recoReason: "المبرر الفني والسيولة",
   marketRadarTitle: "رادار الأسهم",
   railFollowed: "أسهم المتابعة",
+  railCatalogue: "قائمة الأسهم",
+  catalogueEmpty: "لا توجد أسهم نقية أو مباحة أو مختلطة.",
   railRadar: "رادار الأسهم",
   railExpected: "النسب المتوقعة",
   railScalp: "أسهم المضاربة",

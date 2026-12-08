@@ -20,12 +20,12 @@ function normQuery(value: string): string {
   return text.toLowerCase();
 }
 
-const LISTED: ListedCompany[] = Object.entries(listedNames as Record<string, string>).map(([symbol, name]) => ({
+export const LISTED_COMPANIES: ListedCompany[] = Object.entries(listedNames as Record<string, string>).map(([symbol, name]) => ({
   symbol,
   name,
 }));
 
-const BY_SYMBOL = new Map(LISTED.map((item) => [item.symbol, item.name]));
+const BY_SYMBOL = new Map(LISTED_COMPANIES.map((item) => [item.symbol, item.name]));
 
 export function companyIdentity(symbol: string, name?: string | null): { symbol: string; name: string } {
   const ticker = latinDigits(symbol).trim().toUpperCase();
@@ -53,7 +53,7 @@ export function searchListedCompanies(query: string, limit = 8): ListedCompany[]
   const needle = normQuery(query);
   if (!needle || needle.length < 2) return [];
   const ranked: Array<{ score: number; item: ListedCompany }> = [];
-  for (const item of LISTED) {
+  for (const item of LISTED_COMPANIES) {
     if (isUnlistedSymbol(item.symbol) || isProhibitedStock(item.symbol) || isDebtInstrument(item.symbol, item.name)) continue;
     const nameKey = normQuery(item.name);
     const symbolKey = item.symbol;

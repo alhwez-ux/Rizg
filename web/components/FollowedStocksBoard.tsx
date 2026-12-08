@@ -212,16 +212,24 @@ function FollowedStockRow({
   company,
   grade,
   surge,
+  startDelay = 0,
   onOpen,
   onRemove,
 }: {
   company: FollowedCompany;
   grade: FinancialGrade | null;
   surge: boolean;
+  startDelay?: number;
   onOpen: (company: { symbol: string; name: string }) => void;
   onRemove: (symbol: string) => void;
 }) {
-  const { data, loading } = useLiveRadar(company.symbol);
+  const [armed, setArmed] = useState(startDelay <= 0);
+  useEffect(() => {
+    if (startDelay <= 0) return;
+    const timer = window.setTimeout(() => setArmed(true), startDelay);
+    return () => window.clearTimeout(timer);
+  }, [startDelay]);
+  const { data, loading } = useLiveRadar(armed ? company.symbol : "");
   const report = useHeldReport(company.symbol, data?.analysis ?? null);
   useEffect(() => {
     publishRadarShownPrice(company.symbol, report?.last_price);
@@ -330,11 +338,13 @@ export function FollowedStocksBoard({
   emptyLabel,
   onOpen,
   onRemove,
+  pace = false,
 }: {
   companies: FollowedCompany[];
   emptyLabel: string;
   onOpen: (company: { symbol: string; name: string }) => void;
   onRemove: (symbol: string) => void;
+  pace?: boolean;
 }) {
   const [sessionLive, setSessionLive] = useState(() => isTasiLiveSession());
   const [gridLines, toggleGridLines] = useGridLines();
@@ -390,12 +400,13 @@ export function FollowedStocksBoard({
               </tr>
             </thead>
             <tbody>
-              {companies.map((company) => (
+              {companies.map((company, index) => (
                 <FollowedStockRow
                   key={company.symbol}
                   company={company}
                   grade={grades.get(company.symbol.trim().toUpperCase()) ?? null}
                   surge={surges.has(company.symbol.trim().toUpperCase())}
+                  startDelay={pace ? Math.min(index * 150, 30_000) : 0}
                   onOpen={onOpen}
                   onRemove={onRemove}
                 />

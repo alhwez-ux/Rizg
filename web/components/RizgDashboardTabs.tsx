@@ -59,6 +59,7 @@ import type { UnderWatchRow } from "@/lib/underWatch";
 import { parseShariahFilter, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { SHARIAH_ASSIGNMENTS_EVENT, syncShariahAssignments } from "@/lib/shariahAssignments";
 import { FollowedStocksBoard } from "@/components/FollowedStocksBoard";
+import { catalogueCompanies } from "@/lib/stockCatalogue";
 import { useTasiTone } from "@/hooks/useTasiTone";
 import { useDashboardVisibility } from "@/hooks/useDashboardVisibility";
 import { ar } from "@/lib/ar";
@@ -69,6 +70,7 @@ type PrimaryTab = "home" | "opportunities" | "consensus" | "tools";
 type ToolId = "preopen" | "funds" | "analysts" | "recovery" | "purify" | "dividends" | "ranking" | "correction" | "scalp";
 type RailId =
   | "followed"
+  | "catalogue"
   | "advisor"
   | "radar"
   | "expectedRatios"
@@ -107,6 +109,7 @@ function parseTool(value: string | null): ToolId | null {
 
 const RAIL: { id: RailId; icon: string }[] = [
   { id: "followed", icon: "★" },
+  { id: "catalogue", icon: "☰" },
   { id: "advisor", icon: "✦" },
   { id: "radar", icon: "📡" },
   { id: "expectedRatios", icon: "📈" },
@@ -131,6 +134,8 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
     case "followed":
     case "radar":
       return visible.followedRadar;
+    case "catalogue":
+      return visible.toolCatalogue;
     case "advisor":
       return visible.toolAdvisor;
     case "weeklyGift":
@@ -170,6 +175,8 @@ function railLabel(id: RailId, recoLabel: string): string {
   switch (id) {
     case "followed":
       return ar.railFollowed;
+    case "catalogue":
+      return ar.railCatalogue;
     case "advisor":
       return ar.railAdvisor;
     case "radar":
@@ -219,6 +226,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "discover") return "discover";
   if (section === "advisor" || tab === "advisor") return "advisor";
   if (section === "followed" || tab === "followed") return "followed";
+  if (section === "catalogue") return "catalogue";
   if (section === "radar" || tab === "radar") return "radar";
   if (section === "flow") return "flow";
   if (tab === "daily") return "daily";
@@ -330,6 +338,23 @@ function DashboardShell() {
     loading: consensusLoading,
     error: consensusError,
   } = useAnalystConsensus(shariahFilter === "pure", 5);
+  const [catalogueHidden, setCatalogueHidden] = useState<Set<string>>(() => new Set());
+  const hideCatalogue = useCallback((symbol: string) => {
+    const ticker = symbol.trim().toUpperCase();
+    setCatalogueHidden((current) => {
+      if (current.has(ticker)) return current;
+      const next = new Set(current);
+      next.add(ticker);
+      return next;
+    });
+  }, []);
+  const catalogueRows = useMemo(
+    () =>
+      catalogueCompanies()
+        .filter((item) => !catalogueHidden.has(item.symbol))
+        .map((item) => ({ symbol: item.symbol, symbolName: item.name })),
+    [catalogueHidden, shariahTick],
+  );
   const visibleRadarCards = useMemo(
     () => radarCards.filter((item) => passesShariahFilter(item.symbol, shariahFilter)),
     [radarCards, shariahFilter, shariahTick],
@@ -822,6 +847,18 @@ function DashboardShell() {
           <PanelBoundary>
             <IntradayScalpCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
+        ) : null}
+
+        {!watchOpen && focus === "catalogue" && visible.toolCatalogue ? (
+          <div data-catalogue className="min-w-0 max-w-full overflow-x-hidden">
+            <FollowedStocksBoard
+              companies={catalogueRows}
+              emptyLabel={ar.catalogueEmpty}
+              onOpen={openWatchedCompany}
+              onRemove={hideCatalogue}
+              pace
+            />
+          </div>
         ) : null}
 
         {activeTab === "home" ? (
