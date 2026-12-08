@@ -1,11 +1,11 @@
 """Immediate intraday alert at the onset of a breakout, not after the move has stretched.
 
 The print must be a fresh break above the opening price, or above VWAP when the
-open is missing. The extension off that reference stays inside the first leg.
-A day that is already up through the old late threshold, or a session whose high
-has already traveled a multi-percent range, is not an onset. The opening margin
-and the liquidity gate are a little easier than the first onset cut, and a
-buy-side flow reading still qualifies when the block tape is empty.
+open is missing. Only the extension off that reference is capped, so a gap in the
+day-change figure cannot veto the first push through the open. A session whose
+high has already traveled a multi-percent range is not an onset. The opening
+margin and the liquidity gate sit at the start of the move, and a buy-side flow
+reading still qualifies when the block tape is empty.
 """
 
 from __future__ import annotations
@@ -17,11 +17,11 @@ from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import classified_status, company_name_for, is_debt_instrument, is_prohibited, shariah_label
 from app.services.tasi_clock import TASI_TZ
 
-ONSET_MIN = 0.28
+ONSET_MIN = 0.10
 ONSET_MAX = 1.75
 STRETCHED_RANGE = 2.5
-MIN_RVOL = 1.18
-FLOW_SHARE_MIN = 0.58
+MIN_RVOL = 1.05
+FLOW_SHARE_MIN = 0.54
 COOLDOWN_SECONDS = 15 * 60
 
 SURGE_TITLE = "انطلاقة لحظية"
@@ -112,11 +112,6 @@ class SurgeCooldown:
 def _onset_extension(row: dict[str, Any], price: float) -> float | None:
     """Percent gained since the opening or intraday reference, while the move is still young."""
 
-    session_change = _number(
-        row.get("change_percent") if row.get("change_percent") not in (None, "") else row.get("intraday_change_percent")
-    )
-    if session_change is not None and session_change >= ONSET_MAX:
-        return None
     reference = _break_reference(row, price)
     if reference is None or price <= reference:
         return None
@@ -145,7 +140,7 @@ def _break_reference(row: dict[str, Any], price: float) -> float | None:
 
 
 def _elevated_liquidity(row: dict[str, Any]) -> tuple[float | None, str | None]:
-    """1.18x relative volume, or a buy-side flow surge when the block tape is not required."""
+    """1.05x relative volume, or a buy-side flow surge when the block tape is not required."""
 
     multiple = _relative_volume(row)
     if multiple is not None and multiple >= MIN_RVOL:

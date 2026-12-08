@@ -31,18 +31,33 @@ def test_a_break_above_the_open_with_relative_volume_alerts_at_the_onset() -> No
 
 
 def test_the_trigger_waits_for_the_break_and_rejects_a_move_that_already_stretched() -> None:
-    assert classify_intraday_surge(_row(change=0.22, volume_ratio=4.0)) is None
-    assert classify_intraday_surge(_row(change=0.32, volume_ratio=4.0)) is not None
+    assert classify_intraday_surge(_row(change=0.06, volume_ratio=4.0)) is None
+    assert classify_intraday_surge(_row(change=0.12, volume_ratio=4.0)) is not None
     assert classify_intraday_surge(_row(change=1.75, volume_ratio=4.0)) is None
     assert classify_intraday_surge(_row(change=3.4, volume_ratio=4.0)) is None
-    assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.17)) is None
-    assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.18)) is not None
+    assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.04)) is None
+    assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.05)) is not None
     assert (
         classify_intraday_surge(
             _row(last_price=61.10, session_open=61.20, session_high=61.20, change=0.8, volume_ratio=3)
         )
         is None
     )
+
+
+def test_a_gap_in_the_day_change_does_not_block_the_first_push_through_the_open() -> None:
+    notice = classify_intraday_surge(
+        {
+            "symbol": "1120",
+            "last_price": 10.12,
+            "session_open": 10.0,
+            "session_high": 10.12,
+            "change_percent": 2.4,
+            "volume_ratio": 1.05,
+        }
+    )
+    assert notice is not None
+    assert notice["change_percent"] == 1.2
 
 
 def test_a_multi_percent_high_does_not_alert_after_the_move() -> None:
