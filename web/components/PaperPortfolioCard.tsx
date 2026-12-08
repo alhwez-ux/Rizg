@@ -18,6 +18,7 @@ import {
   availableCash,
   CLOSE_SOURCE,
   closePosition,
+  removePosition,
   DEFAULT_CAPITAL,
   emptyBook,
   FOLLOWED_SOURCE,
@@ -26,6 +27,7 @@ import {
   planAdvisorBuys,
   planCloseBuys,
   planGiftBuys,
+  planPercentBuys,
   readAdvisorOrders,
   roundRiyal,
   totalPnl,
@@ -89,6 +91,8 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   const [book, setBook] = useState<PaperBook>(emptyBook);
   const [ready, setReady] = useState(false);
   const [allocation, setAllocation] = useState("");
+  const [percentMode, setPercentMode] = useState(false);
+  const [percents, setPercents] = useState<Record<string, string>>({});
   const [capitalDraft, setCapitalDraft] = useState(String(DEFAULT_CAPITAL));
   const [note, setNote] = useState("");
   const [autoExit, setAutoExit] = useState(true);
@@ -298,12 +302,35 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
       setNote(ar.portfolioFollowedPrice);
       return;
     }
+    const openSymbols = book.positions.map((item) => item.symbol);
+    if (percentMode) {
+      const weighted = priced.map((item) => ({ ...item, percent: readPercent(percents[item.symbol] ?? "") }));
+      const blank = weighted.some((item) => (percents[item.symbol] ?? "").trim() === "");
+      if (blank || weighted.some((item) => item.percent == null)) {
+        setNote(blank ? ar.portfolioPercentNeed : ar.portfolioPercentRange);
+        return;
+      }
+      const plan = planPercentBuys({
+        picks: weighted.map((item) => ({ ...item, percent: item.percent ?? 0 })),
+        cash,
+        openSymbols,
+      });
+      if (plan.status === "cash") setNote(ar.portfolioFollowedCash);
+      else if (plan.status === "open") setNote(ar.portfolioFollowedOpen);
+      else if (plan.status !== "ok") setNote(ar.portfolioPercentNeed);
+      else {
+        setBook((current) => applyTaggedBuys(current, plan.orders, FOLLOWED_SOURCE));
+        setNote(plan.short ? ar.portfolioPercentPartial : `${ar.portfolioFollowedOk} ${plan.orders.length}`);
+        setChosen([]);
+      }
+      return;
+    }
     const typed = Number(allocation.replace(/,/g, ""));
     const plan = planGiftBuys({
       picks: priced,
       cash,
       allocation: Number.isFinite(typed) && typed > 0 ? typed : null,
-      openSymbols: book.positions.map((item) => item.symbol),
+      openSymbols,
     });
     if (plan.status === "cash") setNote(ar.portfolioFollowedCash);
     else if (plan.status === "open") setNote(ar.portfolioFollowedOpen);
@@ -388,6 +415,20 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
             {ar.portfolioFollowedBuy}
           </button>
         </div>
+        <div className="mt-2 flex max-w-full justify-center">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={percentMode}
+            onClick={() => setPercentMode((value) => !value)}
+            className={`max-w-full whitespace-normal rounded-full border px-3 py-1 text-center text-[12px] font-bold leading-5 ${
+              percentMode ? "border-teal-300 bg-teal-700 text-white" : "border-zinc-700 bg-zinc-900 text-zinc-300"
+            }`}
+          >
+            {ar.portfolioPercent}
+          </button>
+        </div>
+        {percentMode ? <p className="mt-1 break-words text-center text-[11px] text-zinc-500">{ar.portfolioPercentHint}</p> : null}
         {closeRows.length ? (
           <ul className="mt-2 max-h-36 space-y-1 overflow-y-auto">
             {closeRows.map((pick) => (
@@ -407,17 +448,32 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
             {followed.filter((item) => allowedName(item.symbol, item.symbolName, shariahFilter)).map((item) => {
               const on = chosen.includes(item.symbol);
               return (
-                <button
+                <span
                   key={item.symbol}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => toggleChosen(item.symbol)}
-                  className={`max-w-full whitespace-normal rounded-full border px-2 py-1 text-center text-[11px] font-bold leading-4 ${
+                  className={`inline-flex max-w-full items-center gap-1 rounded-full border px-1 py-0.5 ${
                     on ? "border-teal-300 bg-teal-700 text-white" : "border-zinc-700 bg-zinc-950 text-zinc-300"
                   }`}
                 >
-                  {shortCompanyName(item.symbolName)} <span dir="ltr">{item.symbol}</span>
-                </button>
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => toggleChosen(item.symbol)}
+                    className="max-w-full whitespace-normal px-1 py-0.5 text-center text-[11px] font-bold leading-4"
+                  >
+                    {shortCompanyName(item.symbolName)} <span dir="ltr">{item.symbol}</span>
+                  </button>
+                  {on && percentMode ? (
+                    <input
+                      value={percents[item.symbol] ?? ""}
+                      onChange={(event) => setPercents((current) => ({ ...current, [item.symbol]: event.target.value }))}
+                      inputMode="decimal"
+                      aria-label={`${shortCompanyName(item.symbolName)} %`}
+                      placeholder="%"
+                      dir="ltr"
+                      className="w-12 shrink-0 rounded-full border border-white/30 bg-zinc-950 px-1 py-0.5 text-center text-[11px] text-zinc-100"
+                    />
+                  ) : null}
+                </span>
               );
             })}
           </div>
@@ -479,13 +535,22 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                     {item.sellQty != null ? ` · ${ar.portfolioSellQty} ${item.sellQty}` : ""}
                   </p>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={() => setBook((current) => closePosition(current, item.id, price))}
-                  className="mt-2 rounded-full border border-rose-400/40 px-3 py-1 text-[11px] text-rose-100"
-                >
-                  {ar.portfolioSell}
-                </button>
+                <div className="mt-2 flex max-w-full flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBook((current) => closePosition(current, item.id, price))}
+                    className="rounded-full border border-rose-400/40 px-3 py-1 text-[11px] text-rose-100"
+                  >
+                    {ar.portfolioSell}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBook((current) => removePosition(current, item.id))}
+                    className="rounded-full border border-zinc-600 px-3 py-1 text-[11px] text-zinc-200"
+                  >
+                    {ar.portfolioDelete} {shortCompanyName(item.name)}
+                  </button>
+                </div>
               </li>
             );
           })}
@@ -515,6 +580,12 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
       )}
     </section>
   );
+}
+
+function readPercent(raw: string): number | null {
+  const value = Number(raw.replace(/[%٪,\s]/g, ""));
+  if (!Number.isFinite(value) || value <= 0 || value > 100) return null;
+  return value;
 }
 
 function allowedName(symbol: string, name: string, filter: ShariahFilter): boolean {

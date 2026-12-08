@@ -149,6 +149,61 @@ export function planGiftBuys(input: {
   return { status: "ok", orders };
 }
 
+export interface PercentBuyPick extends GiftBuyPick {
+  percent: number;
+}
+
+/** Spend a percent of the starting cash on each name. Does not change the equal-slice buy. */
+export function planPercentBuys(input: {
+  picks: PercentBuyPick[];
+  cash: number;
+  openSymbols: string[];
+}): { status: GiftBuyStatus | "percent"; orders: PlannedGiftBuy[]; short: boolean } {
+  const open = new Set(input.openSymbols.map((symbol) => symbol.trim().toUpperCase()));
+  const tradable = input.picks.filter((pick) => {
+    const symbol = pick.symbol.trim().toUpperCase();
+    return (
+      /^\d{4}$/.test(symbol) &&
+      pick.price > 0 &&
+      pick.percent > 0 &&
+      pick.percent <= 100 &&
+      !pick.name.includes("صندوق") &&
+      !/صكوك|سندات|sukuk|bonds?/i.test(pick.name)
+    );
+  });
+  if (tradable.length === 0) return { status: "percent", orders: [], short: false };
+  const eligible = tradable.filter((pick) => !open.has(pick.symbol.trim().toUpperCase()));
+  if (eligible.length === 0) return { status: "open", orders: [], short: false };
+  let remaining = roundRiyal(input.cash);
+  const orders: PlannedGiftBuy[] = [];
+  let short = false;
+  for (const pick of eligible) {
+    const share = roundRiyal((input.cash * pick.percent) / 100);
+    const budget = Math.min(share, remaining);
+    if (share > remaining) short = true;
+    let qty = Math.floor(budget / pick.price);
+    let cost = roundRiyal(qty * pick.price);
+    while (qty > 0 && cost > remaining) {
+      qty -= 1;
+      cost = roundRiyal(qty * pick.price);
+    }
+    if (qty < 1) {
+      short = true;
+      continue;
+    }
+    orders.push({
+      symbol: pick.symbol.trim().toUpperCase(),
+      name: pick.name,
+      qty,
+      price: pick.price,
+      cost,
+    });
+    remaining = roundRiyal(remaining - cost);
+  }
+  if (orders.length === 0) return { status: "cash", orders: [], short: true };
+  return { status: "ok", orders, short };
+}
+
 function tradableName(symbol: string, name: string): boolean {
   return /^\d{4}$/.test(symbol.trim().toUpperCase()) && symbol.trim() !== "4701" && !name.includes("صندوق") && !/صكوك|سندات|sukuk|bonds?/i.test(name);
 }
@@ -320,6 +375,12 @@ export function applyGiftBuys(book: PaperBook, orders: PlannedGiftBuy[], now = n
     ...book.positions,
   ];
   return { ...book, positions };
+}
+
+/** Drop one open company and return its cost to cash. Does not record a sale. */
+export function removePosition(book: PaperBook, id: string): PaperBook {
+  if (!book.positions.some((item) => item.id === id)) return book;
+  return { ...book, positions: book.positions.filter((item) => item.id !== id) };
 }
 
 export function closePosition(book: PaperBook, id: string, exitPrice: number, now = new Date()): PaperBook {

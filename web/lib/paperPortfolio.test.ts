@@ -7,11 +7,13 @@ import {
   applyTaggedBuys,
   availableCash,
   closePosition,
+  removePosition,
   emptyBook,
   marketValue,
   planAdvisorBuys,
   planCloseBuys,
   planGiftBuys,
+  planPercentBuys,
   totalPnl,
   winRate,
 } from "./paperPortfolio";
@@ -150,6 +152,39 @@ const followedBook = applyTaggedBuys(
   new Date("2026-12-08T13:01:00Z"),
 );
 assert.equal(followedBook.positions[0]?.source, "أسهم المتابعة");
+const removed = removePosition(followedBook, followedBook.positions[0]!.id);
+assert.equal(removed.positions.some((item) => item.symbol === "2222"), false);
+assert.equal(removed.positions.some((item) => item.symbol === "1120"), true);
+assert.equal(removed.closed.length, followedBook.closed.length);
+assert.equal(availableCash(removed), availableCash(followedBook) + 250);
+assert.equal(removePosition(removed, "missing"), removed);
 assert.equal(planCloseBuys({ picks: closePicks, cash: 10, allocation: null, openSymbols: [] }).status, "cash");
+
+const percentPlan = planPercentBuys({
+  picks: [
+    { symbol: "2170", name: "اللجين", price: 40, percent: 5 },
+    { symbol: "1150", name: "الإنماء", price: 25, percent: 10 },
+  ],
+  cash: 100_000,
+  openSymbols: [],
+});
+assert.equal(percentPlan.status, "ok");
+assert.equal(percentPlan.short, false);
+assert.equal(percentPlan.orders[0]?.cost, 5_000);
+assert.equal(percentPlan.orders[0]?.qty, 125);
+assert.equal(percentPlan.orders[1]?.cost, 10_000);
+assert.equal(percentPlan.orders[1]?.qty, 400);
+assert.equal(planPercentBuys({ picks: [{ symbol: "2170", name: "اللجين", price: 40, percent: 0 }], cash: 100_000, openSymbols: [] }).status, "percent");
+assert.equal(
+  planPercentBuys({
+    picks: [
+      { symbol: "2170", name: "اللجين", price: 40, percent: 80 },
+      { symbol: "1150", name: "الإنماء", price: 25, percent: 80 },
+    ],
+    cash: 1_000,
+    openSymbols: [],
+  }).short,
+  true,
+);
 
 console.log("paper portfolio ok");
