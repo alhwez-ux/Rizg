@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { writeUserShariah } from "./shariahAssignments";
-import { catalogueCompanies } from "./stockCatalogue";
+import { catalogueBand, catalogueCompanies } from "./stockCatalogue";
 
 const rows = catalogueCompanies();
 const symbols = new Set(rows.map((row) => row.symbol));
@@ -28,5 +28,16 @@ assert.equal(catalogueCompanies().some((row) => row.symbol === "6012"), true);
 writeUserShariah("6012", "PROHIBITED");
 assert.equal(before, false);
 assert.equal(catalogueCompanies().some((row) => row.symbol === "6012"), false);
+
+assert.equal(catalogueBand("1120", "الراجحي"), "pure");
+assert.equal(catalogueBand("2222", "أرامكو"), "mixed");
+assert.equal(catalogueBand("1010", "الرياض"), null);
+assert.equal(catalogueCompanies(undefined, "pure").some((row) => row.symbol === "1120"), true);
+assert.equal(catalogueCompanies(undefined, "pure").some((row) => row.symbol === "2222"), false);
+assert.equal(catalogueCompanies(undefined, "permissible").some((row) => row.symbol === "1120"), true);
+assert.equal(catalogueCompanies(undefined, "permissible").some((row) => row.symbol === "2222"), false);
+assert.equal(catalogueCompanies(undefined, "mixed").some((row) => row.symbol === "2222"), true);
+assert.equal(catalogueCompanies(undefined, "mixed").some((row) => row.symbol === "1120"), false);
+assert.equal(catalogueCompanies(undefined, "mixed").some((row) => row.symbol === "1010"), false);
 
 console.log("stock catalogue ok");

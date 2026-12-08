@@ -59,7 +59,7 @@ import type { UnderWatchRow } from "@/lib/underWatch";
 import { parseShariahFilter, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { SHARIAH_ASSIGNMENTS_EVENT, syncShariahAssignments } from "@/lib/shariahAssignments";
 import { FollowedStocksBoard } from "@/components/FollowedStocksBoard";
-import { catalogueCompanies } from "@/lib/stockCatalogue";
+import { catalogueCompanies, type CatalogueFilter } from "@/lib/stockCatalogue";
 import { useTasiTone } from "@/hooks/useTasiTone";
 import { useDashboardVisibility } from "@/hooks/useDashboardVisibility";
 import { ar } from "@/lib/ar";
@@ -338,6 +338,7 @@ function DashboardShell() {
     loading: consensusLoading,
     error: consensusError,
   } = useAnalystConsensus(shariahFilter === "pure", 5);
+  const [catalogueFilter, setCatalogueFilter] = useState<CatalogueFilter>("all");
   const [catalogueHidden, setCatalogueHidden] = useState<Set<string>>(() => new Set());
   const hideCatalogue = useCallback((symbol: string) => {
     const ticker = symbol.trim().toUpperCase();
@@ -350,10 +351,10 @@ function DashboardShell() {
   }, []);
   const catalogueRows = useMemo(
     () =>
-      catalogueCompanies()
+      catalogueCompanies(undefined, catalogueFilter)
         .filter((item) => !catalogueHidden.has(item.symbol))
         .map((item) => ({ symbol: item.symbol, symbolName: item.name })),
-    [catalogueHidden, shariahTick],
+    [catalogueFilter, catalogueHidden, shariahTick],
   );
   const visibleRadarCards = useMemo(
     () => radarCards.filter((item) => passesShariahFilter(item.symbol, shariahFilter)),
@@ -867,6 +868,31 @@ function DashboardShell() {
 
         {!watchOpen && focus === "catalogue" && visible.toolCatalogue ? (
           <div data-catalogue className="min-w-0 max-w-full overflow-x-hidden">
+            <div className="mb-3 flex max-w-full flex-wrap items-center justify-center gap-1.5" role="group" aria-label={ar.railCatalogue}>
+              {(
+                [
+                  ["all", ar.catalogueAll],
+                  ["pure", ar.cataloguePure],
+                  ["permissible", ar.cataloguePermissible],
+                  ["mixed", ar.catalogueMixed],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  data-catalogue-filter={id}
+                  aria-pressed={catalogueFilter === id}
+                  onClick={() => setCatalogueFilter(id)}
+                  className={`max-w-full rounded-full border px-2.5 py-1 text-[12px] font-bold leading-none ${
+                    catalogueFilter === id
+                      ? "border-sky-300 bg-sky-600 text-white"
+                      : "border-zinc-700 bg-zinc-900 text-zinc-200"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <FollowedStocksBoard
               companies={catalogueRows}
               emptyLabel={ar.catalogueEmpty}
