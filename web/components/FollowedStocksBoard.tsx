@@ -1,10 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { followedGuidance, GUIDANCE_WATCH } from "@/lib/followedGuidance";
+import {
+  compareFollowedMetrics,
+  nextFollowedSort,
+  type FollowedSort,
+  type FollowedSortColumn,
+  type FollowedSortMetrics,
+} from "@/lib/followedSort";
 import { gradeBadgeClass } from "@/components/GradeBadge";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useHeldReport } from "@/hooks/useHeldReport";
@@ -216,6 +223,7 @@ function FollowedStockRow({
   swiped,
   onOpen,
   onRemove,
+  onMetrics,
 }: {
   company: FollowedCompany;
   grade: FinancialGrade | null;
@@ -224,6 +232,7 @@ function FollowedStockRow({
   swiped: () => boolean;
   onOpen: (company: { symbol: string; name: string }) => void;
   onRemove: (symbol: string) => void;
+  onMetrics: (symbol: string, metrics: FollowedSortMetrics) => void;
 }) {
   const [armed, setArmed] = useState(startDelay <= 0);
   useEffect(() => {
@@ -258,6 +267,11 @@ function FollowedStockRow({
     "low",
   );
   const changePercent = openToCurrentPercent(openPrice, currentPrice);
+  const ichimoku = report?.ichimoku_trend === "up" || report?.ichimoku_trend === "range" || report?.ichimoku_trend === "down" ? report.ichimoku_trend : null;
+  const guidance = report ? followedGuidance(report) : null;
+  useEffect(() => {
+    onMetrics(company.symbol, { grade, change: changePercent, ichimoku, guidance });
+  }, [changePercent, company.symbol, grade, guidance, ichimoku, onMetrics]);
   const priceTone = percentTone(changePercent);
   const changeTone = priceTone;
   const rowMark = surge ? "surge" : report && followedGuidance(report) === GUIDANCE_WATCH ? "watch" : undefined;
@@ -336,6 +350,37 @@ function FollowedStockRow({
   );
 }
 
+function SortHeader({
+  label,
+  column,
+  sort,
+  onSort,
+}: {
+  label: string;
+  column: FollowedSortColumn;
+  sort: FollowedSort | null;
+  onSort: (column: FollowedSortColumn) => void;
+}) {
+  const dir = sort?.column === column ? sort.dir : null;
+  return (
+    <th className={CELL} aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"} data-sort-column={column}>
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          onSort(column);
+        }}
+        className="mx-auto flex w-full max-w-full flex-col items-center justify-center leading-none"
+      >
+        <span aria-hidden className="h-2 text-[8px] leading-none text-sky-300">
+          {dir === "asc" ? "▲" : dir === "desc" ? "▼" : ""}
+        </span>
+        <span>{label}</span>
+      </button>
+    </th>
+  );
+}
+
 export function FollowedStocksBoard({
   companies,
   emptyLabel,
@@ -358,6 +403,43 @@ export function FollowedStocksBoard({
     return () => window.clearInterval(timer);
   }, []);
   const closeHeader = sessionLive ? ar.followedLive : ar.followedColClose;
+  const [sort, setSort] = useState<FollowedSort | null>(null);
+  const metricsRef = useRef(new Map<string, FollowedSortMetrics>());
+  const [metricVersion, setMetricVersion] = useState(0);
+  const frame = useRef(0);
+  const reportMetrics = useCallback((symbol: string, metrics: FollowedSortMetrics) => {
+    const key = symbol.trim().toUpperCase();
+    const previous = metricsRef.current.get(key);
+    if (
+      previous &&
+      previous.grade === metrics.grade &&
+      previous.change === metrics.change &&
+      previous.ichimoku === metrics.ichimoku &&
+      previous.guidance === metrics.guidance
+    ) {
+      return;
+    }
+    metricsRef.current.set(key, metrics);
+    if (frame.current) return;
+    frame.current = window.requestAnimationFrame(() => {
+      frame.current = 0;
+      setMetricVersion((value) => value + 1);
+    });
+  }, []);
+  useEffect(() => () => window.cancelAnimationFrame(frame.current), []);
+  const ordered = useMemo(() => {
+    const indexed = companies.map((company, index) => ({ company, index }));
+    if (!sort) return indexed;
+    return [...indexed].sort((left, right) => {
+      const compared = compareFollowedMetrics(
+        sort.column,
+        sort.dir,
+        metricsRef.current.get(left.company.symbol.trim().toUpperCase()),
+        metricsRef.current.get(right.company.symbol.trim().toUpperCase()),
+      );
+      return compared || left.index - right.index;
+    });
+  }, [companies, metricVersion, sort]);
   const gesture = useRef({ x: 0, y: 0, moved: false });
   const notePointer = (event: ReactPointerEvent) => {
     gesture.current = { x: event.clientX, y: event.clientY, moved: false };
@@ -368,6 +450,10 @@ export function FollowedStocksBoard({
     if (dx > 10 || dy > 10) gesture.current.moved = true;
   };
   const swiped = () => gesture.current.moved;
+  const toggleSort = (column: FollowedSortColumn) => {
+    if (swiped()) return;
+    setSort((current) => nextFollowedSort(current, column));
+  };
 
   return (
     <section
@@ -407,20 +493,20 @@ export function FollowedStocksBoard({
             <thead>
               <tr className="text-[11px] font-bold text-zinc-300">
                 <th className={CELL}>{ar.followedColCompany}</th>
-                <th className={CELL}>{ar.followedColGrade}</th>
+                <SortHeader label={ar.followedColGrade} column="grade" sort={sort} onSort={toggleSort} />
                 <th className={CELL}>{ar.followedColSymbol}</th>
                 <th className={CELL}>{ar.followedColOpen}</th>
                 <th className={CELL}>{closeHeader}</th>
-                <th className={CELL}>{ar.followedColChange}</th>
+                <SortHeader label={ar.followedColChange} column="change" sort={sort} onSort={toggleSort} />
                 <th className={CELL}>{ar.followedColHigh}</th>
                 <th className={CELL}>{ar.followedColLow}</th>
-                <th className={CELL}>{ar.followedColIchimoku}</th>
-                <th className={CELL}>{ar.followedColDirection}</th>
+                <SortHeader label={ar.followedColIchimoku} column="ichimoku" sort={sort} onSort={toggleSort} />
+                <SortHeader label={ar.followedColDirection} column="guidance" sort={sort} onSort={toggleSort} />
                 <th className={CELL}>{ar.followedRemove}</th>
               </tr>
             </thead>
             <tbody>
-              {companies.map((company, index) => (
+              {ordered.map(({ company, index }) => (
                 <FollowedStockRow
                   key={company.symbol}
                   company={company}
@@ -430,6 +516,7 @@ export function FollowedStocksBoard({
                   swiped={swiped}
                   onOpen={onOpen}
                   onRemove={onRemove}
+                  onMetrics={reportMetrics}
                 />
               ))}
             </tbody>
