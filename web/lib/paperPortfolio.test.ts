@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   applyAdvisorBuys,
+  applyAutoExits,
   applyGiftBuys,
   availableCash,
   closePosition,
@@ -95,5 +96,30 @@ assert.equal(advisorBook.positions[0]?.sellQty, 5);
 const advisorClosed = closePosition(advisorBook, advisorBook.positions[1]!.id, 26);
 assert.equal(advisorClosed.closed[0]?.source, "المستشار الذكي");
 assert.equal(winRate(advisorClosed), 100);
+
+const watched = applyAutoExits(advisorBook, new Map([["1120", 84], ["2222", 24]]), new Date("2026-12-08T09:00:00Z"));
+const targetSale = watched.book.closed.find((item) => item.symbol === "1120");
+const stopSale = watched.book.closed.find((item) => item.symbol === "2222");
+const remainder = watched.book.positions.find((item) => item.symbol === "1120");
+assert.equal(targetSale?.exitReason, "بلوغ الهدف");
+assert.equal(targetSale?.qty, 5);
+assert.equal(targetSale?.realized, (84 - 80) * 5);
+assert.equal(remainder?.qty, 5);
+assert.equal(remainder?.targetPrice, undefined);
+assert.equal(remainder?.stopPrice, 77);
+assert.equal(stopSale?.exitReason, "حد الخروج الصارم");
+assert.equal(stopSale?.qty, 20);
+assert.equal(stopSale?.realized, (24 - 25) * 20);
+assert.equal(availableCash(watched.book), availableCash(advisorBook) + 84 * 5 + 24 * 20);
+assert.equal(applyAutoExits(watched.book, new Map([["1120", 84], ["2222", 24]])).book, watched.book);
+
+const quiet = applyAutoExits(advisorBook, new Map([["1120", 80]]));
+assert.equal(quiet.book, advisorBook);
+const unpriced = applyAutoExits(advisorBook, new Map());
+assert.equal(unpriced.book, advisorBook);
+const stopped = applyAutoExits(advisorBook, new Map([["1120", 70]]));
+assert.equal(stopped.book.closed[0]?.exitReason, "حد الخروج الصارم");
+assert.equal(stopped.book.closed[0]?.qty, 10);
+assert.equal(stopped.book.positions.some((item) => item.symbol === "1120"), false);
 
 console.log("paper portfolio ok");

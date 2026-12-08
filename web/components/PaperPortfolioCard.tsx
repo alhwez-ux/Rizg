@@ -11,6 +11,7 @@ import type { GuidanceReading } from "@/lib/followedGuidance";
 import { fetchLiveRadar } from "@/lib/liveRadar";
 import {
   applyAdvisorBuys,
+  applyAutoExits,
   applyGiftBuys,
   availableCash,
   closePosition,
@@ -30,6 +31,8 @@ import {
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { fetchWeeklyGift } from "@/lib/weeklyGift";
+
+const AUTO_EXIT_KEY = "rizg-paper-auto-exit";
 
 function readBook(): PaperBook {
   if (typeof window === "undefined") return emptyBook();
@@ -79,6 +82,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   const [allocation, setAllocation] = useState("");
   const [capitalDraft, setCapitalDraft] = useState(String(DEFAULT_CAPITAL));
   const [note, setNote] = useState("");
+  const [autoExit, setAutoExit] = useState(true);
   const [busy, setBusy] = useState(false);
   const [reports, setReports] = useState<Record<string, GuidanceReading>>({});
   const { isConnected } = useConnectionGuard();
@@ -89,12 +93,34 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     const stored = readBook();
     setBook(stored);
     setCapitalDraft(String(stored.capital));
+    try {
+      if (window.localStorage.getItem(AUTO_EXIT_KEY) === "0") setAutoExit(false);
+    } catch {
+      /* automatic selling stays on for this visit */
+    }
     setReady(true);
   }, []);
 
   useEffect(() => {
     if (ready) writeBook(book);
   }, [book, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      window.localStorage.setItem(AUTO_EXIT_KEY, autoExit ? "1" : "0");
+    } catch {
+      /* the switch still applies for this visit */
+    }
+  }, [autoExit, ready]);
+
+  useEffect(() => {
+    if (!ready || !autoExit || !isConnected) return;
+    const result = applyAutoExits(book, marks);
+    if (result.book === book) return;
+    setBook(result.book);
+    if (result.notes.length) setNote(result.notes.join(" · "));
+  }, [autoExit, book, isConnected, marks, ready]);
 
   useEffect(() => {
     if (!isConnected || symbols.length === 0) return;
@@ -251,7 +277,20 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
             {ar.portfolioAdvisorBuy}
           </button>
         </div>
-        {note ? <p className="mt-2 text-xs text-zinc-300">{note}</p> : null}
+        {note ? <p className="mt-2 break-words text-center text-xs text-zinc-300">{note}</p> : null}
+        <div className="mt-2 flex max-w-full justify-center">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoExit}
+            onClick={() => setAutoExit((value) => !value)}
+            className={`max-w-full whitespace-normal rounded-full border px-3 py-1 text-center text-[12px] font-bold leading-5 ${
+              autoExit ? "border-sky-300 bg-sky-600 text-white" : "border-zinc-700 bg-zinc-900 text-zinc-300"
+            }`}
+          >
+            {ar.portfolioAutoExit} · {autoExit ? ar.portfolioAutoOn : ar.portfolioAutoOff}
+          </button>
+        </div>
       </div>
 
       <div className="mt-4 flex justify-end">
@@ -316,8 +355,9 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                   {money(item.realized)}
                 </span>
               </div>
-              <p className="mt-1 text-[11px] text-zinc-500">
-                {item.source} · {stamp(item.closedAt)}
+              <p className="mt-1 break-words text-[11px] text-zinc-500">
+                {item.source}
+                {item.exitReason ? ` · ${item.exitReason}` : ""} · {stamp(item.closedAt)}
               </p>
             </li>
           ))}

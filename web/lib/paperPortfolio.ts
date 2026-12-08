@@ -20,10 +20,14 @@ export interface PaperPosition {
   sellQty?: number;
 }
 
+export const EXIT_TARGET = "بلوغ الهدف";
+export const EXIT_STOP = "حد الخروج الصارم";
+
 export interface ClosedTrade extends PaperPosition {
   exitPrice: number;
   closedAt: string;
   realized: number;
+  exitReason?: string;
 }
 
 export interface PaperBook {
@@ -266,4 +270,72 @@ export function closePosition(book: PaperBook, id: string, exitPrice: number, no
     positions: book.positions.filter((item) => item.id !== id),
     closed: [closed, ...book.closed],
   };
+}
+
+function withExitReason(book: PaperBook, id: string, reason: string): PaperBook {
+  return {
+    ...book,
+    closed: book.closed.map((item) => (item.id === id && item.exitReason == null ? { ...item, exitReason: reason } : item)),
+  };
+}
+
+/** Full close uses closePosition. A smaller target sale keeps the same riyal formula on the sold quantity only. */
+function sellPlannedQuantity(book: PaperBook, id: string, exitPrice: number, now: Date): PaperBook {
+  const position = book.positions.find((item) => item.id === id);
+  if (!position || !(exitPrice > 0)) return book;
+  const whole = Math.floor(position.qty);
+  const requested = position.sellQty;
+  const sold = requested == null || !Number.isFinite(requested) || requested < 1 || requested >= whole ? whole : Math.floor(requested);
+  if (sold >= whole) return withExitReason(closePosition(book, id, exitPrice, now), id, EXIT_TARGET);
+  const realized = roundRiyal((exitPrice - position.entryPrice) * sold);
+  const closed: ClosedTrade = {
+    ...position,
+    id: `${position.id}-target-${sold}`,
+    qty: sold,
+    sellQty: sold,
+    exitPrice,
+    closedAt: now.toISOString(),
+    realized,
+    exitReason: EXIT_TARGET,
+  };
+  const remainder: PaperPosition = {
+    ...position,
+    qty: roundRiyal(position.qty - sold),
+    targetPrice: undefined,
+    sellQty: undefined,
+  };
+  return {
+    ...book,
+    positions: book.positions.map((item) => (item.id === id ? remainder : item)),
+    closed: [closed, ...book.closed],
+  };
+}
+
+export function applyAutoExits(
+  book: PaperBook,
+  marks: ReadonlyMap<string, number>,
+  now = new Date(),
+): { book: PaperBook; notes: string[] } {
+  let next = book;
+  const notes: string[] = [];
+  for (const position of book.positions) {
+    const mark = marks.get(position.symbol);
+    if (mark == null || !(mark > 0)) continue;
+    const live = next.positions.find((item) => item.id === position.id);
+    if (!live) continue;
+    if (live.stopPrice != null && live.stopPrice > 0 && mark <= live.stopPrice) {
+      const closed = closePosition(next, live.id, mark, now);
+      if (closed === next) continue;
+      next = withExitReason(closed, live.id, EXIT_STOP);
+      notes.push(`${live.name} · ${EXIT_STOP}`);
+      continue;
+    }
+    if (live.targetPrice != null && live.targetPrice > 0 && mark >= live.targetPrice) {
+      const sold = sellPlannedQuantity(next, live.id, mark, now);
+      if (sold === next) continue;
+      next = sold;
+      notes.push(`${live.name} · ${EXIT_TARGET}`);
+    }
+  }
+  return next === book ? { book, notes: [] } : { book: next, notes };
 }
