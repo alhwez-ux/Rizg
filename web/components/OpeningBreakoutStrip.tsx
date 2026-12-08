@@ -5,7 +5,7 @@ import { useState } from "react";
 import { CompanyName } from "@/components/CompanyName";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
-import type { OpeningBreakoutResponse, OpeningBreakoutRow } from "@/lib/openingBreakout";
+import { openingLastKind, openingMeasureText, openingTriggerText, type OpeningBreakoutResponse, type OpeningBreakoutRow } from "@/lib/openingBreakout";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 export function OpeningBreakoutStrip({
@@ -27,7 +27,7 @@ export function OpeningBreakoutStrip({
   const active = payload?.active === true;
 
   return (
-    <section className="w-full rounded-2xl border border-amber-500/25 bg-tape-panel/90 text-zinc-100 shadow-glow">
+    <section className="w-full min-w-0 max-w-full overflow-x-hidden rounded-2xl border border-amber-500/25 bg-tape-panel/90 text-zinc-100 shadow-glow">
       <button
         type="button"
         aria-expanded={open}
@@ -59,7 +59,7 @@ export function OpeningBreakoutStrip({
           ) : rows.length === 0 ? (
             <p className="text-sm text-zinc-500">{active ? ar.openingAlertEmpty : ar.openingAlertIdle}</p>
           ) : (
-            <ul className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            <ul className="grid w-full min-w-0 grid-cols-1 items-stretch gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {rows.map((row) => (
                 <AlertRow key={row.symbol} row={row} onOpen={onOpenSymbol} />
               ))}
@@ -79,30 +79,38 @@ function AlertRow({
   row: OpeningBreakoutRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
+  const kind = openingLastKind(row.status, row.lastPrice);
+  const trigger = openingTriggerText(row.triggerPrice);
+  const lastValue = kind === "live" && row.lastPrice != null ? formatPrice(row.lastPrice) : ar.openingPending;
+  const reference = kind === "reference" && row.lastPrice != null ? formatPrice(row.lastPrice) : "";
   return (
-    <li className="h-full min-w-0 rounded-xl border border-zinc-800/80 bg-zinc-950/40 px-3 py-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 text-start">
-          <CompanyName symbol={row.symbol} name={row.name} align="start" />
+    <li className="box-border h-full min-w-0 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-950/40 px-3 py-3 text-center">
+      <div className="flex min-w-0 flex-wrap items-center justify-center gap-2">
+        <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 max-w-full">
+          <CompanyName symbol={row.symbol} name={row.name} />
         </button>
         <StatusBadge status={row.status} />
       </div>
-      <dl className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <Price label={ar.openingTrigger} value={row.triggerPrice} />
-        <Price label={ar.openingLast} value={row.lastPrice != null ? formatPrice(row.lastPrice) : "—"} />
+      <dl className="mt-3 grid w-full min-w-0 grid-cols-2 gap-2">
+        <Price label={ar.openingTrigger} value={trigger || ar.dossierMissing} pending={!trigger} />
+        <Price label={ar.openingLast} value={lastValue} pending={kind !== "live"} />
+        {reference ? <Price label={ar.openingReference} value={reference} /> : null}
+        <Price label={ar.openingVolume} value={openingMeasureText(row.volumeLabel, ar.openingUnmeasured)} pending={!row.volumeLabel || row.volumeLabel.includes("غير مقاس")} />
+        <Price label={ar.openingLiquidity} value={openingMeasureText(row.liquidityLabel, ar.openingUnmeasuredFlow)} pending={!row.liquidityLabel || row.liquidityLabel.includes("غير مقاس")} />
       </dl>
-      <p className="mt-2 text-[11px] leading-5 text-zinc-300">{row.volumeLabel}</p>
-      <p className="text-[11px] leading-5 text-zinc-400">{row.liquidityLabel}</p>
-      {row.detail ? <p className="mt-1 text-[11px] leading-5 text-zinc-500">{row.detail}</p> : null}
+      {row.detail ? <p className="mt-2 break-words text-[11px] leading-5 text-zinc-500">{row.detail}</p> : null}
     </li>
   );
 }
 
-function Price({ label, value }: { label: string; value: string }) {
+function Price({ label, value, pending = false }: { label: string; value: string; pending?: boolean }) {
   return (
-    <div>
-      <dt className="text-[11px] text-zinc-500">{label}</dt>
-      <dd dir="ltr" className="mt-0.5 text-start font-mono text-sm font-bold tabular-nums text-zinc-100">
+    <div className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-950/70 px-2 py-1.5 text-center">
+      <dt className="break-words text-[11px] leading-4 text-zinc-500">{label}</dt>
+      <dd
+        dir={pending ? "rtl" : "ltr"}
+        className={`mt-0.5 break-words text-center text-sm font-bold leading-5 ${pending ? "text-zinc-400" : "font-mono tabular-nums text-zinc-100"}`}
+      >
         {value}
       </dd>
     </div>

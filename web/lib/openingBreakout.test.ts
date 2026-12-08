@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { parseOpeningBreakout } from "./openingBreakout";
+import { openingLastKind, openingMeasureText, openingTriggerText, parseOpeningBreakout } from "./openingBreakout";
 
 const parsed = parseOpeningBreakout({
   active: true,
@@ -64,3 +64,33 @@ assert.equal(parsed.data[0].triggerPrice, "50.00");
 assert.equal(parsed.data[0].status, "اختراق بضعف سيولة");
 assert.equal(parsed.data[1].volumeLabel, "حجم افتتاح قوي 2.6×");
 assert.equal(parsed.data[1].liquidityLabel, "تدفق داخل موجب");
+
+assert.equal(openingLastKind("بانتظار التسعير", null), "pending");
+assert.equal(openingLastKind("بانتظار التسعير", 40.46), "reference");
+assert.equal(openingLastKind("اختراق مؤكد", 50.55), "live");
+assert.equal(openingLastKind("اختراق مؤكد", null), "pending");
+assert.equal(openingTriggerText("40.46"), "40.46");
+assert.equal(openingTriggerText("—"), "");
+assert.equal(openingMeasureText("حجم الافتتاح غير مقاس", "غير مقاس"), "غير مقاس");
+assert.equal(openingMeasureText("", "غير مقاس"), "غير مقاس");
+assert.equal(openingMeasureText("حجم افتتاح قوي 2.6×", "غير مقاس"), "حجم افتتاح قوي 2.6×");
+
+const fund = parseOpeningBreakout({
+  active: true,
+  data: [
+    {
+      symbol: "4701",
+      name: "صندوق الخبير للنمو والدخل المتداول",
+      trigger_price: "10.00",
+      last_price: 10.2,
+      status: "بانتظار التسعير",
+    },
+    {
+      symbol: "2285",
+      name: "صكوك اختبار",
+      trigger_price: "40.46",
+      status: "بانتظار التسعير",
+    },
+  ],
+});
+assert.equal(fund.data.length, 0);

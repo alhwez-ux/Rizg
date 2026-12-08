@@ -580,13 +580,10 @@ function regimeCopy(regime: TapeRegime): { label: string; hint: string; tone: "u
   return { label: ar.neutral, hint: ar.neutralDesc, tone: "flat" };
 }
 
-function sessionPriceLabel(report: { quote_mode?: string | null; session_phase?: string | null }): string {
+function sessionPriceLabel(report: { quote_mode?: string | null; last_price?: number | null }): string {
   if (report.quote_mode === "live") return ar.lastPrice;
-  if (report.quote_mode === "last_close" || report.quote_mode === "waiting") return ar.liveRadarLastClosePrice;
-  if (report.session_phase === "preopen" || report.session_phase === "open" || report.session_phase === "auction") {
-    return ar.lastPrice;
-  }
-  return ar.liveRadarLastClosePrice;
+  if (report.last_price != null && Number.isFinite(report.last_price) && report.last_price > 0) return ar.liveRadarLastClosePrice;
+  return ar.liveRadarWaiting;
 }
 
 function ReportBody({
@@ -915,10 +912,10 @@ function Metric({
 }) {
   const color = tone === "up" ? "text-emerald-400" : tone === "down" ? "text-rose-400" : "text-zinc-100";
   return (
-    <div className="min-w-[7.5rem] flex-1 rounded-lg border border-zinc-800 bg-zinc-950/60 px-2 py-1.5 lg:flex-none">
-      <p className="text-[10px] text-zinc-500">{label}</p>
-      <p dir="ltr" className={`mt-0.5 text-xs ${color}`}>
-        {value}
+    <div className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950/60 px-2 py-1.5 text-center">
+      <p className="break-words text-[10px] leading-4 text-zinc-500">{label}</p>
+      <p dir="ltr" className={`mt-0.5 break-words text-center text-xs leading-4 ${color}`}>
+        {value || ar.dossierMissing}
       </p>
     </div>
   );

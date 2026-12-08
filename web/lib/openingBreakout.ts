@@ -1,6 +1,7 @@
 import { apiFetch } from "@/lib/api";
 import { toFiniteNumber } from "@/lib/screener";
-import { isBlockedSymbol } from "@/lib/shariah";
+import { isFundName } from "@/lib/purification";
+import { isBlockedSymbol, isDebtInstrument } from "@/lib/shariah";
 
 const READ_TIMEOUT_MS = 12_000;
 
@@ -68,17 +69,41 @@ export async function fetchOpeningBreakout(pureOnly = false): Promise<OpeningBre
   return parseOpeningBreakout(payload);
 }
 
+const WAITING_STATUS = "بانتظار التسعير";
+
+export type OpeningLastKind = "live" | "pending" | "reference";
+
+/** How to caption the number. A waiting row never presents a stale print as the current price. */
+export function openingLastKind(status: string, lastPrice: number | null): OpeningLastKind {
+  const priced = lastPrice != null && Number.isFinite(lastPrice) && lastPrice > 0;
+  if (status === WAITING_STATUS) return priced ? "reference" : "pending";
+  return priced ? "live" : "pending";
+}
+
+export function openingTriggerText(triggerPrice: string): string {
+  const text = triggerPrice.trim();
+  return /^\d+(?:\.\d+)?$/.test(text) ? text : "";
+}
+
+export function openingMeasureText(label: string, unmeasured: string): string {
+  const text = label.trim();
+  if (!text || text.includes("غير مقاس")) return unmeasured;
+  return text;
+}
+
 function parseRow(raw: unknown): OpeningBreakoutRow | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   const symbol = String(row.symbol ?? "").trim().toUpperCase();
   const trigger = String(row.trigger_price ?? "").trim();
   const status = String(row.status ?? "").trim();
-  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status))) return null;
+  const name = String(row.name ?? symbol);
+  if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status), name)) return null;
+  if (isFundName(name) || isDebtInstrument(symbol, name)) return null;
   if (!trigger || !status) return null;
   return {
     symbol,
-    name: String(row.name ?? symbol),
+    name,
     triggerPrice: trigger,
     lastPrice: toFiniteNumber(row.last_price),
     status,
