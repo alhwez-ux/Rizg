@@ -10,6 +10,7 @@ import { ar } from "@/lib/ar";
 import type { GuidanceReading } from "@/lib/followedGuidance";
 import { fetchLiveRadar } from "@/lib/liveRadar";
 import {
+  applyAdvisorBuys,
   applyGiftBuys,
   availableCash,
   closePosition,
@@ -17,14 +18,16 @@ import {
   emptyBook,
   marketValue,
   PAPER_KEY,
+  planAdvisorBuys,
   planGiftBuys,
+  readAdvisorOrders,
   roundRiyal,
   totalPnl,
   totalPnlPercent,
   winRate,
   type PaperBook,
 } from "@/lib/paperPortfolio";
-import { isBlockedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { fetchWeeklyGift } from "@/lib/weeklyGift";
 
@@ -171,6 +174,30 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     }
   };
 
+  const buyAdvisor = () => {
+    setNote("");
+    const picks = readAdvisorOrders().filter(
+      (order) =>
+        passesShariahFilter(order.symbol, shariahFilter) &&
+        !isUnlistedSymbol(order.symbol) &&
+        !isBlockedSymbol(order.symbol, undefined, order.name) &&
+        !isDebtInstrument(order.symbol, order.name) &&
+        !order.name.includes("صندوق"),
+    );
+    const plan = planAdvisorBuys({
+      orders: picks,
+      cash,
+      openSymbols: book.positions.map((item) => item.symbol),
+    });
+    if (plan.status === "none") setNote(ar.portfolioAdvisorNone);
+    else if (plan.status === "cash") setNote(ar.portfolioAdvisorCash);
+    else if (plan.status === "open") setNote(ar.portfolioAdvisorOpen);
+    else {
+      setBook((current) => applyAdvisorBuys(current, plan.orders));
+      setNote(plan.short ? ar.portfolioAdvisorPartial : `${ar.portfolioAdvisorOk} ${plan.orders.length}`);
+    }
+  };
+
   return (
     <section className="mx-auto w-full min-w-0 max-w-4xl overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-950/70 p-4 text-right shadow-xl sm:p-6">
       <h2 className="text-xl font-bold text-zinc-50">{ar.railPortfolio}</h2>
@@ -215,6 +242,14 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
           >
             {ar.portfolioGiftBuy}
           </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={buyAdvisor}
+            className="max-w-full whitespace-normal rounded-xl bg-sky-600 px-3 py-2 text-center text-sm font-bold text-white disabled:opacity-60"
+          >
+            {ar.portfolioAdvisorBuy}
+          </button>
         </div>
         {note ? <p className="mt-2 text-xs text-zinc-300">{note}</p> : null}
       </div>
@@ -243,9 +278,18 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                 <p className="mt-1 text-[11px] text-zinc-400">
                   {item.source} · {stamp(item.openedAt)}
                 </p>
-                <p className="mt-1 text-xs text-zinc-200">
+                <p className="mt-1 break-words text-xs text-zinc-200">
                   {ar.portfolioEntry} {money(item.entryPrice)} · {item.qty} · {ar.portfolioNow} {money(price)} · {money(line)}
                 </p>
+                {item.targetPrice != null || item.stopPrice != null ? (
+                  <p className="mt-1 break-words text-[11px] text-zinc-300">
+                    {item.targetPrice != null ? `${ar.portfolioTarget} ${money(item.targetPrice)}` : ""}
+                    {item.targetPrice != null && price >= item.targetPrice ? ` · ${ar.portfolioHitTarget}` : ""}
+                    {item.stopPrice != null ? ` · ${ar.portfolioStop} ${money(item.stopPrice)}` : ""}
+                    {item.stopPrice != null && price <= item.stopPrice ? ` · ${ar.portfolioHitStop}` : ""}
+                    {item.sellQty != null ? ` · ${ar.portfolioSellQty} ${item.sellQty}` : ""}
+                  </p>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => setBook((current) => closePosition(current, item.id, price))}

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 
 import {
+  applyAdvisorBuys,
   applyGiftBuys,
   availableCash,
   closePosition,
   emptyBook,
   marketValue,
+  planAdvisorBuys,
   planGiftBuys,
   totalPnl,
   winRate,
@@ -58,5 +60,40 @@ assert.equal(winRate(book), 100);
 const marks = new Map<string, number>([["2222", 26]]);
 assert.equal(marketValue(book, marks), 40 * 26);
 assert.equal(totalPnl(book, marks), book.closed[0]!.realized + (26 - 25) * 40);
+
+const advisorOrders = [
+  { symbol: "1120", name: "الراجحي", qty: 10, price: 80, target: 84, stop: 77, sellQty: 5 },
+  { symbol: "2222", name: "أرامكو", qty: 20, price: 25, target: 26, stop: 24, sellQty: 20 },
+  { symbol: "4701", name: "صندوق الخبير للنمو والدخل المتداول", qty: 4, price: 10, target: 11, stop: 9, sellQty: 4 },
+];
+const advisorPlan = planAdvisorBuys({ orders: advisorOrders, cash: 600, openSymbols: [] });
+assert.equal(advisorPlan.status, "ok");
+assert.equal(advisorPlan.short, true);
+assert.deepEqual(
+  advisorPlan.orders.map((order) => order.symbol),
+  ["2222"],
+);
+assert.equal(advisorPlan.orders[0]?.qty, 20);
+
+const advisorFull = planAdvisorBuys({ orders: advisorOrders, cash: 5_000, openSymbols: [] });
+assert.equal(advisorFull.orders.length, 2);
+assert.equal(advisorFull.orders[0]?.qty, 10);
+assert.equal(advisorFull.orders[0]?.price, 80);
+assert.equal(advisorFull.short, false);
+
+const advisorCash = planAdvisorBuys({ orders: advisorOrders.slice(0, 1), cash: 100, openSymbols: [] });
+assert.equal(advisorCash.status, "cash");
+
+const advisorOpen = planAdvisorBuys({ orders: advisorOrders, cash: 5_000, openSymbols: ["1120", "2222"] });
+assert.equal(advisorOpen.status, "open");
+
+const advisorBook = applyAdvisorBuys(emptyBook(5_000), advisorFull.orders, new Date("2026-12-08T08:00:00Z"));
+assert.equal(advisorBook.positions[0]?.source, "المستشار الذكي");
+assert.equal(advisorBook.positions[0]?.targetPrice, 84);
+assert.equal(advisorBook.positions[0]?.stopPrice, 77);
+assert.equal(advisorBook.positions[0]?.sellQty, 5);
+const advisorClosed = closePosition(advisorBook, advisorBook.positions[1]!.id, 26);
+assert.equal(advisorClosed.closed[0]?.source, "المستشار الذكي");
+assert.equal(winRate(advisorClosed), 100);
 
 console.log("paper portfolio ok");

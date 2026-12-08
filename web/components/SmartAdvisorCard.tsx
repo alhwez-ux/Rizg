@@ -10,6 +10,7 @@ import { isAudioUnlocked, playAdvisorCue, unlockAudio } from "@/lib/audio";
 import type { DailyOpportunityRow } from "@/lib/dailyOpportunities";
 import { listedNameFor } from "@/lib/listedCompanies";
 import { shortCompanyName } from "@/lib/shortCompanyName";
+import { writeAdvisorOrders, type AdvisorBuyOrder } from "@/lib/paperPortfolio";
 import {
   alertLevels,
   buildAdvisorPlan,
@@ -142,6 +143,32 @@ export function SmartAdvisorCard({
 
   const loading = horizon === "intraday" ? scalp.loading : dailyLoading;
   const error = horizon === "intraday" ? scalp.error : dailyError;
+
+  useEffect(() => {
+    if (!ready || (loading && candidates.length === 0)) return;
+    if (plan.reason !== "ok") {
+      writeAdvisorOrders([]);
+      return;
+    }
+    const orders: AdvisorBuyOrder[] = plan.positions.map((position) => {
+      const custom = customProfitPercent(profitDraft[position.symbol] ?? "");
+      const mode = sellMode[position.symbol] ?? "full";
+      const partialRaw = Number(
+        (partialDraft[position.symbol] ?? "").replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit))).replace("٫", "."),
+      );
+      const partialQty = Number.isFinite(partialRaw) && partialRaw > 0 ? partialRaw : null;
+      return {
+        symbol: position.symbol,
+        name: shortCompanyName(listedNameFor(position.symbol) || position.name),
+        qty: position.qty,
+        price: position.buy,
+        target: sellPrice(position.buy, position.target, custom),
+        stop: position.stop,
+        sellQty: sellQuantity(position.qty, mode, partialQty),
+      };
+    });
+    writeAdvisorOrders(orders);
+  }, [candidates.length, loading, partialDraft, plan, profitDraft, ready, sellMode]);
 
   return (
     <section

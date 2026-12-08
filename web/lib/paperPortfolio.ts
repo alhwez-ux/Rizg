@@ -1,8 +1,10 @@
 export const PAPER_KEY = "rizg-paper-portfolio";
+export const ADVISOR_ORDERS_KEY = "rizg-advisor-orders";
 export const DEFAULT_CAPITAL = 100_000;
 export const GIFT_SOURCE = "هدية رزق";
+export const ADVISOR_SOURCE = "المستشار الذكي";
 
-export const PAPER_SOURCES = [GIFT_SOURCE, "دخول آمن", "انطلاقة لحظية", "ارتداد"] as const;
+export const PAPER_SOURCES = [GIFT_SOURCE, ADVISOR_SOURCE, "دخول آمن", "انطلاقة لحظية", "ارتداد"] as const;
 export type PaperSource = (typeof PAPER_SOURCES)[number];
 
 export interface PaperPosition {
@@ -13,6 +15,9 @@ export interface PaperPosition {
   entryPrice: number;
   openedAt: string;
   source: string;
+  targetPrice?: number;
+  stopPrice?: number;
+  sellQty?: number;
 }
 
 export interface ClosedTrade extends PaperPosition {
@@ -42,6 +47,16 @@ export interface PlannedGiftBuy {
 }
 
 export type GiftBuyStatus = "ok" | "none" | "cash" | "open";
+
+export interface AdvisorBuyOrder {
+  symbol: string;
+  name: string;
+  qty: number;
+  price: number;
+  target: number;
+  stop: number;
+  sellQty: number;
+}
 
 export function emptyBook(capital = DEFAULT_CAPITAL): PaperBook {
   return { capital, positions: [], closed: [] };
@@ -126,6 +141,98 @@ export function planGiftBuys(input: {
   }
   if (orders.length === 0) return { status: "cash", orders: [] };
   return { status: "ok", orders };
+}
+
+function tradableName(symbol: string, name: string): boolean {
+  return /^\d{4}$/.test(symbol.trim().toUpperCase()) && symbol.trim() !== "4701" && !name.includes("صندوق") && !/صكوك|سندات|sukuk|bonds?/i.test(name);
+}
+
+export function planAdvisorBuys(input: {
+  orders: AdvisorBuyOrder[];
+  cash: number;
+  openSymbols: string[];
+}): { status: GiftBuyStatus; orders: AdvisorBuyOrder[]; short: boolean } {
+  const open = new Set(input.openSymbols.map((symbol) => symbol.trim().toUpperCase()));
+  const tradable = input.orders.filter(
+    (order) => tradableName(order.symbol, order.name) && order.price > 0 && order.qty >= 1 && order.target > 0 && order.stop > 0,
+  );
+  if (tradable.length === 0) return { status: "none", orders: [], short: false };
+  const eligible = tradable.filter((order) => !open.has(order.symbol.trim().toUpperCase()));
+  if (eligible.length === 0) return { status: "open", orders: [], short: false };
+  let remaining = roundRiyal(input.cash);
+  const orders: AdvisorBuyOrder[] = [];
+  let short = false;
+  for (const order of eligible) {
+    const cost = roundRiyal(order.qty * order.price);
+    if (!(cost > 0) || cost > remaining) {
+      short = true;
+      continue;
+    }
+    orders.push({ ...order, symbol: order.symbol.trim().toUpperCase(), qty: Math.floor(order.qty) });
+    remaining = roundRiyal(remaining - cost);
+  }
+  if (orders.length === 0) return { status: "cash", orders: [], short: true };
+  return { status: "ok", orders, short };
+}
+
+export function applyAdvisorBuys(book: PaperBook, orders: AdvisorBuyOrder[], now = new Date()): PaperBook {
+  const positions = [
+    ...orders.map((order, index) => ({
+      id: `${order.symbol}-advisor-${now.getTime()}-${index}`,
+      symbol: order.symbol,
+      name: order.name,
+      qty: order.qty,
+      entryPrice: order.price,
+      openedAt: now.toISOString(),
+      source: ADVISOR_SOURCE,
+      targetPrice: order.target,
+      stopPrice: order.stop,
+      sellQty: order.sellQty,
+    })),
+    ...book.positions,
+  ];
+  return { ...book, positions };
+}
+
+export function writeAdvisorOrders(orders: AdvisorBuyOrder[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(ADVISOR_ORDERS_KEY, JSON.stringify(orders));
+  } catch {
+    /* the portfolio still reads the last saved plan */
+  }
+}
+
+export function readAdvisorOrders(): AdvisorBuyOrder[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(ADVISOR_ORDERS_KEY) || "[]") as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map((item) => {
+        if (!item || typeof item !== "object") return null;
+        const row = item as Partial<AdvisorBuyOrder>;
+        const symbol = String(row.symbol ?? "").trim().toUpperCase();
+        const qty = Number(row.qty);
+        const price = Number(row.price);
+        const target = Number(row.target);
+        const stop = Number(row.stop);
+        const sellQty = Number(row.sellQty);
+        if (!/^\d{4}$/.test(symbol) || !(qty >= 1) || !(price > 0) || !(target > 0) || !(stop > 0)) return null;
+        return {
+          symbol,
+          name: String(row.name ?? symbol),
+          qty: Math.floor(qty),
+          price,
+          target,
+          stop,
+          sellQty: Number.isFinite(sellQty) && sellQty > 0 ? Math.floor(sellQty) : Math.floor(qty),
+        };
+      })
+      .filter((item): item is AdvisorBuyOrder => item != null);
+  } catch {
+    return [];
+  }
 }
 
 export function applyGiftBuys(book: PaperBook, orders: PlannedGiftBuy[], now = new Date()): PaperBook {
