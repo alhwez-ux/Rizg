@@ -9,6 +9,7 @@ import { PathBadge } from "@/components/PathBadge";
 import { LiquidityRadarCard } from "@/components/LiquidityRadarCard";
 import { ar } from "@/lib/ar";
 import { formatMoney, formatPercent, formatPrice } from "@/lib/liquidity";
+import { signedClass } from "@/lib/market-tone";
 import {
   fetchSectorCompanies,
   fetchSectorRotation,
@@ -322,17 +323,14 @@ function SectorTile({
         <div className="my-3 space-y-2 text-xs text-zinc-300">
           <div className="flex justify-between gap-3">
             <span className="text-zinc-400">{ar.heatmapColNetFlow}</span>
-            <span className="font-bold text-emerald-400" dir="ltr">
+            <span className={`font-bold ${signedClass(sector.net_flow)}`} dir="ltr">
               {formatMoney(sector.net_flow)}
             </span>
           </div>
           <div className="flex justify-between gap-3">
             <span className="text-zinc-400">{ar.heatmapAvgChange}</span>
-            <span
-              className={`font-bold ${sector.avg_price_change >= 0 ? "text-emerald-400" : "text-rose-400"}`}
-              dir="ltr"
-            >
-              {sector.avg_price_change >= 0 ? "+" : ""}
+            <span className={`font-bold ${signedClass(sector.avg_price_change)}`} dir="ltr">
+              {sector.avg_price_change > 0 ? "+" : ""}
               {sector.avg_price_change.toFixed(2)}%
             </span>
           </div>
@@ -435,7 +433,7 @@ function CompanyTable({
                     {formatPrice(comp.last_price)}
                   </td>
                   <td
-                    className={`p-3 font-bold ${comp.last_price != null ? (comp.price_change_pct >= 0 ? "text-emerald-400" : "text-rose-400") : "text-zinc-500"}`}
+                    className={`p-3 font-bold ${comp.last_price != null ? signedClass(comp.price_change_pct) : "text-zinc-500"}`}
                     dir="ltr"
                   >
                     <span className="inline-flex flex-col items-start gap-1">
@@ -447,7 +445,7 @@ function CompanyTable({
                     {comp.volume ? Math.round(comp.volume).toLocaleString("en-US") : ar.missingMetric}
                   </td>
                   <td
-                    className={`p-3 font-mono ${comp.net_flow > 0 ? "text-emerald-400" : comp.net_flow < 0 ? "text-rose-400" : "text-zinc-300"}`}
+                    className={`p-3 font-mono ${signedClass(comp.net_flow)}`}
                     dir="ltr"
                   >
                     {comp.last_price != null || comp.net_flow ? formatMoney(comp.net_flow) : ar.missingMetric}

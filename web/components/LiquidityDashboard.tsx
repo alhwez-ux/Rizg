@@ -16,6 +16,7 @@ import { useLiquiditySocket } from "@/hooks/useLiquiditySocket";
 import { useScreener } from "@/hooks/useScreener";
 import { useStockRadar } from "@/hooks/useStockRadar";
 import { useTasiTone } from "@/hooks/useTasiTone";
+import { signedClass } from "@/lib/market-tone";
 import { ar } from "@/lib/ar";
 import { isAudioUnlocked, playSignalSound, unlockAudio } from "@/lib/audio";
 import { wsUrlFor } from "@/lib/api";
@@ -394,7 +395,7 @@ function PulseStat({
   tone?: "up" | "down" | "flat";
 }) {
   const valueClass =
-    tone === "up" ? "text-emerald-400" : tone === "down" ? "text-rose-400" : "text-zinc-200";
+    tone === "up" ? "num-up" : tone === "down" ? "num-down" : "num-flat";
   return (
     <div>
       <p className="text-xs text-zinc-500">{label}</p>
@@ -451,7 +452,6 @@ const NetFlowMeter = memo(function NetFlowMeter({
   const total = buy + sell;
   const buyShare = total > 0 ? (buy / total) * 100 : 50;
   const positive = netFlow > 0;
-  const negative = netFlow < 0;
 
   const marker = useMemo(() => {
     const magnitude = Math.abs(tick?.inflow ?? 0) + Math.abs(tick?.outflow ?? 0);
@@ -469,9 +469,7 @@ const NetFlowMeter = memo(function NetFlowMeter({
           <p className="text-sm font-medium text-zinc-500">{ar.netFlow}</p>
           <p
             aria-live="polite"
-            className={`mt-3 text-start font-semibold sm:text-5xl ${
-              positive ? "text-emerald-400" : negative ? "text-rose-400" : "text-zinc-200"
-            }`}
+            className={`mt-3 text-start font-semibold sm:text-5xl ${signedClass(netFlow)}`}
           >
             <span dir="ltr" className="inline-block font-mono text-4xl tabular-nums sm:text-5xl">
               <AnimatedNumber value={netFlow} format={formatMoney} />
@@ -508,7 +506,7 @@ const NetFlowMeter = memo(function NetFlowMeter({
         </div>
       </div>
 
-      <Sparkline values={sparkline} positive={positive} />
+      <Sparkline values={sparkline} positive={positive} flat={netFlow === 0} />
     </article>
   );
 });
@@ -516,9 +514,11 @@ const NetFlowMeter = memo(function NetFlowMeter({
 const Sparkline = memo(function Sparkline({
   values,
   positive,
+  flat,
 }: {
   values: number[];
   positive: boolean;
+  flat: boolean;
 }) {
   if (values.length < 2) {
     return <div className="mt-6 h-16 rounded-xl bg-zinc-900/80" />;
@@ -543,7 +543,7 @@ const Sparkline = memo(function Sparkline({
     >
       <polyline
         fill="none"
-        stroke={positive ? "#34d399" : "#fb7185"}
+        stroke={flat ? "#a1a1aa" : positive ? "#4ade80" : "#f87171"}
         strokeWidth="2"
         vectorEffect="non-scaling-stroke"
         points={points}

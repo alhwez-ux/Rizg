@@ -5,6 +5,7 @@ import { FinancialGradeBadge } from "@/components/GradeBadge";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { TradePlanLadder } from "@/components/TradePlanLadder";
 import { ar } from "@/lib/ar";
+import { signedClass } from "@/lib/market-tone";
 import type { DailyOpportunitiesResponse, DailyOpportunityRow } from "@/lib/dailyOpportunities";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { isValidLongPlan } from "@/lib/tradeGeometry";
@@ -65,7 +66,7 @@ function OpportunityCard({
             </span>
             {" · "}
             {ar.reboundChange}{" "}
-            <span dir="ltr" className="font-mono font-bold tabular-nums">
+            <span dir="ltr" className={`font-mono font-bold tabular-nums ${signedClass(row.change_percent)}`}>
               {exactChange(row.change_percent)}
             </span>
           </p>

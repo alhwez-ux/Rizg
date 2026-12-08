@@ -13,6 +13,7 @@ import { useTasiSession } from "@/hooks/useTasiSession";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { ar } from "@/lib/ar";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
+import { signedClass } from "@/lib/market-tone";
 import {
   fetchMarketRecommendations,
   freezeRecommendationEntry,
@@ -402,10 +403,10 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
                     <td className="p-3 text-zinc-200" dir="ltr">
                       {row.entry_price}
                     </td>
-                    <td className="p-3 font-semibold text-emerald-300" dir="ltr">
+                    <td className="p-3 font-semibold num-up" dir="ltr">
                       <TargetLadder entry={row.entry_price} stop={row.stop_loss} />
                     </td>
-                    <td className="p-3 font-semibold text-rose-400" dir="ltr">
+                    <td className="p-3 font-semibold num-down" dir="ltr">
                       {row.stop_loss}
                     </td>
                     <td className="p-3 font-bold text-sky-300">{row.confidence}</td>
@@ -509,8 +510,8 @@ function CloseBoard({
               </div>
               <p className="mt-3 font-mono text-lg font-semibold text-zinc-50" dir="ltr">
                 {formatPrice(row.close_price)}
-                {row.change_percent ? (
-                  <span className={`ms-2 text-sm ${row.change_percent > 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                {row.change_percent != null && Number.isFinite(row.change_percent) ? (
+                  <span className={`ms-2 text-sm ${signedClass(row.change_percent)}`}>
                     {formatPercent(row.change_percent)}
                   </span>
                 ) : null}

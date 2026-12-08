@@ -5,6 +5,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { ar } from "@/lib/ar";
 import { formatMoney, formatPercent, formatPrice } from "@/lib/liquidity";
+import { signedClass } from "@/lib/market-tone";
 import { listedNameFor, searchListedCompanies, type ListedCompany } from "@/lib/listedCompanies";
 import { type RecoveryAllocation } from "@/lib/recovery";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
@@ -16,10 +17,10 @@ function PlanPrices({ entry, target, stop }: { entry: number; target: number; st
       <p className="text-zinc-200">
         {ar.recoveryEntry} {formatPrice(entry)}
       </p>
-      <p className="text-emerald-300">
+      <p className="num-up">
         {ar.recoveryTarget} {formatPrice(target)}
       </p>
-      <p className="text-rose-300">
+      <p className="num-down">
         {ar.recoveryStop} {formatPrice(stop)}
       </p>
     </div>
@@ -198,10 +199,10 @@ export function RecoveryCard({
               }`}
             >
               <p className="text-[11px] text-zinc-500">{ar.recoveryPnl}</p>
-              <p className={`mt-1 font-mono text-lg ${loss ? "text-rose-200" : "text-emerald-200"}`} dir="ltr">
+              <p className={`mt-1 font-mono text-lg ${signedClass(position.unrealized_pnl)}`} dir="ltr">
                 {formatMoney(position.unrealized_pnl)}
               </p>
-              <p className={`mt-1 font-mono text-sm ${loss ? "text-rose-300" : "text-emerald-300"}`} dir="ltr">
+              <p className={`mt-1 font-mono text-sm ${signedClass(position.pnl_pct)}`} dir="ltr">
                 {formatPercent(position.pnl_pct)}
               </p>
             </div>
@@ -260,8 +261,12 @@ export function RecoveryCard({
                 </span>
                 <span>
                   {ar.recoveryCover}:{" "}
-                  <span className="font-mono text-emerald-200" dir="ltr">
-                    {formatMoney(payload?.expected_recovery ?? 0)} · {(payload?.cover_pct ?? 0).toFixed(0)}%
+                  <span className={`font-mono ${signedClass(payload?.expected_recovery ?? 0)}`} dir="ltr">
+                    {formatMoney(payload?.expected_recovery ?? 0)}
+                  </span>
+                  {" · "}
+                  <span className={`font-mono ${signedClass(payload?.cover_pct ?? 0)}`} dir="ltr">
+                    {(payload?.cover_pct ?? 0).toFixed(0)}%
                   </span>
                 </span>
               </div>
@@ -316,7 +321,7 @@ export function RecoveryCard({
                         <td className="p-3 text-center">
                           <PlanPrices entry={row.entry} target={row.target} stop={row.stop} />
                         </td>
-                        <td className="p-3 text-center font-mono text-emerald-300" dir="ltr">
+                        <td className={`p-3 text-center font-mono ${signedClass(row.expected_gain)}`} dir="ltr">
                           {formatMoney(row.expected_gain)}
                         </td>
                       </tr>

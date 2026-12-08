@@ -46,13 +46,13 @@ function PickCard({
         </div>
         <div className="min-h-[52px] rounded-xl border border-zinc-800 px-2 py-2">
           <dt className="text-[11px] text-zinc-500">{ar.dailyTarget}</dt>
-          <dd dir="ltr" className="font-mono text-sm font-semibold tabular-nums text-emerald-300">
+          <dd dir="ltr" className="font-mono text-sm font-semibold tabular-nums num-up">
             {row.target_price}
           </dd>
         </div>
         <div className="min-h-[52px] rounded-xl border border-zinc-800 px-2 py-2">
           <dt className="text-[11px] text-zinc-500">{ar.dailyStop}</dt>
-          <dd dir="ltr" className="font-mono text-sm font-semibold tabular-nums text-rose-300">
+          <dd dir="ltr" className="font-mono text-sm font-semibold tabular-nums num-down">
             {row.stop_loss}
           </dd>
         </div>
@@ -138,13 +138,13 @@ function ConsensusCard({
           </div>
           <div className="min-h-[52px] rounded-xl border border-zinc-800 px-2 py-2">
             <dt className="text-[11px] text-zinc-500">{ar.analystConsensusTarget}</dt>
-            <dd dir="ltr" className="font-mono text-sm font-semibold tabular-nums text-emerald-300">
+            <dd dir="ltr" className="font-mono text-sm font-semibold tabular-nums num-up">
               {rangeText(row.target_low || row.target_price, row.target_high || row.target_price)}
             </dd>
           </div>
           <div className="min-h-[52px] rounded-xl border border-zinc-800 px-2 py-2">
             <dt className="text-[11px] text-zinc-500">{ar.analystConsensusStop}</dt>
-            <dd dir="ltr" className="font-mono text-sm font-semibold tabular-nums text-rose-300">
+            <dd dir="ltr" className="font-mono text-sm font-semibold tabular-nums num-down">
               {rangeText(row.stop_low || row.stop_loss, row.stop_high || row.stop_loss)}
             </dd>
           </div>

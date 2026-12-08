@@ -14,3 +14,11 @@ export function toneColor(tone: MarketTone): string {
   if (tone === "down") return TASI_DOWN_FILL;
   return TASI_FLAT_FILL;
 }
+
+/** Crisp green above zero, crisp red below zero, neutral at zero or when the reading is missing. */
+export function signedClass(value: number | null | undefined): string {
+  const tone = toneFromChange(value);
+  if (tone === "up") return "num-up";
+  if (tone === "down") return "num-down";
+  return "num-flat";
+}

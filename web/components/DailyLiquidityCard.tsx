@@ -9,6 +9,7 @@ import { PathBadge } from "@/components/PathBadge";
 import { ar } from "@/lib/ar";
 import { fetchDailyLiquidity, type DailyLiquidityRow, type LiquidityGrade } from "@/lib/dailyLiquidity";
 import { formatMoney, formatPercent, formatPrice, formatVolume } from "@/lib/liquidity";
+import { signedClass } from "@/lib/market-tone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { sessionPollMs } from "@/lib/sessionPoll";
@@ -186,15 +187,13 @@ export function DailyLiquidityCard({
                           </span>
                         </td>
                         <td
-                          className={`p-3 text-center font-mono ${row.inflow > 0 ? "text-emerald-300" : "text-zinc-400"}`}
+                          className={`p-3 text-center font-mono ${row.inflow > 0 ? "num-up" : "num-flat"}`}
                           dir="ltr"
                         >
                           {formatMoney(row.inflow)}
                         </td>
                         <td
-                          className={`p-3 text-center font-mono ${
-                            row.net_flow > 0 ? "text-emerald-300" : row.net_flow < 0 ? "text-rose-300" : "text-zinc-300"
-                          }`}
+                          className={`p-3 text-center font-mono ${signedClass(row.net_flow)}`}
                           dir="ltr"
                         >
                           {formatMoney(row.net_flow)}
@@ -203,13 +202,7 @@ export function DailyLiquidityCard({
                           {formatPrice(row.last_price)}
                         </td>
                         <td
-                          className={`p-3 text-center font-mono ${
-                            row.price_change_pct > 0
-                              ? "text-emerald-300"
-                              : row.price_change_pct < 0
-                                ? "text-rose-300"
-                                : "text-zinc-300"
-                          }`}
+                          className={`p-3 text-center font-mono ${signedClass(row.price_change_pct)}`}
                           dir="ltr"
                         >
                           <span className="inline-flex flex-col items-center gap-1">

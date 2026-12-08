@@ -8,6 +8,7 @@ import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { fetchRankingMatrix, type RankingRow } from "@/lib/rankingMatrix";
 import { GradeBadge } from "@/components/GradeBadge";
 import { classifyRankingRows, FINANCIAL_GRADES, sessionValue, type FinancialGrade } from "@/lib/rankingGrade";
+import { signedClass } from "@/lib/market-tone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 
@@ -212,10 +213,10 @@ function RankingTable({ rows }: { rows: Array<RankingRow & { financial_grade: Fi
               <td className={`p-3 font-mono ${metricTone(comp.profit_growth)}`} dir="ltr">
                 {formatPct(comp.profit_growth)}
               </td>
-              <td className="p-3 font-mono text-zinc-200" dir="ltr">
+              <td className={`p-3 font-mono ${metricTone(comp.dividend_yield)}`} dir="ltr">
                 {formatPct(comp.dividend_yield)}
               </td>
-              <td className="p-3 font-mono text-zinc-200" dir="ltr">
+              <td className={`p-3 font-mono ${metricTone(comp.roe)}`} dir="ltr">
                 {formatPct(comp.roe)}
               </td>
               <td className="p-3 font-mono text-zinc-200" dir="ltr">
@@ -261,5 +262,5 @@ function formatVolume(value: number | null): string {
 
 function metricTone(value: number | null): string {
   if (value == null) return "text-zinc-500";
-  return value >= 0 ? "text-emerald-400" : "text-rose-400";
+  return signedClass(value);
 }

@@ -48,10 +48,10 @@ export function TradePlanLadder({
           {ar.dailyEntry} <span dir="ltr" className="font-mono text-zinc-300">{money(entry)}</span>
         </p>
         <div className="grid grid-cols-4 gap-1.5">
-          <Cell label={ar.target1} value={money(plan.t1)} tone="text-emerald-200" />
-          <Cell label={ar.target2} value={money(plan.t2)} tone="text-emerald-300" />
-          <Cell label={ar.target3} value={money(plan.t3)} tone="text-emerald-400" />
-          <Cell label={ar.stopLoss} value={money(stop)} tone="text-rose-300" />
+          <Cell label={ar.target1} value={money(plan.t1)} tone="num-up" />
+          <Cell label={ar.target2} value={money(plan.t2)} tone="num-up" />
+          <Cell label={ar.target3} value={money(plan.t3)} tone="num-up" />
+          <Cell label={ar.stopLoss} value={money(stop)} tone="num-down" />
         </div>
       </div>
     );
@@ -60,12 +60,12 @@ export function TradePlanLadder({
     <div className={`grid gap-2 ${className ?? ""}`}>
       <div className="grid grid-cols-2 gap-2">
         <Cell label={ar.dailyEntry} value={money(entry)} tone="text-zinc-100" />
-        <Cell label={ar.dailyStop} value={money(stop)} tone="text-rose-300" />
+        <Cell label={ar.dailyStop} value={money(stop)} tone="num-down" />
       </div>
       <div className="grid grid-cols-3 gap-2">
-        <Cell label={`${ar.target1} · 1:1`} value={money(plan.t1)} tone="text-emerald-200" />
-        <Cell label={`${ar.target2} · 1:2`} value={money(plan.t2)} tone="text-emerald-300" />
-        <Cell label={`${ar.target3} · 1:3`} value={money(plan.t3)} tone="text-emerald-400" />
+        <Cell label={`${ar.target1} · 1:1`} value={money(plan.t1)} tone="num-up" />
+        <Cell label={`${ar.target2} · 1:2`} value={money(plan.t2)} tone="num-up" />
+        <Cell label={`${ar.target3} · 1:3`} value={money(plan.t3)} tone="num-up" />
       </div>
     </div>
   );

@@ -22,6 +22,7 @@ import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { ContinuationBadge, PathBadge } from "@/components/PathBadge";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
+import { signedClass } from "@/lib/market-tone";
 import { resolveRadarSetup, type RadarSetup } from "@/lib/radarSetup";
 import { saveUserShariah, type ShariahFilter } from "@/lib/shariah";
 import { SHARIAH_ASSIGNMENTS_EVENT, syncShariahAssignments } from "@/lib/shariahAssignments";
@@ -257,11 +258,8 @@ export function LiquidityRadarCard({
           <p dir="ltr" className="font-mono text-xl font-semibold tabular-nums text-zinc-50">
             {report ? priceText(report.last_price) : "—"}
           </p>
-          {report?.change_percent ? (
-            <p
-              dir="ltr"
-              className={`font-mono text-xs tabular-nums ${(report.change_percent ?? 0) > 0 ? "text-emerald-300" : "text-rose-300"}`}
-            >
+          {report?.change_percent != null && Number.isFinite(report.change_percent) ? (
+            <p dir="ltr" className={`font-mono text-xs tabular-nums ${signedClass(report.change_percent)}`}>
               {formatPercent(report.change_percent, 2)}
             </p>
           ) : null}
@@ -455,12 +453,12 @@ function RadarTargetPanel({
       <p className={`mb-1.5 min-h-4 text-start text-[11px] leading-4 ${statusTone}`}>{status}</p>
       <div className="grid grid-cols-2 gap-1.5">
         <PlanCell label={ar.recoColEntry} value={entry.text} missing={entry.missing} tone="text-zinc-100" />
-        <PlanCell label={ar.stopLoss} value={stop.text} missing={stop.missing} tone="text-rose-300" />
+        <PlanCell label={ar.stopLoss} value={stop.text} missing={stop.missing} tone="num-down" />
       </div>
       <p className="mb-1 mt-2 min-h-4 text-start text-[10px] font-medium leading-4 text-zinc-500">{ar.targets}</p>
       <div className="grid grid-cols-2 gap-1.5">
-        <PlanCell label={ar.targetNext} value={next.text} missing={next.missing} tone="text-emerald-200" />
-        <PlanCell label={ar.targetSecond} value={second.text} missing={second.missing} tone="text-emerald-300" />
+        <PlanCell label={ar.targetNext} value={next.text} missing={next.missing} tone="num-up" />
+        <PlanCell label={ar.targetSecond} value={second.text} missing={second.missing} tone="num-up" />
       </div>
     </section>
   );
@@ -910,7 +908,7 @@ function Metric({
   value: string;
   tone?: "up" | "down" | "flat";
 }) {
-  const color = tone === "up" ? "text-emerald-400" : tone === "down" ? "text-rose-400" : "text-zinc-100";
+  const color = tone === "up" ? "num-up" : tone === "down" ? "num-down" : "num-flat";
   return (
     <div className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950/60 px-2 py-1.5 text-center">
       <p className="break-words text-[10px] leading-4 text-zinc-500">{label}</p>

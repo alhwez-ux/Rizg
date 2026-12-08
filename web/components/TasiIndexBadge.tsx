@@ -6,7 +6,7 @@ import { useTasiCorrection } from "@/hooks/useTasiCorrection";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { ar } from "@/lib/ar";
 import { formatPercent } from "@/lib/liquidity";
-import { toneFromChange } from "@/lib/market-tone";
+import { signedClass } from "@/lib/market-tone";
 import { anchorIndexLevel, correctionLamp, type TasiCorrectionState } from "@/lib/tasiCorrection";
 
 const LAMP_LABEL: Record<TasiCorrectionState, string> = {
@@ -25,11 +25,9 @@ export function TasiIndexBadge() {
   const { isConnected } = useConnectionGuard();
   const correction = useTasiCorrection(isConnected);
   const lamp = correctionLamp(correction?.state);
-  const tone = toneFromChange(quote.change ?? quote.changePercent);
   const state = correction?.state ?? null;
   const stateLabel = state ? LAMP_LABEL[state] : "";
-  const numberTone =
-    tone === "up" ? "text-emerald-300" : tone === "down" ? "text-rose-300" : "text-zinc-200";
+  const numberTone = signedClass(quote.change ?? quote.changePercent);
   const phraseTone =
     lamp === "danger" ? "text-rose-200" : lamp === "warn" ? "text-amber-100" : "text-zinc-100";
   const reasons = correction?.reasons?.filter(Boolean).join(" · ") ?? "";

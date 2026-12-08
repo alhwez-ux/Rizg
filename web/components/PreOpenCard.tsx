@@ -8,6 +8,7 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { PathBadge } from "@/components/PathBadge";
 import { ar } from "@/lib/ar";
 import { formatMoney, formatPercent, formatPrice, formatVolume } from "@/lib/liquidity";
+import { signedClass } from "@/lib/market-tone";
 import { buySharePercent, type PreOpenRow, type PreOpenScanResponse, type PreOpenSignalKind } from "@/lib/preopen";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
@@ -48,10 +49,10 @@ function BookBar({ row }: { row: PreOpenRow }) {
         <span className="h-full bg-rose-400/90" style={{ width: `${empty ? 50 : sellPct}%` }} />
       </div>
       <p className="mt-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 font-mono text-[11px]" dir="ltr">
-        <span className="text-emerald-300">
+        <span className={row.buy_volume ? "num-up" : "num-flat"}>
           {ar.preopenBuy} {row.buy_volume ? formatVolume(row.buy_volume) : "—"}
         </span>
-        <span className="text-rose-300">
+        <span className={row.sell_volume ? "num-down" : "num-flat"}>
           {ar.preopenSell} {row.sell_volume ? formatVolume(row.sell_volume) : "—"}
         </span>
       </p>
@@ -95,15 +96,7 @@ function PreOpenRowCard({
       </div>
       <p className="mt-3 font-mono text-lg font-semibold text-amber-100" dir="ltr">
         {formatPrice(row.expected_open)}
-        <span
-          className={`ms-2 text-sm ${
-            (row.open_variation_pct ?? 0) > 0
-              ? "text-emerald-300"
-              : (row.open_variation_pct ?? 0) < 0
-                ? "text-rose-300"
-                : "text-zinc-400"
-          }`}
-        >
+        <span className={`ms-2 text-sm ${signedClass(row.open_variation_pct)}`}>
           {formatPercent(row.open_variation_pct)}
         </span>
       </p>

@@ -3,6 +3,7 @@
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { ar } from "@/lib/ar";
 import { formatRiyadhDate, isUpcomingEligibility, type DividendRow } from "@/lib/dividends";
+import { signedClass } from "@/lib/market-tone";
 
 export function DividendsCalendarCard({
   rows,
@@ -71,7 +72,7 @@ export function DividendsCalendarCard({
                   <td className="p-3 font-mono text-zinc-200" dir="ltr">
                     {row.symbol}
                   </td>
-                  <td className="p-3 font-mono font-semibold text-emerald-300" dir="ltr">
+                  <td className={`p-3 font-mono font-semibold ${signedClass(row.cash_dividend)}`} dir="ltr">
                     {row.cash_dividend.toFixed(2)} {ar.dividendsCurrency}
                   </td>
                   <td className="p-3 font-mono text-amber-200" dir="ltr">

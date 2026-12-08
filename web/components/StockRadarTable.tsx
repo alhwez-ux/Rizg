@@ -6,6 +6,7 @@ import { RecommendationStatus } from "@/components/SignalBadge";
 import { useRadarRecommendations } from "@/hooks/useRadarRecommendations";
 import { ar } from "@/lib/ar";
 import { formatCompact, formatMoney, formatPrice, type RecommendationFlag } from "@/lib/liquidity";
+import { signedClass } from "@/lib/market-tone";
 import { type RadarTableRow } from "@/lib/firebase";
 import { type ScreenerRow } from "@/lib/screener";
 
@@ -248,13 +249,7 @@ export function StockRadarTable({
                         <div>
                           <p
                             dir="ltr"
-                            className={`font-mono text-xs ${
-                              tape.net_flow > 0
-                                ? "text-emerald-400"
-                                : tape.net_flow < 0
-                                  ? "text-rose-400"
-                                  : "text-zinc-400"
-                            }`}
+                            className={`font-mono text-xs ${signedClass(tape.net_flow)}`}
                           >
                             {formatMoney(tape.net_flow)}
                           </p>

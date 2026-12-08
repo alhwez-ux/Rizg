@@ -5,6 +5,7 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { ar } from "@/lib/ar";
 import type { ExpectedRatioRow, ExpectedRatiosResponse, OpeningSurpriseRow } from "@/lib/expectedRatios";
 import { formatPrice } from "@/lib/liquidity";
+import { signedClass } from "@/lib/market-tone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 const MONTHS = [
@@ -129,7 +130,7 @@ function RatioCard({
             </span>
             {" · "}
             {ar.reboundChange}{" "}
-            <span dir="ltr" className="font-mono font-bold tabular-nums">
+            <span dir="ltr" className={`font-mono font-bold tabular-nums ${signedClass(row.changePercent)}`}>
               {exactChange(row.changePercent)}
             </span>
           </p>
@@ -161,7 +162,7 @@ function SurpriseCard({
       </div>
       <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
         <Metric label={ar.expectedRatiosLivePrice} value={formatPrice(row.lastPrice)} tone="text-amber-100" />
-        <Metric label={ar.expectedRatiosSurge} value={move} tone="text-emerald-300" />
+        <Metric label={ar.expectedRatiosSurge} value={move} tone={signedClass(row.changePercent)} />
         <Metric label={ar.expectedRatiosLiquidity} value={liquidity} />
       </dl>
       {row.reason ? <p className="mt-3 text-xs leading-5 text-zinc-400">{row.reason}</p> : null}

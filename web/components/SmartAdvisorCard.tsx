@@ -9,6 +9,7 @@ import { ar } from "@/lib/ar";
 import { isAudioUnlocked, playAdvisorCue, unlockAudio } from "@/lib/audio";
 import type { DailyOpportunityRow } from "@/lib/dailyOpportunities";
 import { listedNameFor } from "@/lib/listedCompanies";
+import { signedClass } from "@/lib/market-tone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { writeAdvisorOrders, type AdvisorBuyOrder } from "@/lib/paperPortfolio";
 import {
@@ -299,7 +300,7 @@ export function SmartAdvisorCard({
                       <p className="text-[11px] text-zinc-500">{ar.advisorProfit}</p>
                       <p className="mt-1 text-xs text-zinc-300">
                         {ar.advisorProfitSuggested}{" "}
-                        <span dir="ltr" className="font-mono font-bold tabular-nums text-emerald-100">
+                        <span dir="ltr" className={`font-mono font-bold tabular-nums ${signedClass(position.suggestedPercent)}`}>
                           {position.suggestedPercent.toFixed(2)}%
                         </span>
                       </p>
@@ -387,7 +388,7 @@ function Field({ label, value, tone = "plain" }: { label: string; value: string;
       <p className="break-words text-[11px] leading-4 text-zinc-500">{label}</p>
       <p
         dir="ltr"
-        className={`mt-1 break-all font-mono text-sm font-bold tabular-nums ${tone === "exit" ? "text-rose-300" : "text-zinc-50"}`}
+        className={`mt-1 break-all font-mono text-sm font-bold tabular-nums ${tone === "exit" ? "num-down" : "text-zinc-50"}`}
       >
         {value}
       </p>

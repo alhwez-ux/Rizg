@@ -3,6 +3,7 @@
 import { ar } from "@/lib/ar";
 import { formatMoney, formatPercent, formatPrice, formatVolume } from "@/lib/liquidity";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
+import { signedClass } from "@/lib/market-tone";
 import { EXPLOSIVE_WATCH_FLAG, HIDDEN_ACCUM_FLAG, type UnderWatchRow } from "@/lib/underWatch";
 
 export function UnderWatchSection({
@@ -124,10 +125,7 @@ function UnderWatchCard({ row }: { row: UnderWatchRow }) {
         <p dir="ltr" className="font-mono text-xl text-zinc-100">
           {formatPrice(row.price)}
         </p>
-        <p
-          dir="ltr"
-          className={`text-sm ${(row.change_percent ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}`}
-        >
+        <p dir="ltr" className={`text-sm ${signedClass(row.change_percent)}`}>
           {formatPercent(row.change_percent)}
         </p>
       </div>
@@ -135,7 +133,7 @@ function UnderWatchCard({ row }: { row: UnderWatchRow }) {
       <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-400">
         <span>
           {ar.netFlow}{" "}
-          <span dir="ltr" className="font-mono text-zinc-200">
+          <span dir="ltr" className={`font-mono ${signedClass(row.net_flow)}`}>
             {formatMoney(row.net_flow ?? 0)}
           </span>
         </span>

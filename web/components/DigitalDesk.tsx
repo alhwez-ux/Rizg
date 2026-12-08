@@ -10,6 +10,7 @@ import { useCorrectionRadar } from "@/hooks/useCorrectionRadar";
 import { useDigitalTape } from "@/hooks/useDigitalTape";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { formatCompact, formatMoney, formatPercent, formatPrice } from "@/lib/liquidity";
+import { signedClass } from "@/lib/market-tone";
 import type { LiquidityGrade } from "@/lib/dailyLiquidity";
 import { fetchRankingMatrix, type RankingRow } from "@/lib/rankingMatrix";
 import { passesShariahFilter, shariahStatus, type ShariahFilter } from "@/lib/shariah";
@@ -332,18 +333,14 @@ export function DigitalDesk({
                       </div>
                     </td>
                     <td className="px-3 py-2 tabular-nums">{formatPrice(row.price)}</td>
-                    <td
-                      className={`px-3 py-2 tabular-nums ${
-                        change != null && change > 0 ? "text-emerald-300" : change != null && change < 0 ? "text-rose-300" : ""
-                      }`}
-                    >
+                    <td className={`px-3 py-2 tabular-nums ${signedClass(change)}`}>
                       {formatPercent(change, 2)}
                     </td>
                     <td className="px-3 py-2">{pathLabel(row.path)}</td>
                     <td className="px-3 py-2">{cloudLabel(row)}</td>
                     <td className="px-3 py-2">
                       <div>{gradeLabel(grades.get(row.symbol))}</div>
-                      <div className="text-xs tabular-nums text-zinc-400">{row.netFlow == null ? "—" : formatMoney(row.netFlow)}</div>
+                      <div className={`text-xs tabular-nums ${signedClass(row.netFlow)}`}>{row.netFlow == null ? "—" : formatMoney(row.netFlow)}</div>
                     </td>
                     <td className="px-3 py-2">
                       <FundsBadge row={row} />
@@ -515,8 +512,8 @@ function ResilientNames({
             >
               <span className="block text-sm font-bold text-zinc-50">{row.name}</span>
               <span className="text-[11px] text-zinc-400">{row.symbol}</span>
-              <span className="ms-2 font-mono text-xs text-emerald-200" dir="ltr">
-                {formatPrice(row.price)} {formatPercent(row.change, 2)}
+              <span className="ms-2 font-mono text-xs" dir="ltr">
+                {formatPrice(row.price)} <span className={signedClass(row.change)}>{formatPercent(row.change, 2)}</span>
               </span>
             </button>
           ))}

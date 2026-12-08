@@ -66,10 +66,10 @@ function PlanCell({ row }: { row: SmartMoneyRow }) {
       <p className="text-zinc-200">
         {ar.fundsPlanEntry} {formatPrice(row.entry)}
       </p>
-      <p className="text-emerald-300">
+      <p className="num-up">
         {ar.fundsTarget} {formatPrice(row.target)}
       </p>
-      <p className="text-rose-300">
+      <p className="num-down">
         {ar.fundsStop} {formatPrice(row.stop)}
       </p>
     </div>
@@ -108,7 +108,7 @@ function SpikeReadout({ row }: { row: SmartMoneyRow }) {
         ) : null}
         {row.near_bid_wall ? <p className="mt-0.5 text-[11px] text-indigo-300">{ar.fundsNearBidWall}</p> : null}
         {row.genuine && (row.buy_value ?? 0) > 0 ? (
-          <p className="mt-0.5 font-mono text-[11px] text-emerald-200/90" dir="ltr">
+          <p className="num-up mt-0.5 font-mono text-[11px]" dir="ltr">
             {formatMoney(row.buy_value ?? 0)}
           </p>
         ) : null}
@@ -132,7 +132,7 @@ function SpikeReadout({ row }: { row: SmartMoneyRow }) {
         </p>
       ) : null}
       {row.genuine && (row.buy_value ?? 0) > 0 ? (
-        <p className="mt-0.5 font-mono text-[11px] text-emerald-200/90" dir="ltr">
+        <p className="num-up mt-0.5 font-mono text-[11px]" dir="ltr">
           {formatMoney(row.buy_value ?? 0)}
         </p>
       ) : null}

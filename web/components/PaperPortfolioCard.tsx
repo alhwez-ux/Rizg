@@ -29,6 +29,7 @@ import {
   type PaperBook,
 } from "@/lib/paperPortfolio";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { signedClass } from "@/lib/market-tone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { fetchWeeklyGift } from "@/lib/weeklyGift";
 
@@ -233,7 +234,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
         <Stat label={ar.portfolioCash} value={money(cash)} />
         <Stat label={ar.portfolioValue} value={money(value)} />
         <Stat label={ar.portfolioPnl} value={`${money(pnl)} · ${pnlPct == null ? "—" : `${money(pnlPct)}%`}`} tone={pnl > 0 ? "up" : pnl < 0 ? "down" : "flat"} />
-        <Stat label={ar.portfolioWin} value={wins == null ? "—" : `${money(wins)}%`} />
+        <Stat label={ar.portfolioWin} value={wins == null ? "—" : `${money(wins)}%`} tone={wins != null && wins > 0 ? "up" : "flat"} />
         <label className="col-span-2 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3 sm:col-span-2">
           <span className="block text-[11px] text-zinc-500">{ar.portfolioCapital}</span>
           <span className="mt-1 flex gap-2">
@@ -318,7 +319,10 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                   {item.source} · {stamp(item.openedAt)}
                 </p>
                 <p className="mt-1 break-words text-xs text-zinc-200">
-                  {ar.portfolioEntry} {money(item.entryPrice)} · {item.qty} · {ar.portfolioNow} {money(price)} · {money(line)}
+                  {ar.portfolioEntry} {money(item.entryPrice)} · {item.qty} · {ar.portfolioNow} {money(price)} ·{" "}
+                  <span dir="ltr" className={`font-mono font-bold ${signedClass(line)}`}>
+                    {money(line)}
+                  </span>
                 </p>
                 {item.targetPrice != null || item.stopPrice != null ? (
                   <p className="mt-1 break-words text-[11px] text-zinc-300">
@@ -351,7 +355,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
             <li key={`${item.id}-closed`} className="rounded-2xl border border-zinc-800 px-3 py-2 text-xs text-zinc-300">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CompanyName symbol={item.symbol} name={item.name} align="start" />
-                <span className={item.realized > 0 ? "text-emerald-300" : item.realized < 0 ? "text-rose-300" : "text-zinc-400"}>
+                <span dir="ltr" className={`font-mono font-bold ${signedClass(item.realized)}`}>
                   {money(item.realized)}
                 </span>
               </div>
@@ -368,7 +372,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
 }
 
 function Stat({ label, value, tone = "flat" }: { label: string; value: string; tone?: "up" | "down" | "flat" }) {
-  const color = tone === "up" ? "text-emerald-300" : tone === "down" ? "text-rose-300" : "text-zinc-50";
+  const color = tone === "up" ? "num-up" : tone === "down" ? "num-down" : "num-flat";
   return (
     <div className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3">
       <p className="text-[11px] text-zinc-500">{label}</p>

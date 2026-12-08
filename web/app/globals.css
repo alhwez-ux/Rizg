@@ -539,17 +539,27 @@ body {
 [data-followed-board][data-grid="off"] td {
   border-color: transparent;
 }
-.followed-up {
+.followed-up,
+.num-up {
   color: #4ade80;
 }
-.followed-down {
+.followed-down,
+.num-down {
   color: #f87171;
 }
-[data-theme="light"] .followed-up {
+.num-flat {
+  color: #e4e4e7;
+}
+[data-theme="light"] .followed-up,
+[data-theme="light"] .num-up {
   color: #15803d;
 }
-[data-theme="light"] .followed-down {
+[data-theme="light"] .followed-down,
+[data-theme="light"] .num-down {
   color: #dc2626;
+}
+[data-theme="light"] .num-flat {
+  color: #3f3f46;
 }
 [data-followed-board],
 [data-followed-board] table,

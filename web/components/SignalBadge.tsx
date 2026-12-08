@@ -74,13 +74,13 @@ export function SuggestedPrices({ row }: { row: ScreenerRow }) {
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
           <span>
             {ar.target}:{" "}
-            <span dir="ltr" className="font-mono text-emerald-400">
+            <span dir="ltr" className="font-mono num-up">
               {formatPrice(row.target_price)}
             </span>
           </span>
           <span>
             {ar.stopLoss}:{" "}
-            <span dir="ltr" className="font-mono text-rose-400">
+            <span dir="ltr" className="font-mono num-down">
               {formatPrice(row.stop_loss)}
             </span>
           </span>

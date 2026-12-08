@@ -3,6 +3,7 @@
 import { SignalBadge, SuggestedPrices } from "@/components/SignalBadge";
 import { ar } from "@/lib/ar";
 import { formatMoney, formatPercent, formatPrice, formatRatio } from "@/lib/liquidity";
+import { signedClass } from "@/lib/market-tone";
 import { type ScreenerRow } from "@/lib/screener";
 
 export function StockSignalCard({
@@ -16,9 +17,6 @@ export function StockSignalCard({
   onSelect?: (symbol: string) => void;
   onRemove?: (symbol: string) => void;
 }) {
-  const positive = row.net_flow > 0;
-  const negative = row.net_flow < 0;
-
   return (
     <article
       className={`rounded-2xl border p-4 transition ${
@@ -56,17 +54,12 @@ export function StockSignalCard({
         <p dir="ltr" className="font-mono text-xl text-zinc-100">
           {formatPrice(row.price || null)}
         </p>
-        <p
-          dir="ltr"
-          className={`text-sm ${row.change_percent >= 0 ? "text-emerald-400" : "text-rose-400"}`}
-        >
+        <p dir="ltr" className={`text-sm ${signedClass(row.change_percent)}`}>
           {formatPercent(row.change_percent)}
         </p>
       </div>
 
-      <p
-        className={`mt-2 text-sm ${positive ? "text-emerald-400" : negative ? "text-rose-400" : "text-zinc-400"}`}
-      >
+      <p className={`mt-2 text-sm ${signedClass(row.net_flow)}`}>
         {ar.netFlow}{" "}
         <span dir="ltr" className="font-mono">
           {formatMoney(row.net_flow)}
