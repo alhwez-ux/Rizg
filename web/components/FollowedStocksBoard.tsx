@@ -31,6 +31,7 @@ import { isTasiLiveSession } from "@/lib/tasiClock";
 export interface FollowedCompany {
   symbol: string;
   symbolName: string;
+  nameLocked?: boolean;
 }
 
 const CELL = "px-1 py-1.5 text-center align-middle text-[12px]";
@@ -253,7 +254,9 @@ function FollowedStockRow({
   }, [company.symbol, report?.last_price]);
   useEffect(() => () => clearRadarShownPrice(company.symbol), [company.symbol]);
 
-  const name = shortCompanyName(displayCompanyTitle(company.symbol, company.symbolName) || company.symbolName || company.symbol);
+  const name = company.nameLocked
+    ? company.symbolName.trim()
+    : shortCompanyName(displayCompanyTitle(company.symbol, company.symbolName) || company.symbolName || company.symbol);
   const pending = loading && !report;
   const dash = pending ? "…" : "—";
   const openPrice = shownOpen(company.symbol, report);
@@ -304,7 +307,12 @@ function FollowedStockRow({
       className="cursor-pointer transition hover:bg-sky-500/10 focus-visible:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
     >
       <td className={CELL}>
-        <span data-company-mark={rowMark} className="text-[12px] font-bold text-zinc-50">
+        <span
+          data-company-mark={rowMark}
+          data-name-locked={company.nameLocked ? "1" : undefined}
+          className={`text-[12px] font-bold text-zinc-50 ${company.nameLocked ? "break-words" : ""}`}
+          title={name}
+        >
           {name}
         </span>
       </td>

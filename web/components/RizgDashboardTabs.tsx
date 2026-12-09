@@ -58,7 +58,9 @@ import { holdDisplayedRows, nextDisplayWake, type HeldRow } from "@/lib/radarHol
 import type { UnderWatchRow } from "@/lib/underWatch";
 import { parseShariahFilter, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { SHARIAH_ASSIGNMENTS_EVENT, syncShariahAssignments } from "@/lib/shariahAssignments";
+import { CatalogueAddForm } from "@/components/CatalogueAddForm";
 import { FollowedStocksBoard } from "@/components/FollowedStocksBoard";
+import { CATALOGUE_ADDITIONS_EVENT, catalogueNameLocked, prepareCatalogueAdditions, removeCatalogueAddition } from "@/lib/catalogueAdditions";
 import { catalogueCompanies, type CatalogueFilter } from "@/lib/stockCatalogue";
 import { useTasiTone } from "@/hooks/useTasiTone";
 import { useDashboardVisibility } from "@/hooks/useDashboardVisibility";
@@ -325,7 +327,13 @@ function DashboardShell() {
     void syncShariahAssignments();
     const refresh = () => setShariahTick((value) => value + 1);
     window.addEventListener(SHARIAH_ASSIGNMENTS_EVENT, refresh);
-    return () => window.removeEventListener(SHARIAH_ASSIGNMENTS_EVENT, refresh);
+    window.addEventListener(CATALOGUE_ADDITIONS_EVENT, refresh);
+    prepareCatalogueAdditions();
+    refresh();
+    return () => {
+      window.removeEventListener(SHARIAH_ASSIGNMENTS_EVENT, refresh);
+      window.removeEventListener(CATALOGUE_ADDITIONS_EVENT, refresh);
+    };
   }, []);
   const { rows: dividendRows, hint: dividendHint, asOf: dividendAsOf, error: dividendError, loading: dividendLoading } =
     useDividends(shariahFilter === "pure");
@@ -342,6 +350,7 @@ function DashboardShell() {
   const [catalogueHidden, setCatalogueHidden] = useState<Set<string>>(() => new Set());
   const hideCatalogue = useCallback((symbol: string) => {
     const ticker = symbol.trim().toUpperCase();
+    removeCatalogueAddition(ticker);
     setCatalogueHidden((current) => {
       if (current.has(ticker)) return current;
       const next = new Set(current);
@@ -353,7 +362,11 @@ function DashboardShell() {
     () =>
       catalogueCompanies(undefined, catalogueFilter)
         .filter((item) => !catalogueHidden.has(item.symbol))
-        .map((item) => ({ symbol: item.symbol, symbolName: item.name })),
+        .map((item) => ({
+          symbol: item.symbol,
+          symbolName: item.name,
+          nameLocked: catalogueNameLocked(item.symbol),
+        })),
     [catalogueFilter, catalogueHidden, shariahTick],
   );
   const visibleRadarCards = useMemo(
@@ -893,6 +906,7 @@ function DashboardShell() {
                 </button>
               ))}
             </div>
+            <CatalogueAddForm onAdded={() => setCatalogueFilter("all")} />
             <FollowedStocksBoard
               companies={catalogueRows}
               emptyLabel={ar.catalogueEmpty}

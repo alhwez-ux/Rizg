@@ -67,6 +67,7 @@ export function statusFromLists(
 }
 
 export async function publishShariahAssignment(symbol: string, status: ComplianceStatusLabel, name?: string | null): Promise<void> {
+  if (typeof window === "undefined") return;
   try {
     await apiFetch("/api/v1/compliance/assignments", {
       method: "POST",

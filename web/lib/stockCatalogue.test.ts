@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { addCatalogueCompany, removeCatalogueAddition } from "./catalogueAdditions";
 import { writeUserShariah } from "./shariahAssignments";
 import { catalogueBand, catalogueCompanies } from "./stockCatalogue";
 
@@ -39,5 +40,50 @@ assert.equal(catalogueCompanies(undefined, "permissible").some((row) => row.symb
 assert.equal(catalogueCompanies(undefined, "mixed").some((row) => row.symbol === "2222"), true);
 assert.equal(catalogueCompanies(undefined, "mixed").some((row) => row.symbol === "1120"), false);
 assert.equal(catalogueCompanies(undefined, "mixed").some((row) => row.symbol === "1010"), false);
+
+const added = addCatalogueCompany({ symbol: "٧٧٧١", name: "  شركة   الاختبار  ", status: "MIXED" });
+assert.equal(added.ok, true);
+if (added.ok) {
+  assert.equal(added.symbol, "7771");
+  assert.equal(added.name, "شركة الاختبار");
+  assert.equal(added.classificationSaved, true);
+}
+assert.equal(catalogueCompanies().find((row) => row.symbol === "7771")?.name, "شركة الاختبار");
+assert.equal(catalogueCompanies(undefined, "mixed").some((row) => row.symbol === "7771"), true);
+assert.equal(catalogueCompanies(undefined, "pure").some((row) => row.symbol === "7771"), false);
+assert.equal(catalogueCompanies(undefined, "permissible").some((row) => row.symbol === "7771"), false);
+
+const permissible = addCatalogueCompany({ symbol: "7775", name: "مباحة تجريبية", status: "PERMISSIBLE" });
+assert.equal(permissible.ok, true);
+assert.equal(catalogueCompanies(undefined, "pure").some((row) => row.symbol === "7775"), true);
+assert.equal(catalogueCompanies(undefined, "permissible").some((row) => row.symbol === "7775"), true);
+assert.equal(catalogueCompanies().find((row) => row.symbol === "7775")?.name, "مباحة تجريبية");
+
+const kept = addCatalogueCompany({ symbol: "1120", name: "راجحي المثبت", status: "MIXED" });
+assert.equal(kept.ok, true);
+if (kept.ok) assert.equal(kept.classificationSaved, false);
+assert.equal(catalogueCompanies().find((row) => row.symbol === "1120")?.name, "راجحي المثبت");
+assert.equal(catalogueCompanies(undefined, "pure").some((row) => row.symbol === "1120"), true);
+assert.equal(catalogueCompanies(undefined, "mixed").some((row) => row.symbol === "1120"), false);
+
+assert.equal(addCatalogueCompany({ symbol: "1010", name: "الرياض", status: "PURE" }).ok, false);
+assert.equal(addCatalogueCompany({ symbol: "4701", name: "الخبير", status: "PURE" }).ok, false);
+assert.equal(addCatalogueCompany({ symbol: "7772", name: "صندوق النمو", status: "PURE" }).ok, false);
+assert.equal(addCatalogueCompany({ symbol: "7773", name: "صكوك الرياض", status: "MIXED" }).ok, false);
+assert.equal(addCatalogueCompany({ symbol: "5999", name: "سندات", status: "PURE" }).ok, false);
+assert.equal(catalogueCompanies().some((row) => row.symbol === "7772"), false);
+assert.equal(catalogueCompanies().some((row) => row.name.includes("صندوق")), false);
+
+removeCatalogueAddition("7771");
+removeCatalogueAddition("7775");
+removeCatalogueAddition("1120");
+assert.equal(catalogueCompanies().some((row) => row.symbol === "7771"), false);
+assert.equal(catalogueCompanies().find((row) => row.symbol === "1120")?.name.includes("راجحي المثبت"), false);
+
+const ordered = catalogueCompanies();
+assert.deepEqual(
+  ordered.map((row) => row.symbol),
+  [...ordered].map((row) => row.symbol).sort((left, right) => left.localeCompare(right)),
+);
 
 console.log("stock catalogue ok");
