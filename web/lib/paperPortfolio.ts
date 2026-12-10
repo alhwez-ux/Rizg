@@ -4,9 +4,10 @@ export const DEFAULT_CAPITAL = 100_000;
 export const GIFT_SOURCE = "هدية رزق";
 export const ADVISOR_SOURCE = "المستشار الذكي";
 export const CLOSE_SOURCE = "توصيات بعد الإغلاق";
+export const PREOPEN_SOURCE = "توصيات ما قبل الافتتاح";
 export const FOLLOWED_SOURCE = "أسهم المتابعة";
 
-export const PAPER_SOURCES = [GIFT_SOURCE, ADVISOR_SOURCE, CLOSE_SOURCE, FOLLOWED_SOURCE, "دخول آمن", "انطلاقة لحظية", "ارتداد"] as const;
+export const PAPER_SOURCES = [GIFT_SOURCE, ADVISOR_SOURCE, CLOSE_SOURCE, PREOPEN_SOURCE, FOLLOWED_SOURCE, "دخول آمن", "انطلاقة لحظية", "ارتداد"] as const;
 export type PaperSource = (typeof PAPER_SOURCES)[number];
 
 export interface PaperPosition {
@@ -311,6 +312,33 @@ export interface TaggedBuy extends PlannedGiftBuy {
 }
 
 export type CloseBuyStatus = GiftBuyStatus | "unmet";
+
+export interface PreopenPick {
+  symbol: string;
+  name: string;
+  price: number;
+  accumulation: boolean;
+}
+
+/** Buy only the pre-open names already marked as early accumulation. */
+export function planPreopenBuys(input: {
+  picks: PreopenPick[];
+  cash: number;
+  allocation: number | null;
+  openSymbols: string[];
+}): { status: CloseBuyStatus; orders: TaggedBuy[] } {
+  const listed = input.picks.filter((pick) => tradableName(pick.symbol, pick.name) && pick.price > 0);
+  if (listed.length === 0) return { status: "none", orders: [] };
+  const ready = listed.filter((pick) => pick.accumulation);
+  if (ready.length === 0) return { status: "unmet", orders: [] };
+  const plan = planGiftBuys({
+    picks: ready.map((pick) => ({ symbol: pick.symbol, name: pick.name, price: pick.price })),
+    cash: input.cash,
+    allocation: input.allocation,
+    openSymbols: input.openSymbols,
+  });
+  return { status: plan.status, orders: plan.orders };
+}
 
 /** Buy only the picks the close scan already marked as a breakout after a retest. */
 export function planCloseBuys(input: {

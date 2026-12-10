@@ -48,6 +48,11 @@ export function isPostCloseSession(moment: Date = new Date()): boolean {
   return phase === "closed" || phase === "weekend";
 }
 
+/** The 09:30–10:00 Asia/Riyadh auction, when pre-open recommendations are the active book. */
+export function isPreOpenSession(moment: Date = new Date()): boolean {
+  return tasiSessionPhase(moment) === "preopen";
+}
+
 export function recommendationsNavLabel(moment: Date = new Date()): "توصيات ما قبل الافتتاح" | "توصيات الاغلاق" {
   return tasiSessionPhase(moment) === "preopen" ? "توصيات ما قبل الافتتاح" : "توصيات الاغلاق";
 }

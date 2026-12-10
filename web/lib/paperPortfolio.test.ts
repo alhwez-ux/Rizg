@@ -13,6 +13,7 @@ import {
   marketValue,
   planAdvisorBuys,
   planCloseBuys,
+  planPreopenBuys,
   planGiftBuys,
   planPercentBuys,
   totalPnl,
@@ -166,6 +167,25 @@ assert.equal(dropped.positions.length, sold.positions.length);
 assert.equal(availableCash(dropped), availableCash(sold) - sold.closed[0]!.realized);
 assert.equal(removeClosedTrade(dropped, "missing"), dropped);
 assert.equal(planCloseBuys({ picks: closePicks, cash: 10, allocation: null, openSymbols: [] }).status, "cash");
+
+const preopenPicks = [
+  { symbol: "1120", name: "الراجحي", price: 80, accumulation: true },
+  { symbol: "2010", name: "سابك", price: 60, accumulation: false },
+  { symbol: "4701", name: "صندوق الخبير", price: 10, accumulation: true },
+  { symbol: "7771", name: "صكوك", price: 100, accumulation: true },
+];
+const preopenPlan = planPreopenBuys({ picks: preopenPicks, cash: 10_000, allocation: 1_000, openSymbols: [] });
+assert.equal(preopenPlan.status, "ok");
+assert.deepEqual(preopenPlan.orders.map((order) => order.symbol), ["1120"]);
+const preopenUnmet = planPreopenBuys({
+  picks: [{ symbol: "2010", name: "سابك", price: 60, accumulation: false }],
+  cash: 10_000,
+  allocation: 1_000,
+  openSymbols: [],
+});
+assert.equal(preopenUnmet.status, "unmet");
+const preopenBook = applyTaggedBuys(emptyBook(10_000), preopenPlan.orders, "توصيات ما قبل الافتتاح", new Date("2026-12-08T06:40:00Z"));
+assert.equal(preopenBook.positions[0]?.source, "توصيات ما قبل الافتتاح");
 
 const percentPlan = planPercentBuys({
   picks: [
