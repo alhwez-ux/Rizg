@@ -83,7 +83,7 @@ assert.equal(discoverCapturePhase(new Date("2026-12-08T06:40:00.000Z")), "preope
 assert.equal(discoverCapturePhase(tuesdayOpen), "open30");
 assert.equal(discoverCapturePhase(tuesdayLate), null);
 assert.equal(discoverSessionLive(tuesdayLate), true);
-assert.equal(discoverSessionLive(tuesdayClose), false);
+assert.equal(discoverSessionLive(tuesdayClose), true);
 
 const captured = pinsFromPreopen(
   [
@@ -119,10 +119,34 @@ const flow = pinsFromScreener(
 );
 assert.equal(flow.buys[0]?.symbol, "1120");
 assert.equal(flow.sells[0]?.symbol, "2222");
+const byLiquidity = pinsFromScreener(
+  [
+    screener({ symbol: "1120", entry_signal: true, net_flow: 9_000_000, buy_volume: 100, inflow: 100 }),
+    screener({ symbol: "2222", name: "أرامكو", entry_signal: true, net_flow: 50, buy_volume: 10, inflow: 4_000_000 }),
+    screener({ symbol: "1211", exit_signal: true, net_flow: -20, sell_volume: 10, outflow: 3_000_000 }),
+    screener({ symbol: "2010", exit_signal: true, net_flow: -8_000_000, sell_volume: 900, outflow: 400 }),
+  ],
+  "all",
+);
+assert.deepEqual(byLiquidity.buys.map((row) => row.symbol), ["2222", "1120"]);
+assert.deepEqual(byLiquidity.sells.map((row) => row.symbol), ["1211", "2010"]);
+const byBook = pinsFromPreopen(
+  [
+    preopen({ symbol: "2222", signal_kind: "accumulation", score: 4, buy_volume: 80, sell_volume: 10 }),
+    preopen({ symbol: "1120", signal_kind: "accumulation", score: 0.2, buy_volume: 1_500, sell_volume: 20 }),
+    preopen({ symbol: "1211", signal_kind: "distribution", score: -0.2, sell_volume: 2_000, buy_volume: 30 }),
+    preopen({ symbol: "2010", signal_kind: "distribution", score: -3, sell_volume: 120, buy_volume: 10 }),
+  ],
+  "all",
+);
+assert.deepEqual(byBook.buys.map((row) => row.symbol), ["1120", "2222"]);
+assert.deepEqual(byBook.sells.map((row) => row.symbol), ["1211", "2010"]);
 assert.equal(flow.buys.some((row) => row.name.includes("صندوق")), false);
 
 const day = "2026-12-08";
 const pinned = pinDiscover(null, day, captured, true, true);
+const afterClose = pinDiscover(pinned, day, { buys: [], sells: [] }, false, discoverSessionLive(tuesdayClose));
+assert.deepEqual(afterClose.buys.map((row) => row.symbol), ["1120", "2222"]);
 const later = pinDiscover(pinned, day, { buys: [], sells: [] }, false, true);
 assert.deepEqual(later.buys.map((row) => row.symbol), ["1120", "2222"]);
 const flipped = pinDiscover(later, day, { buys: [], sells: [captured.buys[1]!] }, true, true);

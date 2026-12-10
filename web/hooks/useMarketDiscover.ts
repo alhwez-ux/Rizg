@@ -27,21 +27,30 @@ const OPEN_POLL_MS = 12_000;
 
 function clearStaleDiscoverKeys(day: string) {
   const keep = discoverStorageKey(day);
-  const drop: string[] = [];
-  for (let index = 0; index < window.sessionStorage.length; index += 1) {
-    const key = window.sessionStorage.key(index);
-    if (key && (key === DISCOVER_STORAGE_KEY || (key.startsWith(`${DISCOVER_STORAGE_KEY}:`) && key !== keep))) {
-      drop.push(key);
+  const dropFrom = (storage: Storage) => {
+    const drop: string[] = [];
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (key && (key === DISCOVER_STORAGE_KEY || (key.startsWith(`${DISCOVER_STORAGE_KEY}:`) && key !== keep))) {
+        drop.push(key);
+      }
     }
-  }
-  drop.forEach((key) => window.sessionStorage.removeItem(key));
+    drop.forEach((key) => storage.removeItem(key));
+  };
+  dropFrom(window.sessionStorage);
+  dropFrom(window.localStorage);
+}
+
+function storedRaw(day: string): string | null {
+  const key = discoverStorageKey(day);
+  return window.localStorage.getItem(key) ?? window.sessionStorage.getItem(key);
 }
 
 function readStored(day: string, live: boolean): DiscoverBook {
   if (typeof window === "undefined") return emptyDiscoverBook(day);
   try {
     clearStaleDiscoverKeys(day);
-    return readDiscoverBook(window.sessionStorage.getItem(discoverStorageKey(day)), day, live);
+    return readDiscoverBook(storedRaw(day), day, live);
   } catch {
     return emptyDiscoverBook(day);
   }
@@ -51,8 +60,15 @@ function writeStored(book: DiscoverBook, live: boolean) {
   if (typeof window === "undefined") return;
   try {
     clearStaleDiscoverKeys(book.day);
-    if (!live) window.sessionStorage.removeItem(discoverStorageKey(book.day));
-    else window.sessionStorage.setItem(discoverStorageKey(book.day), JSON.stringify(book));
+    const key = discoverStorageKey(book.day);
+    if (!live) {
+      window.localStorage.removeItem(key);
+      window.sessionStorage.removeItem(key);
+      return;
+    }
+    const raw = JSON.stringify(book);
+    window.localStorage.setItem(key, raw);
+    window.sessionStorage.removeItem(key);
   } catch {
     /* private mode keeps the in-memory pins for this view */
   }

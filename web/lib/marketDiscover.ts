@@ -52,10 +52,10 @@ export function discoverCapturePhase(moment: Date = new Date()): "preopen" | "op
   return minutes < 10 * 60 + 30 ? "open30" : null;
 }
 
-/** Pins stay through the close auction and drop once the session is over. */
+/** The day's pins stay up after the close until the trading date changes. */
 export function discoverSessionLive(moment: Date = new Date()): boolean {
-  const phase = tasiSessionPhase(moment);
-  return phase === "preopen" || phase === "open" || phase === "auction";
+  void moment;
+  return true;
 }
 
 function allowed(symbol: string, name: string, filter: ShariahFilter): boolean {
@@ -75,7 +75,8 @@ export function pinsFromPreopen(rows: PreOpenRow[], filter: ShariahFilter): { bu
     const buySide = row.signal_kind === "accumulation" && row.score > 0;
     const sellSide = row.signal_kind === "distribution" && row.score < 0;
     if (!buySide && !sellSide) continue;
-    const strength = buySide ? Math.max(row.buy_volume, row.score) : Math.max(row.sell_volume, Math.abs(row.score));
+    const flow = buySide ? row.buy_volume : row.sell_volume;
+    const strength = flow > 0 ? flow : Math.abs(row.score);
     if (!(strength > 0)) continue;
     const pin: DiscoverPin = {
       symbol: row.symbol,
@@ -105,7 +106,9 @@ export function pinsFromScreener(rows: ScreenerRow[], filter: ShariahFilter): { 
     const buySide = row.entry_signal && !row.exit_signal && row.net_flow > 0;
     const sellSide = row.exit_signal && !row.entry_signal && row.net_flow < 0;
     if (!buySide && !sellSide) continue;
-    const strength = buySide ? Math.max(row.buy_volume, row.net_flow) : Math.max(row.sell_volume, Math.abs(row.net_flow));
+    const inflow = row.inflow > 0 ? row.inflow : Math.max(row.buy_volume, row.net_flow);
+    const outflow = row.outflow > 0 ? row.outflow : Math.max(row.sell_volume, Math.abs(row.net_flow));
+    const strength = buySide ? inflow : outflow;
     if (!(strength > 0)) continue;
     seen.add(row.symbol);
     const pin: DiscoverPin = {
