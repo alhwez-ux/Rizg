@@ -28,7 +28,9 @@ import {
   planAdvisorBuys,
   planCloseBuys,
   planPreopenBuys,
+  planSurgeBuys,
   PREOPEN_SOURCE,
+  SURGE_SOURCE,
   planGiftBuys,
   planPercentBuys,
   readAdvisorOrders,
@@ -38,11 +40,13 @@ import {
   winRate,
   type ClosePick,
   type PreopenPick,
+  type SurgePick,
   type PaperBook,
 } from "@/lib/paperPortfolio";
 import { fetchPreOpenScan, type PreOpenRow } from "@/lib/preopen";
+import { collectSurgeQuotes } from "@/lib/notifications";
 import { fetchMarketRecommendations, type MarketRecommendation } from "@/lib/recommendations";
-import { isPostCloseSession, isPreOpenSession } from "@/lib/tasiClock";
+import { isPostCloseSession, isPreOpenSession, isSurgeSession } from "@/lib/tasiClock";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { signedClass } from "@/lib/market-tone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
@@ -107,6 +111,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   const [chosen, setChosen] = useState<string[]>([]);
   const [closeRows, setCloseRows] = useState<ClosePick[]>([]);
   const [preopenRows, setPreopenRows] = useState<PreopenPick[]>([]);
+  const [surgeRows, setSurgeRows] = useState<SurgePick[]>([]);
   const { isConnected } = useConnectionGuard();
   const symbols = useMemo(() => book.positions.map((item) => item.symbol), [book.positions]);
   const quoteSymbols = useMemo(
@@ -331,6 +336,41 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     }
   };
 
+  const buySurge = async () => {
+    setBusy(true);
+    setNote("");
+    try {
+      if (!isSurgeSession()) {
+        setSurgeRows([]);
+        setNote(ar.portfolioSurgeWait);
+        return;
+      }
+      const picks = (await collectSurgeQuotes())
+        .map((pick) => ({ ...pick, name: shortCompanyName(pick.name) }))
+        .filter((pick) => allowedName(pick.symbol, pick.name, shariahFilter));
+      setSurgeRows(picks);
+      const typed = Number(allocation.replace(/,/g, ""));
+      const plan = planSurgeBuys({
+        picks,
+        cash,
+        allocation: Number.isFinite(typed) && typed > 0 ? typed : null,
+        openSymbols: book.positions.map((item) => item.symbol),
+      });
+      if (plan.status === "none") setNote(ar.portfolioSurgeNone);
+      else if (plan.status === "cash") setNote(ar.portfolioSurgeCash);
+      else if (plan.status === "open") setNote(ar.portfolioSurgeOpen);
+      else {
+        setBook((current) => applyTaggedBuys(current, plan.orders, SURGE_SOURCE));
+        setNote(`${ar.portfolioSurgeOk} ${plan.orders.length}`);
+      }
+    } catch {
+      setSurgeRows([]);
+      setNote(ar.portfolioSurgeNone);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const buyFollowed = () => {
     setNote("");
     const bookNames = followed.filter((item) => allowedName(item.symbol, item.symbolName, shariahFilter));
@@ -465,6 +505,14 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
           <button
             type="button"
             disabled={busy}
+            onClick={() => void buySurge()}
+            className="max-w-full whitespace-normal rounded-xl bg-cyan-600 px-3 py-2 text-center text-sm font-bold text-white disabled:opacity-60"
+          >
+            {ar.portfolioSurgeBuy}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
             onClick={buyFollowed}
             className="max-w-full whitespace-normal rounded-xl bg-teal-700 px-3 py-2 text-center text-sm font-bold text-white disabled:opacity-60"
           >
@@ -509,6 +557,18 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                 <span className={`shrink-0 rounded-full px-2 py-0.5 font-bold ${pick.accumulation ? "num-up" : "text-zinc-400"}`}>
                   {pick.accumulation ? ar.portfolioPreopenMet : ar.portfolioPreopenMiss}
                 </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {surgeRows.length ? (
+          <ul className="mt-2 max-h-36 space-y-1 overflow-y-auto">
+            {surgeRows.map((pick) => (
+              <li key={pick.symbol} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="min-w-0 break-words text-zinc-100">
+                  {shortCompanyName(pick.name)} <span dir="ltr" className="font-mono text-zinc-400">{pick.symbol}</span>
+                </span>
+                <span className="shrink-0 rounded-full px-2 py-0.5 font-bold num-up">{ar.portfolioSurgeMet}</span>
               </li>
             ))}
           </ul>

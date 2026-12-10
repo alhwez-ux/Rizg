@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { alertCompanyTarget, alertMessageLine, parseLiveAlert } from "./notifications";
+import { alertCompanyTarget, alertMessageLine, parseLiveAlert, parseSurgeQuotes } from "./notifications";
 
 const surge = {
   id: "surge-2222-1764759720",
@@ -73,5 +73,15 @@ assert.equal(
   parseLiveAlert({ ...bare, id: "entry-sukuk", symbol: "1120", name: "صكوك الراجحي", message: "صكوك الراجحي" }),
   null,
 );
+
+const quotes = parseSurgeQuotes([
+  { kind: "surge", symbol: "2222", name: "أرامكو السعودية", last_price: 27.4 },
+  { kind: "surge", symbol: "2222", name: "أرامكو السعودية", last_price: 28 },
+  { kind: "trap", symbol: "1120", name: "الراجحي", last_price: 80 },
+  { kind: "surge", symbol: "1010", name: "الرياض", last_price: 20 },
+  { kind: "surge", symbol: "4701", name: "صندوق الخبير", last_price: 10 },
+  { kind: "surge", symbol: "2010", name: "سابك", last_price: 0 },
+]);
+assert.deepEqual(quotes, [{ symbol: "2222", name: "أرامكو السعودية", price: 27.4 }]);
 
 console.log("alert timestamp checks passed");

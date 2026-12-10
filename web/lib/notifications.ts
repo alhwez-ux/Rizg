@@ -104,6 +104,7 @@ export interface LiveAlertRow {
   message?: string;
   at?: string;
   rank?: number;
+  last_price?: number | string | null;
 }
 
 export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Date()): MarketAlert | null {
@@ -146,6 +147,36 @@ export function parseLiveAlerts(rows: LiveAlertRow[] | null | undefined, now: ()
     return left.symbol.localeCompare(right.symbol);
   });
   return alerts;
+}
+
+export interface SurgeQuote {
+  symbol: string;
+  name: string;
+  price: number;
+}
+
+/** Names the alert feed is currently marking as انطلاقة لحظية, at the published last price. */
+export function parseSurgeQuotes(rows: LiveAlertRow[] | null | undefined): SurgeQuote[] {
+  const quotes: SurgeQuote[] = [];
+  const seen = new Set<string>();
+  for (const row of rows ?? []) {
+    if (!row || row.kind !== "surge") continue;
+    const symbol = String(row.symbol || "").trim().toUpperCase();
+    const name = String(row.name || symbol);
+    const price = Number(row.last_price);
+    if (!/^\d{4}$/.test(symbol) || !(price > 0) || seen.has(symbol)) continue;
+    if (isBlockedSymbol(symbol, null, name) || name.includes("صندوق")) continue;
+    seen.add(symbol);
+    quotes.push({ symbol, name, price });
+  }
+  return quotes;
+}
+
+export async function collectSurgeQuotes(): Promise<SurgeQuote[]> {
+  const response = await apiFetch("/api/v1/tickchart/alerts");
+  const payload = (await response.json().catch(() => null)) as { data?: LiveAlertRow[] } | null;
+  if (!response.ok || !payload) return [];
+  return parseSurgeQuotes(payload.data);
 }
 
 export async function collectLiveAlerts(): Promise<MarketAlert[]> {

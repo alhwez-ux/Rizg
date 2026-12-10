@@ -53,6 +53,12 @@ export function isPreOpenSession(moment: Date = new Date()): boolean {
   return tasiSessionPhase(moment) === "preopen";
 }
 
+/** Pre-open, continuous trading, and the closing auction — the window that publishes انطلاقة لحظية. */
+export function isSurgeSession(moment: Date = new Date()): boolean {
+  const phase = tasiSessionPhase(moment);
+  return phase === "preopen" || phase === "open" || phase === "auction";
+}
+
 export function recommendationsNavLabel(moment: Date = new Date()): "توصيات ما قبل الافتتاح" | "توصيات الاغلاق" {
   return tasiSessionPhase(moment) === "preopen" ? "توصيات ما قبل الافتتاح" : "توصيات الاغلاق";
 }

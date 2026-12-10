@@ -14,6 +14,7 @@ import {
   planAdvisorBuys,
   planCloseBuys,
   planPreopenBuys,
+  planSurgeBuys,
   planGiftBuys,
   planPercentBuys,
   totalPnl,
@@ -186,6 +187,23 @@ const preopenUnmet = planPreopenBuys({
 assert.equal(preopenUnmet.status, "unmet");
 const preopenBook = applyTaggedBuys(emptyBook(10_000), preopenPlan.orders, "توصيات ما قبل الافتتاح", new Date("2026-12-08T06:40:00Z"));
 assert.equal(preopenBook.positions[0]?.source, "توصيات ما قبل الافتتاح");
+
+const surgePlan = planSurgeBuys({
+  picks: [
+    { symbol: "2222", name: "أرامكو", price: 27.4 },
+    { symbol: "4701", name: "صندوق الخبير", price: 10 },
+    { symbol: "7771", name: "صكوك", price: 100 },
+  ],
+  cash: 10_000,
+  allocation: 1_000,
+  openSymbols: [],
+});
+assert.equal(surgePlan.status, "ok");
+assert.deepEqual(surgePlan.orders.map((order) => order.symbol), ["2222"]);
+assert.equal(surgePlan.orders[0]?.price, 27.4);
+const surgeBook = applyTaggedBuys(emptyBook(10_000), surgePlan.orders, "انطلاقة لحظية", new Date("2026-12-08T08:00:00Z"));
+assert.equal(surgeBook.positions[0]?.source, "انطلاقة لحظية");
+assert.equal(planSurgeBuys({ picks: [], cash: 10_000, allocation: null, openSymbols: [] }).status, "none");
 
 const percentPlan = planPercentBuys({
   picks: [

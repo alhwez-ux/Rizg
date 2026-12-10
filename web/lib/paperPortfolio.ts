@@ -5,9 +5,10 @@ export const GIFT_SOURCE = "هدية رزق";
 export const ADVISOR_SOURCE = "المستشار الذكي";
 export const CLOSE_SOURCE = "توصيات بعد الإغلاق";
 export const PREOPEN_SOURCE = "توصيات ما قبل الافتتاح";
+export const SURGE_SOURCE = "انطلاقة لحظية";
 export const FOLLOWED_SOURCE = "أسهم المتابعة";
 
-export const PAPER_SOURCES = [GIFT_SOURCE, ADVISOR_SOURCE, CLOSE_SOURCE, PREOPEN_SOURCE, FOLLOWED_SOURCE, "دخول آمن", "انطلاقة لحظية", "ارتداد"] as const;
+export const PAPER_SOURCES = [GIFT_SOURCE, ADVISOR_SOURCE, CLOSE_SOURCE, PREOPEN_SOURCE, FOLLOWED_SOURCE, "دخول آمن", SURGE_SOURCE, "ارتداد"] as const;
 export type PaperSource = (typeof PAPER_SOURCES)[number];
 
 export interface PaperPosition {
@@ -333,6 +334,30 @@ export function planPreopenBuys(input: {
   if (ready.length === 0) return { status: "unmet", orders: [] };
   const plan = planGiftBuys({
     picks: ready.map((pick) => ({ symbol: pick.symbol, name: pick.name, price: pick.price })),
+    cash: input.cash,
+    allocation: input.allocation,
+    openSymbols: input.openSymbols,
+  });
+  return { status: plan.status, orders: plan.orders };
+}
+
+export interface SurgePick {
+  symbol: string;
+  name: string;
+  price: number;
+}
+
+/** Buy the names the live tape already marked as an intraday launch. */
+export function planSurgeBuys(input: {
+  picks: SurgePick[];
+  cash: number;
+  allocation: number | null;
+  openSymbols: string[];
+}): { status: GiftBuyStatus; orders: TaggedBuy[] } {
+  const listed = input.picks.filter((pick) => tradableName(pick.symbol, pick.name) && pick.price > 0);
+  if (listed.length === 0) return { status: "none", orders: [] };
+  const plan = planGiftBuys({
+    picks: listed.map((pick) => ({ symbol: pick.symbol, name: pick.name, price: pick.price })),
     cash: input.cash,
     allocation: input.allocation,
     openSymbols: input.openSymbols,
