@@ -3,10 +3,10 @@
 The print must be a fresh break above the opening price, or above VWAP when the
 open is missing. Only the extension off that reference is capped, so a gap in the
 day-change figure cannot veto the first push through the open. A session whose
-high has already traveled a multi-percent range is not an onset. The opening margin is the gate: the last price must be at least 1.15% above the
-open. Volume, whether missing or large, neither blocks that push nor promotes a
-smaller drift. A spike that has been given back, a clear downtrend without
-follow-through, or a tape that is distributing is not an onset.
+high has already traveled a multi-percent range is not an onset. Volume never decides the alert. The print has to be a real lift off the open
+that is still holding the session high. A down or choppy cloud only qualifies
+when that follow-through is intact. A fade off the high, a dip back through the
+open, or a distributing tape is not an onset. A one-tick wiggle is ignored.
 """
 
 from __future__ import annotations
@@ -18,16 +18,18 @@ from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import classified_status, company_name_for, is_debt_instrument, is_prohibited, shariah_label
 from app.services.tasi_clock import TASI_TZ
 
-ONSET_MIN = 1.15
-ONSET_MAX = 2.50
+# Ignores a one-tick wiggle. It is not the line that separates the session's real lifts.
+MICRO_PUSH = 0.35
 STRETCHED_RANGE = 2.5
-# Share of the open-to-high spike that, once given back, is an upper-wick rejection.
+# Share of the open-to-high lift given back. Past this the print is no longer at the strength.
+HOLD_GIVEBACK = 0.22
+# A down or choppy cloud must still be sitting on that strength.
+WEAK_FOLLOW_GIVEBACK = 0.12
 WICK_REJECT_SHARE = 0.50
-# A down cloud that has already handed back this much of the spike is not follow-through.
-DOWN_GIVEBACK_SHARE = 0.35
-# Buy share below this, when both flow legs are published, is distribution rather than a breakout.
 DISTRIBUTION_SHARE = 0.46
+_UP_TRENDS = {"up", "صاعد", "bullish"}
 _DOWN_TRENDS = {"down", "هابط", "bearish"}
+_CHOP_TRENDS = {"range", "تذبذب", "chop", "mixed"}
 COOLDOWN_SECONDS = 15 * 60
 
 SURGE_TITLE = "انطلاقة لحظية"
@@ -121,10 +123,12 @@ def _onset_extension(row: dict[str, Any], price: float) -> float | None:
     if reference is None or price <= reference:
         return None
     extension = (price - reference) / reference * 100.0
-    if extension < ONSET_MIN or extension >= ONSET_MAX:
+    if extension < MICRO_PUSH:
         return None
-    high = _positive(row.get("session_high") if row.get("session_high") not in (None, "") else row.get("high"))
-    if high is not None and (high - reference) / reference * 100.0 >= STRETCHED_RANGE:
+    high = _session_high(row)
+    if high is None or high + 1e-9 < price:
+        return None
+    if (high - reference) / reference * 100.0 >= STRETCHED_RANGE:
         return None
     return extension
 
@@ -144,11 +148,19 @@ def _break_reference(row: dict[str, Any], price: float) -> float | None:
     return price / (1.0 + change / 100.0)
 
 
-def _is_downtrend(row: dict[str, Any]) -> bool:
+def _cloud(row: dict[str, Any]) -> str:
     raw = row.get("ichimoku_trend")
     if raw in (None, ""):
         raw = row.get("ichimoku")
-    return str(raw or "").strip().lower() in _DOWN_TRENDS
+    return str(raw or "").strip().lower()
+
+
+def _session_high(row: dict[str, Any]) -> float | None:
+    return _positive(row.get("session_high") if row.get("session_high") not in (None, "") else row.get("high"))
+
+
+def _session_low(row: dict[str, Any]) -> float | None:
+    return _positive(row.get("session_low") if row.get("session_low") not in (None, "") else row.get("low"))
 
 
 def _relative_volume(row: dict[str, Any]) -> float | None:
@@ -171,17 +183,23 @@ def _relative_volume(row: dict[str, Any]) -> float | None:
 
 
 def _failed_breakout(row: dict[str, Any], price: float) -> bool:
-    """Upper-wick rejection or a published sell-side tape. A held print is kept."""
+    """Fade off the high, a lost open, or a published sell-side tape."""
 
     reference = _break_reference(row, price)
-    high = _positive(row.get("session_high") if row.get("session_high") not in (None, "") else row.get("high"))
-    if reference is not None and high is not None and high > reference and high >= price:
+    high = _session_high(row)
+    low = _session_low(row)
+    trend = _cloud(row)
+    weak_cloud = trend in _DOWN_TRENDS or trend in _CHOP_TRENDS
+    if reference is not None and low is not None and low < reference:
+        if weak_cloud or trend not in _UP_TRENDS:
+            return True
+    if reference is not None and high is not None and high > reference and high + 1e-9 >= price:
         advance = high - reference
         if advance > 0:
             giveback = (high - price) / advance
-            if giveback >= WICK_REJECT_SHARE:
+            if giveback >= WICK_REJECT_SHARE or giveback >= HOLD_GIVEBACK:
                 return True
-            if _is_downtrend(row) and giveback >= DOWN_GIVEBACK_SHARE:
+            if weak_cloud and giveback >= WEAK_FOLLOW_GIVEBACK:
                 return True
     legs = _published_flow(row)
     if legs is None:

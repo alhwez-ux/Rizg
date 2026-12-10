@@ -2572,6 +2572,13 @@ class TickChartFeed:
                 high = live_high
         if high is not None and high > 0:
             quote["session_high"] = high
+        low = _json_number(stored.get("low"))
+        if tape_matches:
+            live_low = _json_number(live.get("session_low"))
+            if live_low is not None and live_low > 0 and (low is None or live_low < low):
+                low = live_low
+        if low is not None and low > 0:
+            quote["session_low"] = low
         if tape_matches:
             for key in (
                 "inflow",

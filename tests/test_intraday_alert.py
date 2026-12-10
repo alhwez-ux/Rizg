@@ -32,7 +32,7 @@ def test_the_trigger_waits_for_the_break_and_rejects_a_move_that_already_stretch
     assert classify_intraday_surge(_row(change=0.06, volume_ratio=4.0)) is None
     assert classify_intraday_surge(_row(change=0.12, volume_ratio=4.0)) is None
     assert classify_intraday_surge(_row(change=0.91, volume_ratio=8.0)) is None
-    assert classify_intraday_surge(_row(change=1.75, volume_ratio=4.0)) is not None
+    assert classify_intraday_surge(_row(change=1.75, volume_ratio=4.0)) is None
     assert classify_intraday_surge(_row(change=3.4, volume_ratio=4.0)) is None
     assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.04)) is None
     assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.05)) is None
@@ -101,19 +101,19 @@ def test_missing_block_and_flow_fields_still_use_the_volume_baseline() -> None:
     assert notice["name"] == company_name_for("1150")
 
 
-def test_a_buy_flow_surge_does_not_promote_a_sub_threshold_drift() -> None:
+def test_a_held_lift_does_not_need_volume_or_a_fixed_percent_wall() -> None:
     notice = classify_intraday_surge(
         {
             "symbol": "2222",
             "last_price": 26.90,
             "session_open": 26.70,
             "session_high": 26.90,
-            "change_percent": 0.75,
-            "institutional_inflow": 80,
-            "institutional_outflow": 20,
+            "session_low": 26.70,
+            "ichimoku_trend": "up",
         }
     )
-    assert notice is None
+    assert notice is not None
+    assert notice["liquidity_kind"] == "momentum"
 
     assert (
         classify_intraday_surge(
@@ -152,7 +152,8 @@ def test_flow_fallback_uses_a_directional_reading_only_when_the_tape_omitted_the
             "avg_volume": 100_000,
         }
     )
-    assert notice is None
+    assert notice is not None
+    assert notice["liquidity_kind"] == "momentum"
 
 
 def test_maharah_style_push_above_the_open_is_not_blocked_by_quiet_volume() -> None:
@@ -191,7 +192,8 @@ def test_maharah_style_push_above_the_open_is_not_blocked_by_quiet_volume() -> N
             "name": "مهارة",
             "last_price": 3.13,
             "session_open": 3.10,
-            "session_high": 3.13,
+            "session_low": 3.10,
+            "session_high": 3.14,
             "ichimoku_trend": "down",
             "volume_ratio": 4.0,
         }
@@ -207,7 +209,7 @@ def test_maharah_style_push_above_the_open_is_not_blocked_by_quiet_volume() -> N
                 "volume_ratio": 0.4,
             }
         )
-        is None
+        is not None
     )
     gate = SurgeCooldown()
     start = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc)
@@ -261,6 +263,7 @@ def test_today_comparison_keeps_americana_and_drops_the_sub_one_percent_names() 
             "symbol": "6015",
             "last_price": 2.69,
             "session_open": 2.64,
+            "session_low": 2.64,
             "session_high": 2.69,
             "ichimoku_trend": "up",
         }
@@ -276,7 +279,8 @@ def test_today_comparison_keeps_americana_and_drops_the_sub_one_percent_names() 
                 "symbol": "1831",
                 "last_price": 3.13,
                 "session_open": 3.10,
-                "session_high": 3.13,
+                "session_low": 3.10,
+                "session_high": 3.14,
                 "ichimoku_trend": "هابط",
                 "volume_ratio": 6,
             }
@@ -289,13 +293,25 @@ def test_today_comparison_keeps_americana_and_drops_the_sub_one_percent_names() 
                 "symbol": "1120",
                 "last_price": 61.10,
                 "session_open": 60.55,
-                "session_high": 61.10,
-                "ichimoku_trend": "range",
+                "session_low": 60.45,
+                "session_high": 61.15,
+                "ichimoku_trend": "تذبذب",
                 "volume_ratio": 5,
             }
         )
         is None
     )
+    same_size_but_held = classify_intraday_surge(
+        {
+            "symbol": "1120",
+            "last_price": 61.10,
+            "session_open": 60.55,
+            "session_low": 60.55,
+            "session_high": 61.10,
+            "ichimoku_trend": "صاعد",
+        }
+    )
+    assert same_size_but_held is not None
     faded = classify_intraday_surge(
         {
             "symbol": "1831",
