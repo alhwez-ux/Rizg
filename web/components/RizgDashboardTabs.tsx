@@ -38,6 +38,7 @@ import { PaperPortfolioCard } from "@/components/PaperPortfolioCard";
 import { SmartAdvisorCard } from "@/components/SmartAdvisorCard";
 import { CorrectionRadarCard } from "@/components/CorrectionRadarCard";
 import { IntradayScalpCard } from "@/components/IntradayScalpCard";
+import { ReversalRadarCard } from "@/components/ReversalRadarCard";
 import { DigitalDesk } from "@/components/DigitalDesk";
 import NotificationCenter from "./NotificationCenter";
 import { useAnalystConsensus } from "@/hooks/useAnalystConsensus";
@@ -77,6 +78,7 @@ type RailId =
   | "radar"
   | "expectedRatios"
   | "scalp"
+  | "reversal"
   | "correction"
   | "analysts"
   | "consensus"
@@ -116,6 +118,7 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "radar", icon: "📡" },
   { id: "expectedRatios", icon: "📈" },
   { id: "scalp", icon: "⚡" },
+  { id: "reversal", icon: "↺" },
   { id: "correction", icon: "🔔" },
   { id: "analysts", icon: "👁" },
   { id: "consensus", icon: "⭐" },
@@ -148,6 +151,8 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
       return visible.expectedRatios;
     case "scalp":
       return visible.toolScalp;
+    case "reversal":
+      return visible.toolReversal;
     case "correction":
       return visible.toolCorrection;
     case "analysts":
@@ -191,6 +196,8 @@ function railLabel(id: RailId, recoLabel: string): string {
       return ar.railExpected;
     case "scalp":
       return ar.railScalp;
+    case "reversal":
+      return ar.railReversal;
     case "correction":
       return ar.railCorrection;
     case "analysts":
@@ -229,6 +236,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "advisor" || tab === "advisor") return "advisor";
   if (section === "followed" || tab === "followed") return "followed";
   if (section === "catalogue") return "catalogue";
+  if (section === "reversal") return "reversal";
   if (section === "radar" || tab === "radar") return "radar";
   if (section === "flow") return "flow";
   if (tab === "daily") return "daily";
@@ -876,6 +884,11 @@ function DashboardShell() {
         {!watchOpen && focus === "scalp" && visible.toolScalp ? (
           <PanelBoundary>
             <IntradayScalpCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
+          </PanelBoundary>
+        ) : null}
+        {!watchOpen && focus === "reversal" && visible.toolReversal ? (
+          <PanelBoundary>
+            <ReversalRadarCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
         ) : null}
 
