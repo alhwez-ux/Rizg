@@ -193,13 +193,24 @@ def test_maharah_style_push_above_the_open_is_not_blocked_by_quiet_volume() -> N
     )
     assert bare is not None
     assert bare["liquidity_kind"] == "momentum"
+    early = classify_intraday_surge(
+        {
+            "symbol": "1831",
+            "last_price": 3.132,
+            "session_open": 3.10,
+            "session_high": 3.132,
+            "volume_ratio": 0.4,
+        }
+    )
+    assert early is not None
+    assert early["change_percent"] == 1.03
     assert (
         classify_intraday_surge(
             {
                 "symbol": "1831",
-                "last_price": 3.136,
+                "last_price": 3.12,
                 "session_open": 3.10,
-                "session_high": 3.136,
+                "session_high": 3.12,
                 "volume_ratio": 0.4,
             }
         )
@@ -211,6 +222,44 @@ def test_maharah_style_push_above_the_open_is_not_blocked_by_quiet_volume() -> N
     assert opened is not None
     gate.release("1831")
     assert gate.admit(notice, start + timedelta(minutes=30)) is None
+
+
+def test_a_wick_or_distribution_is_not_an_intraday_launch() -> None:
+    assert (
+        classify_intraday_surge(
+            {
+                "symbol": "1831",
+                "last_price": 3.125,
+                "session_open": 3.10,
+                "session_high": 3.16,
+                "volume_ratio": 4.0,
+            }
+        )
+        is None
+    )
+    held = classify_intraday_surge(
+        {
+            "symbol": "1831",
+            "last_price": 3.14,
+            "session_open": 3.10,
+            "session_high": 3.15,
+            "volume_ratio": 0.4,
+        }
+    )
+    assert held is not None
+    assert (
+        classify_intraday_surge(
+            {
+                "symbol": "1831",
+                "last_price": 3.14,
+                "session_open": 3.10,
+                "session_high": 3.14,
+                "inflow": 20,
+                "outflow": 80,
+            }
+        )
+        is None
+    )
 
 
 def test_prohibited_funds_and_debt_names_never_alert() -> None:

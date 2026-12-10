@@ -5,8 +5,10 @@ open is missing. Only the extension off that reference is capped, so a gap in th
 day-change figure cannot veto the first push through the open. A session whose
 high has already traveled a multi-percent range is not an onset. The opening
 margin and the liquidity gate sit at the start of the move, and a buy-side flow
-reading still qualifies when the block tape is empty. A clear push of 1.2% or
-more off the open is not vetoed by a quiet or missing volume multiple.
+reading still qualifies when the block tape is empty. A held push of about 1%
+or more off the open is not vetoed by a quiet or missing volume multiple.
+A spike that has already been given back, or a tape that is clearly distributing,
+is not an onset.
 """
 
 from __future__ import annotations
@@ -23,8 +25,12 @@ ONSET_MAX = 1.75
 STRETCHED_RANGE = 2.5
 MIN_RVOL = 1.05
 FLOW_SHARE_MIN = 0.54
-# A push of this size off the open is the onset itself. Quiet or missing volume must not veto it.
-MOMENTUM_OPEN_PCT = 1.20
+# A held push of this size off the open is the onset. Quiet or missing volume must not veto it.
+MOMENTUM_OPEN_PCT = 1.00
+# Share of the open-to-high spike that, once given back, is an upper-wick rejection.
+WICK_REJECT_SHARE = 0.50
+# Buy share below this, when both flow legs are published, is distribution rather than a breakout.
+DISTRIBUTION_SHARE = 0.46
 COOLDOWN_SECONDS = 15 * 60
 
 SURGE_TITLE = "انطلاقة لحظية"
@@ -49,10 +55,10 @@ def classify_intraday_surge(row: dict[str, Any] | None) -> dict[str, Any] | None
     if price is None or "صندوق" in raw_name or "صندوق" in sector:
         return None
     change = _onset_extension(row, price)
-    if change is None:
+    if change is None or _failed_breakout(row, price):
         return None
     multiple, kind = _elevated_liquidity(row)
-    if kind is None and change < MOMENTUM_OPEN_PCT:
+    if kind is None and change + 1e-9 < MOMENTUM_OPEN_PCT:
         return None
     if kind is None:
         kind = "momentum"
@@ -179,8 +185,40 @@ def _relative_volume(row: dict[str, Any]) -> float | None:
     return round(max(candidates), 4)
 
 
+def _failed_breakout(row: dict[str, Any], price: float) -> bool:
+    """Upper-wick rejection or a published sell-side tape. A held print is kept."""
+
+    reference = _break_reference(row, price)
+    high = _positive(row.get("session_high") if row.get("session_high") not in (None, "") else row.get("high"))
+    if reference is not None and high is not None and high > reference and high >= price:
+        advance = high - reference
+        if advance > 0 and (high - price) / advance >= WICK_REJECT_SHARE:
+            return True
+    legs = _published_flow(row)
+    if legs is None:
+        return False
+    inflow, outflow = legs
+    total = inflow + outflow
+    if total <= 0:
+        return False
+    return inflow / total < DISTRIBUTION_SHARE
+
+
 def _positive_flow_surge(row: dict[str, Any]) -> bool:
     """Buy-side surge from published flow legs. A bare net number is not a surge."""
+
+    legs = _published_flow(row)
+    if legs is None:
+        return False
+    inflow, outflow = legs
+    total = inflow + outflow
+    if total <= 0 or inflow - outflow <= 0:
+        return False
+    return (inflow / total) + 1e-9 >= FLOW_SHARE_MIN
+
+
+def _published_flow(row: dict[str, Any]) -> tuple[float, float] | None:
+    """Buy and sell legs when the tape published them. A bare net number stays out."""
 
     inflow = _number(row.get("inflow"))
     outflow = _number(row.get("outflow"))
@@ -191,15 +229,12 @@ def _positive_flow_surge(row: dict[str, Any]) -> bool:
         retail_out = _number(row.get("retail_outflow"))
         parts = (inst_in, inst_out, retail_in, retail_out)
         if not any(part is not None for part in parts):
-            return False
+            return None
         inflow = max(0.0, inst_in or 0.0) + max(0.0, retail_in or 0.0)
         outflow = max(0.0, inst_out or 0.0) + max(0.0, retail_out or 0.0)
     if inflow is None or outflow is None:
-        return False
-    total = max(0.0, inflow) + max(0.0, outflow)
-    if total <= 0 or inflow - outflow <= 0:
-        return False
-    return (max(0.0, inflow) / total) + 1e-9 >= FLOW_SHARE_MIN
+        return None
+    return max(0.0, inflow), max(0.0, outflow)
 
 
 def _listed_name(symbol: str, raw: str) -> str:
