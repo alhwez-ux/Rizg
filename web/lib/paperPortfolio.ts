@@ -1,5 +1,3 @@
-import { advisorTradeLevels } from "./smartAdvisor";
-
 export const PAPER_KEY = "rizg-paper-portfolio";
 export const ADVISOR_ORDERS_KEY = "rizg-advisor-orders";
 export const DEFAULT_CAPITAL = 100_000;
@@ -213,43 +211,6 @@ function tradableName(symbol: string, name: string): boolean {
   return /^\d{4}$/.test(symbol.trim().toUpperCase()) && symbol.trim() !== "4701" && !name.includes("صندوق") && !/صكوك|سندات|sukuk|bonds?/i.test(name);
 }
 
-function aboveEntry(entry: number, price: number | undefined): boolean {
-  return price != null && Number.isFinite(price) && price > entry;
-}
-
-function belowEntry(entry: number, price: number | undefined): boolean {
-  return price != null && Number.isFinite(price) && price > 0 && price < entry;
-}
-
-/** Keep a published advisor or close plan. Fill a missing pair from the advisor rule.
- * A stop that remains after the first target is sold is left without a new target.
- */
-function withAdvisorLevels(position: PaperPosition): PaperPosition {
-  const entry = position.entryPrice;
-  if (!(entry > 0)) return position;
-  const hasTarget = aboveEntry(entry, position.targetPrice);
-  const hasStop = belowEntry(entry, position.stopPrice);
-  if (hasTarget && hasStop) return position;
-  if (hasStop && position.targetPrice == null) return position;
-  const levels = advisorTradeLevels(entry);
-  if (!levels) return position;
-  return {
-    ...position,
-    targetPrice: hasTarget ? position.targetPrice : levels.target,
-    stopPrice: hasStop ? position.stopPrice : levels.stop,
-  };
-}
-
-export function attachAdvisorLevels(book: PaperBook): PaperBook {
-  let changed = false;
-  const positions = book.positions.map((position) => {
-    const next = withAdvisorLevels(position);
-    if (next !== position) changed = true;
-    return next;
-  });
-  return changed ? { ...book, positions } : book;
-}
-
 export function planAdvisorBuys(input: {
   orders: AdvisorBuyOrder[];
   cash: number;
@@ -294,7 +255,7 @@ export function applyAdvisorBuys(book: PaperBook, orders: AdvisorBuyOrder[], now
     })),
     ...book.positions,
   ];
-  return attachAdvisorLevels({ ...book, positions });
+  return { ...book, positions };
 }
 
 export function writeAdvisorOrders(orders: AdvisorBuyOrder[]): void {
@@ -451,7 +412,7 @@ export function applyTaggedBuys(book: PaperBook, orders: TaggedBuy[], source: st
     })),
     ...book.positions,
   ];
-  return attachAdvisorLevels({ ...book, positions });
+  return { ...book, positions };
 }
 
 /** Add one more lot, including a company that is already open. An empty budget buys a single share. */
@@ -479,11 +440,11 @@ export function readStoredBook(): PaperBook {
     const raw = JSON.parse(window.localStorage.getItem(PAPER_KEY) || "null") as Partial<PaperBook> | null;
     if (!raw || typeof raw !== "object") return emptyBook();
     const capital = Number(raw.capital);
-    return attachAdvisorLevels({
+    return {
       capital: Number.isFinite(capital) && capital > 0 ? capital : DEFAULT_CAPITAL,
       positions: Array.isArray(raw.positions) ? raw.positions.filter((item) => item && item.id && item.symbol) : [],
       closed: Array.isArray(raw.closed) ? raw.closed.filter((item) => item && item.id && item.symbol) : [],
-    });
+    };
   } catch {
     return emptyBook();
   }
@@ -517,7 +478,7 @@ export function applyGiftBuys(book: PaperBook, orders: PlannedGiftBuy[], now = n
     })),
     ...book.positions,
   ];
-  return attachAdvisorLevels({ ...book, positions });
+  return { ...book, positions };
 }
 
 /** Drop one open company and return its cost to cash. Does not record a sale. */
