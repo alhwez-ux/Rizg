@@ -134,6 +134,45 @@ assert.notEqual(
 assert.equal(followedGuidance({ ichimoku_trend: "up", ichimoku_signal: "give" }), "مراقبة");
 assert.equal(
   followedGuidance({
+    signal: "neutral",
+    change_percent: 1.89,
+    last_price: 20.97,
+    book_open: 20.59,
+    session_low: 20.59,
+    session_high: 21.04,
+    ichimoku_trend: "up",
+    ichimoku_signal: "give",
+  }),
+  "دخول آمن",
+);
+assert.equal(
+  followedGuidance({
+    signal: "neutral",
+    change_percent: 0.52,
+    last_price: 26.88,
+    book_open: 26.74,
+    session_low: 26.62,
+    session_high: 26.88,
+    ichimoku_trend: "up",
+    ichimoku_signal: "give",
+  }),
+  "دخول حذر",
+);
+assert.equal(
+  followedGuidance({
+    signal: "neutral",
+    change_percent: 0.05,
+    last_price: 20.6,
+    book_open: 20.59,
+    session_low: 20.59,
+    session_high: 20.61,
+    ichimoku_trend: "up",
+    ichimoku_signal: "give",
+  }),
+  "دخول حذر",
+);
+assert.equal(
+  followedGuidance({
     change_percent: -0.4,
     last_price: 18,
     vwap: 19,

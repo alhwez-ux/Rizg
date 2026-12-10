@@ -32,8 +32,12 @@ export interface GuidanceReading {
   suggested_entry?: number | null;
   /** Published target. Read only; it does not change the vote counts. */
   target_price?: number | null;
+  session_open?: number | null;
+  book_open?: number | null;
   session_high?: number | null;
   book_high?: number | null;
+  session_low?: number | null;
+  book_low?: number | null;
 }
 
 /**
@@ -83,26 +87,49 @@ function cloudVote(report: GuidanceReading): Vote {
 }
 
 /**
- * Published entry is the level that had to break. Safe entry needs price still
- * above that level, still short of the published target, and not a wick back
- * through the break. Vote counts are left untouched.
+ * Safe entry when a published break is still being held on the way to its target.
+ * Either the quoted plan is holding above its entry, or the cloud breakout is
+ * holding above the open without a failed pullback. Vote counts stay as they are.
  */
 function confirmedBreakoutTowardTarget(report: GuidanceReading): boolean {
   if (report.exit || report.signal === "exit" || report.signal === "trap") return false;
   if (ichimokuTone(report) === "down") return false;
+  const change = finite(report.change_percent);
+  if (change != null && change < 0) return false;
+  return heldPlanBreakout(report) || heldCloudBreakout(report);
+}
+
+function heldPlanBreakout(report: GuidanceReading): boolean {
   const price = finite(report.last_price);
   const level = finite(report.suggested_entry);
   const target = finite(report.target_price);
   if (price == null || level == null || target == null) return false;
   if (!(target > price && price > level && level > 0)) return false;
   if ((price - level) / level < 0.0015) return false;
-  const change = finite(report.change_percent);
-  if (change != null && change < 0) return false;
   const high = finite(report.session_high) ?? finite(report.book_high);
   if (high != null && high > level && high >= price) {
     const span = high - level;
     if (span > 0 && (high - price) / span >= 0.5) return false;
   }
+  return true;
+}
+
+function heldCloudBreakout(report: GuidanceReading): boolean {
+  const signal = report.ichimoku_signal;
+  if (signal !== "entry" && signal !== "give") return false;
+  if (ichimokuTone(report) !== "up") return false;
+  const price = finite(report.last_price);
+  const open = finite(report.session_open) ?? finite(report.book_open);
+  const high = finite(report.session_high) ?? finite(report.book_high);
+  const low = finite(report.session_low) ?? finite(report.book_low);
+  if (price == null || open == null || high == null || low == null) return false;
+  if (!(price > open && high >= price && low > 0)) return false;
+  if (low < open * (1 - 1e-4)) return false;
+  if ((price - open) / open < 0.0015) return false;
+  const span = high - open;
+  if (!(span > 0) || (high - price) / span >= 0.5) return false;
+  const target = finite(report.target_price);
+  if (target != null && !(price < target)) return false;
   return true;
 }
 
