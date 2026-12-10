@@ -2520,6 +2520,9 @@ class TickChartFeed:
         change = self._quotes.session_change(ticker, shown)
         if change is None and _same_price(live.get("last_price"), shown):
             change = _json_number(live.get("change_percent"))
+        opened = _json_number(stored.get("open"))
+        if change is None and opened is not None and opened > 0:
+            change = ((shown - opened) / opened) * 100.0
         if change is None:
             previous = _json_number(stored.get("prev_close"))
             session_day = str(stored.get("session_date") or "")[:10]
@@ -2554,7 +2557,6 @@ class TickChartFeed:
         tape_matches = tape_price is None or _same_price(tape_price, shown)
         if tape_matches and live.get("volume_ratio") is not None:
             quote["volume_ratio"] = live.get("volume_ratio")
-        opened = _json_number(stored.get("open"))
         if opened is not None and opened > 0:
             quote["session_open"] = opened
         high = _json_number(stored.get("high"))

@@ -5,7 +5,8 @@ open is missing. Only the extension off that reference is capped, so a gap in th
 day-change figure cannot veto the first push through the open. A session whose
 high has already traveled a multi-percent range is not an onset. The opening
 margin and the liquidity gate sit at the start of the move, and a buy-side flow
-reading still qualifies when the block tape is empty.
+reading still qualifies when the block tape is empty. A clear push of 1.2% or
+more off the open is not vetoed by a quiet or missing volume multiple.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ ONSET_MAX = 1.75
 STRETCHED_RANGE = 2.5
 MIN_RVOL = 1.05
 FLOW_SHARE_MIN = 0.54
+# A push of this size off the open is the onset itself. Quiet or missing volume must not veto it.
+MOMENTUM_OPEN_PCT = 1.20
 COOLDOWN_SECONDS = 15 * 60
 
 SURGE_TITLE = "انطلاقة لحظية"
@@ -49,13 +52,20 @@ def classify_intraday_surge(row: dict[str, Any] | None) -> dict[str, Any] | None
     if change is None:
         return None
     multiple, kind = _elevated_liquidity(row)
-    if kind is None:
+    if kind is None and change < MOMENTUM_OPEN_PCT:
         return None
+    if kind is None:
+        kind = "momentum"
     name = _listed_name(symbol, raw_name)
     if not name or name == symbol or "صندوق" in name:
         return None
     gain = f"+{change:.2f}%"
-    liquidity = f"سيولة {multiple:.2f}×" if kind == "rvol" and multiple is not None else "تدفق شرائي مرتفع"
+    if kind == "rvol" and multiple is not None:
+        liquidity = f"سيولة {multiple:.2f}×"
+    elif kind == "flow":
+        liquidity = "تدفق شرائي مرتفع"
+    else:
+        liquidity = "زخم فوق الافتتاح"
     return {
         "kind": "surge",
         "symbol": symbol,

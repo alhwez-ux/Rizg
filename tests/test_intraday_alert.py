@@ -163,6 +163,56 @@ def test_flow_fallback_uses_a_directional_reading_only_when_the_tape_omitted_the
     assert notice is None
 
 
+def test_maharah_style_push_above_the_open_is_not_blocked_by_quiet_volume() -> None:
+    notice = classify_intraday_surge(
+        {
+            "symbol": "1831",
+            "name": "مهارة",
+            "last_price": 3.14,
+            "session_open": 3.10,
+            "session_high": 3.14,
+            "change_percent": 1.29,
+            "volume_ratio": 0.4,
+        }
+    )
+    assert notice is not None
+    assert notice["symbol"] == "1831"
+    assert notice["name"] == company_name_for("1831")
+    assert notice["last_price"] == 3.14
+    assert notice["change_percent"] == 1.29
+    assert notice["liquidity_kind"] == "momentum"
+    assert "زخم فوق الافتتاح" in notice["message"]
+    assert "+1.29%" in notice["message"]
+    bare = classify_intraday_surge(
+        {
+            "symbol": "1831",
+            "last_price": 3.14,
+            "session_open": 3.10,
+            "session_high": 3.14,
+        }
+    )
+    assert bare is not None
+    assert bare["liquidity_kind"] == "momentum"
+    assert (
+        classify_intraday_surge(
+            {
+                "symbol": "1831",
+                "last_price": 3.136,
+                "session_open": 3.10,
+                "session_high": 3.136,
+                "volume_ratio": 0.4,
+            }
+        )
+        is None
+    )
+    gate = SurgeCooldown()
+    start = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc)
+    opened = gate.admit(notice, start)
+    assert opened is not None
+    gate.release("1831")
+    assert gate.admit(notice, start + timedelta(minutes=30)) is None
+
+
 def test_prohibited_funds_and_debt_names_never_alert() -> None:
     assert classify_intraday_surge(_row(symbol="1010")) is None
     assert classify_intraday_surge(_row(symbol="5274")) is None
