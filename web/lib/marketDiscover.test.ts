@@ -8,6 +8,7 @@ import {
   pinDiscover,
   pinsFromPreopen,
   pinsFromScreener,
+  discoverScanMatchesDay,
   readDiscoverBook,
   riyadhDay,
   type DiscoverBook,
@@ -135,6 +136,19 @@ const restored = readDiscoverBook(JSON.stringify(stored), day, true);
 assert.equal(restored.buys[0]?.symbol, "1120");
 assert.equal(readDiscoverBook(JSON.stringify(stored), day, false).buys.length, 0);
 assert.equal(readDiscoverBook(JSON.stringify(stored), "2026-12-09", true).buys.length, 0);
+assert.equal(discoverScanMatchesDay("2026-12-08T06:40:00.000Z", "2026-12-08"), true);
+assert.equal(discoverScanMatchesDay("2026-12-07T06:40:00.000Z", "2026-12-08"), false);
+assert.equal(discoverScanMatchesDay("", "2026-12-08"), false);
+const yesterdayBook: DiscoverBook = {
+  day: "2026-12-08",
+  buys: [{ symbol: "4001", name: "أمس", guidance: "مراقبة", strength: 9 }],
+  sells: [],
+};
+const freshDay = pinDiscover(yesterdayBook, "2026-12-09", captured, true, true);
+assert.equal(freshDay.day, "2026-12-09");
+assert.equal(freshDay.buys.some((row) => row.symbol === "4001"), false);
+assert.deepEqual(freshDay.buys.map((row) => row.symbol), ["1120", "2222"]);
+assert.equal(pinDiscover(yesterdayBook, "2026-12-09", { buys: [], sells: [] }, false, true).buys.length, 0);
 const kept = admitDiscover(flipped, day, captured, true);
 assert.equal(kept.buys.some((row) => row.symbol === "2222"), false);
 assert.equal(kept.sells.some((row) => row.symbol === "2222"), true);

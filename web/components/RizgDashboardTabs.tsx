@@ -417,7 +417,6 @@ function DashboardShell() {
     preopenPayload?.data,
     preopenPayload?.reading ?? "preopen",
     preopenPayload?.scanned_at ?? "",
-    Boolean(preopenPayload?.in_window),
     shariahFilter,
   );
   const [digital, setDigital] = useState(false);

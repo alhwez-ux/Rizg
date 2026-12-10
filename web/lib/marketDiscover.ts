@@ -22,6 +22,19 @@ export interface DiscoverBook {
   sells: DiscoverPin[];
 }
 
+export function discoverStorageKey(day: string): string {
+  return `${DISCOVER_STORAGE_KEY}:${day}`;
+}
+
+/** True only when the scan stamp falls on this trading session's Riyadh date. */
+export function discoverScanMatchesDay(scannedAt: string, day: string): boolean {
+  const stamp = scannedAt.trim();
+  if (!stamp) return false;
+  const parsed = new Date(stamp);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return riyadhDay(parsed) === day;
+}
+
 export function riyadhDay(moment: Date = new Date()): string {
   const riyadh = nowRiyadh(moment);
   const month = String(riyadh.getUTCMonth() + 1).padStart(2, "0");

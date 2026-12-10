@@ -30,9 +30,9 @@ function DiscoverList({ title, rows }: { title: string; rows: DiscoverPin[] }) {
           {rows.map((row) => (
             <li
               key={row.symbol}
-              className="flex min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl border border-white/10 bg-zinc-950/40 px-2 py-2"
+              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-xl border border-white/10 bg-zinc-950/40 px-2 py-2"
             >
-              <span className="max-w-full truncate text-sm font-semibold text-zinc-100">{shortCompanyName(row.name)}</span>
+              <span className="min-w-0 truncate text-sm font-semibold text-zinc-100">{shortCompanyName(row.name) || row.symbol}</span>
               <span className="font-mono text-xs text-zinc-300" dir="ltr">
                 {row.symbol}
               </span>

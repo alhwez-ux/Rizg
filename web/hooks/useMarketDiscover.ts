@@ -8,7 +8,9 @@ import {
   admitDiscover,
   DISCOVER_STORAGE_KEY,
   discoverCapturePhase,
+  discoverScanMatchesDay,
   discoverSessionLive,
+  discoverStorageKey,
   emptyDiscoverBook,
   pinDiscover,
   pinsFromPreopen,
@@ -23,10 +25,23 @@ import type { ShariahFilter } from "@/lib/shariah";
 
 const OPEN_POLL_MS = 12_000;
 
+function clearStaleDiscoverKeys(day: string) {
+  const keep = discoverStorageKey(day);
+  const drop: string[] = [];
+  for (let index = 0; index < window.sessionStorage.length; index += 1) {
+    const key = window.sessionStorage.key(index);
+    if (key && (key === DISCOVER_STORAGE_KEY || (key.startsWith(`${DISCOVER_STORAGE_KEY}:`) && key !== keep))) {
+      drop.push(key);
+    }
+  }
+  drop.forEach((key) => window.sessionStorage.removeItem(key));
+}
+
 function readStored(day: string, live: boolean): DiscoverBook {
   if (typeof window === "undefined") return emptyDiscoverBook(day);
   try {
-    return readDiscoverBook(window.sessionStorage.getItem(DISCOVER_STORAGE_KEY), day, live);
+    clearStaleDiscoverKeys(day);
+    return readDiscoverBook(window.sessionStorage.getItem(discoverStorageKey(day)), day, live);
   } catch {
     return emptyDiscoverBook(day);
   }
@@ -35,8 +50,9 @@ function readStored(day: string, live: boolean): DiscoverBook {
 function writeStored(book: DiscoverBook, live: boolean) {
   if (typeof window === "undefined") return;
   try {
-    if (!live) window.sessionStorage.removeItem(DISCOVER_STORAGE_KEY);
-    else window.sessionStorage.setItem(DISCOVER_STORAGE_KEY, JSON.stringify(book));
+    clearStaleDiscoverKeys(book.day);
+    if (!live) window.sessionStorage.removeItem(discoverStorageKey(book.day));
+    else window.sessionStorage.setItem(discoverStorageKey(book.day), JSON.stringify(book));
   } catch {
     /* private mode keeps the in-memory pins for this view */
   }
@@ -46,7 +62,6 @@ export function useMarketDiscover(
   rows: PreOpenRow[] | undefined,
   reading: "preopen" | "postclose",
   scannedAt: string,
-  inWindow: boolean,
   filter: ShariahFilter,
 ): DiscoverBook {
   const { isConnected } = useConnectionGuard();
@@ -99,10 +114,8 @@ export function useMarketDiscover(
       return;
     }
     let next = stored;
-    const scanDay = scannedAt ? riyadhDay(new Date(scannedAt)) : "";
-    const scanToday = inWindow || !scannedAt || scanDay === day;
     const list = rows ?? [];
-    if (reading === "preopen" && scanToday && list.length > 0) {
+    if (reading === "preopen" && discoverScanMatchesDay(scannedAt, day) && list.length > 0) {
       const incoming = pinsFromPreopen(list, filter);
       next = phase === "preopen" ? pinDiscover(next, day, incoming, true, true) : admitDiscover(next, day, incoming, true);
     }
@@ -111,7 +124,7 @@ export function useMarketDiscover(
     }
     writeStored(next, true);
     setBook(next);
-  }, [day, filter, inWindow, isConnected, live, phase, reading, rows, scannedAt, screener]);
+  }, [day, filter, isConnected, live, phase, reading, rows, scannedAt, screener]);
 
   return book;
 }
