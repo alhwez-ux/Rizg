@@ -2559,6 +2559,12 @@ class TickChartFeed:
             quote["volume_ratio"] = live.get("volume_ratio")
         if opened is not None and opened > 0:
             quote["session_open"] = opened
+        try:
+            cloud = self._ichimoku_fields(ticker, stored)
+        except Exception:
+            cloud = {}
+        if isinstance(cloud, dict) and cloud.get("ichimoku_trend"):
+            quote["ichimoku_trend"] = cloud.get("ichimoku_trend")
         high = _json_number(stored.get("high"))
         if tape_matches:
             live_high = _json_number(live.get("session_high"))

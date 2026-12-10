@@ -3,12 +3,10 @@
 The print must be a fresh break above the opening price, or above VWAP when the
 open is missing. Only the extension off that reference is capped, so a gap in the
 day-change figure cannot veto the first push through the open. A session whose
-high has already traveled a multi-percent range is not an onset. The opening
-margin and the liquidity gate sit at the start of the move, and a buy-side flow
-reading still qualifies when the block tape is empty. A held push of about 1%
-or more off the open is not vetoed by a quiet or missing volume multiple.
-A spike that has already been given back, or a tape that is clearly distributing,
-is not an onset.
+high has already traveled a multi-percent range is not an onset. The opening margin is the gate: the last price must be at least 1.15% above the
+open. Volume, whether missing or large, neither blocks that push nor promotes a
+smaller drift. A spike that has been given back, a clear downtrend without
+follow-through, or a tape that is distributing is not an onset.
 """
 
 from __future__ import annotations
@@ -20,17 +18,16 @@ from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import classified_status, company_name_for, is_debt_instrument, is_prohibited, shariah_label
 from app.services.tasi_clock import TASI_TZ
 
-ONSET_MIN = 0.10
-ONSET_MAX = 1.75
+ONSET_MIN = 1.15
+ONSET_MAX = 2.50
 STRETCHED_RANGE = 2.5
-MIN_RVOL = 1.05
-FLOW_SHARE_MIN = 0.54
-# A held push of this size off the open is the onset. Quiet or missing volume must not veto it.
-MOMENTUM_OPEN_PCT = 1.00
 # Share of the open-to-high spike that, once given back, is an upper-wick rejection.
 WICK_REJECT_SHARE = 0.50
+# A down cloud that has already handed back this much of the spike is not follow-through.
+DOWN_GIVEBACK_SHARE = 0.35
 # Buy share below this, when both flow legs are published, is distribution rather than a breakout.
 DISTRIBUTION_SHARE = 0.46
+_DOWN_TRENDS = {"down", "هابط", "bearish"}
 COOLDOWN_SECONDS = 15 * 60
 
 SURGE_TITLE = "انطلاقة لحظية"
@@ -57,21 +54,13 @@ def classify_intraday_surge(row: dict[str, Any] | None) -> dict[str, Any] | None
     change = _onset_extension(row, price)
     if change is None or _failed_breakout(row, price):
         return None
-    multiple, kind = _elevated_liquidity(row)
-    if kind is None and change + 1e-9 < MOMENTUM_OPEN_PCT:
-        return None
-    if kind is None:
-        kind = "momentum"
+    multiple = _relative_volume(row)
+    kind = "momentum"
     name = _listed_name(symbol, raw_name)
     if not name or name == symbol or "صندوق" in name:
         return None
     gain = f"+{change:.2f}%"
-    if kind == "rvol" and multiple is not None:
-        liquidity = f"سيولة {multiple:.2f}×"
-    elif kind == "flow":
-        liquidity = "تدفق شرائي مرتفع"
-    else:
-        liquidity = "زخم فوق الافتتاح"
+    liquidity = "زخم فوق الافتتاح"
     return {
         "kind": "surge",
         "symbol": symbol,
@@ -155,15 +144,11 @@ def _break_reference(row: dict[str, Any], price: float) -> float | None:
     return price / (1.0 + change / 100.0)
 
 
-def _elevated_liquidity(row: dict[str, Any]) -> tuple[float | None, str | None]:
-    """1.05x relative volume, or a buy-side flow surge when the block tape is not required."""
-
-    multiple = _relative_volume(row)
-    if multiple is not None and multiple >= MIN_RVOL:
-        return multiple, "rvol"
-    if _positive_flow_surge(row):
-        return multiple, "flow"
-    return multiple, None
+def _is_downtrend(row: dict[str, Any]) -> bool:
+    raw = row.get("ichimoku_trend")
+    if raw in (None, ""):
+        raw = row.get("ichimoku")
+    return str(raw or "").strip().lower() in _DOWN_TRENDS
 
 
 def _relative_volume(row: dict[str, Any]) -> float | None:
@@ -192,8 +177,12 @@ def _failed_breakout(row: dict[str, Any], price: float) -> bool:
     high = _positive(row.get("session_high") if row.get("session_high") not in (None, "") else row.get("high"))
     if reference is not None and high is not None and high > reference and high >= price:
         advance = high - reference
-        if advance > 0 and (high - price) / advance >= WICK_REJECT_SHARE:
-            return True
+        if advance > 0:
+            giveback = (high - price) / advance
+            if giveback >= WICK_REJECT_SHARE:
+                return True
+            if _is_downtrend(row) and giveback >= DOWN_GIVEBACK_SHARE:
+                return True
     legs = _published_flow(row)
     if legs is None:
         return False
@@ -202,19 +191,6 @@ def _failed_breakout(row: dict[str, Any], price: float) -> bool:
     if total <= 0:
         return False
     return inflow / total < DISTRIBUTION_SHARE
-
-
-def _positive_flow_surge(row: dict[str, Any]) -> bool:
-    """Buy-side surge from published flow legs. A bare net number is not a surge."""
-
-    legs = _published_flow(row)
-    if legs is None:
-        return False
-    inflow, outflow = legs
-    total = inflow + outflow
-    if total <= 0 or inflow - outflow <= 0:
-        return False
-    return (inflow / total) + 1e-9 >= FLOW_SHARE_MIN
 
 
 def _published_flow(row: dict[str, Any]) -> tuple[float, float] | None:

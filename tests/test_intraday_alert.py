@@ -9,34 +9,33 @@ def test_a_break_above_the_open_with_relative_volume_alerts_at_the_onset() -> No
         {
             "symbol": "1120",
             "name": "1120",
-            "last_price": 61.65,
-            "session_open": 61.20,
-            "session_high": 61.65,
-            "change_percent": 0.74,
-            "volume_ratio": 1.5,
-            "block_trades": 0,
+            "last_price": 61.40,
+            "session_open": 60.55,
+            "session_high": 61.40,
+            "change_percent": 1.40,
         }
     )
     assert notice is not None
     assert notice["name"] == company_name_for("1120")
     assert notice["name"] != "1120"
-    assert notice["last_price"] == 61.65
-    assert notice["change_percent"] == 0.74
-    assert notice["liquidity_kind"] == "rvol"
-    assert "+0.74%" in notice["message"]
-    assert "61.65" in notice["message"]
-    assert "1.50×" in notice["message"]
+    assert notice["last_price"] == 61.40
+    assert notice["change_percent"] == 1.40
+    assert notice["liquidity_kind"] == "momentum"
+    assert "+1.40%" in notice["message"]
+    assert "61.40" in notice["message"]
+    assert "زخم فوق الافتتاح" in notice["message"]
     assert notice["name"] in notice["message"]
     assert "(1120)" in notice["message"]
 
 
 def test_the_trigger_waits_for_the_break_and_rejects_a_move_that_already_stretched() -> None:
     assert classify_intraday_surge(_row(change=0.06, volume_ratio=4.0)) is None
-    assert classify_intraday_surge(_row(change=0.12, volume_ratio=4.0)) is not None
-    assert classify_intraday_surge(_row(change=1.75, volume_ratio=4.0)) is None
+    assert classify_intraday_surge(_row(change=0.12, volume_ratio=4.0)) is None
+    assert classify_intraday_surge(_row(change=0.91, volume_ratio=8.0)) is None
+    assert classify_intraday_surge(_row(change=1.75, volume_ratio=4.0)) is not None
     assert classify_intraday_surge(_row(change=3.4, volume_ratio=4.0)) is None
     assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.04)) is None
-    assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.05)) is not None
+    assert classify_intraday_surge(_row(change=0.8, volume_ratio=1.05)) is None
     assert (
         classify_intraday_surge(
             _row(last_price=61.10, session_open=61.20, session_high=61.20, change=0.8, volume_ratio=3)
@@ -77,15 +76,14 @@ def test_a_multi_percent_high_does_not_alert_after_the_move() -> None:
     fresh = classify_intraday_surge(
         {
             "symbol": "1120",
-            "last_price": 10.08,
+            "last_price": 10.16,
             "session_open": 10.0,
-            "session_high": 10.08,
-            "change_percent": 0.8,
-            "volume_ratio": 1.6,
+            "session_high": 10.16,
+            "change_percent": 1.6,
         }
     )
     assert fresh is not None
-    assert fresh["change_percent"] == 0.8
+    assert fresh["change_percent"] == 1.6
 
 
 def test_missing_block_and_flow_fields_still_use_the_volume_baseline() -> None:
@@ -93,19 +91,17 @@ def test_missing_block_and_flow_fields_still_use_the_volume_baseline() -> None:
         {
             "symbol": "1150",
             "last_price": 21.40,
-            "session_open": 21.22,
+            "session_open": 21.00,
             "session_high": 21.40,
-            "change_percent": 0.85,
-            "session_volume": 180_000,
-            "average_volume": 100_000,
+            "change_percent": 1.90,
         }
     )
     assert notice is not None
-    assert notice["liquidity_multiple"] == 1.8
+    assert notice["liquidity_kind"] == "momentum"
     assert notice["name"] == company_name_for("1150")
 
 
-def test_a_buy_flow_surge_qualifies_without_a_block_print_or_volume_ratio() -> None:
+def test_a_buy_flow_surge_does_not_promote_a_sub_threshold_drift() -> None:
     notice = classify_intraday_surge(
         {
             "symbol": "2222",
@@ -117,11 +113,7 @@ def test_a_buy_flow_surge_qualifies_without_a_block_print_or_volume_ratio() -> N
             "institutional_outflow": 20,
         }
     )
-    assert notice is not None
-    assert notice["liquidity_kind"] == "flow"
-    assert "تدفق شرائي مرتفع" in notice["message"]
-    assert notice["last_price"] == 26.90
-    assert notice["name"] == company_name_for("2222")
+    assert notice is None
 
     assert (
         classify_intraday_surge(
@@ -196,14 +188,15 @@ def test_maharah_style_push_above_the_open_is_not_blocked_by_quiet_volume() -> N
     early = classify_intraday_surge(
         {
             "symbol": "1831",
-            "last_price": 3.132,
+            "name": "مهارة",
+            "last_price": 3.13,
             "session_open": 3.10,
-            "session_high": 3.132,
-            "volume_ratio": 0.4,
+            "session_high": 3.13,
+            "ichimoku_trend": "down",
+            "volume_ratio": 4.0,
         }
     )
-    assert early is not None
-    assert early["change_percent"] == 1.03
+    assert early is None
     assert (
         classify_intraday_surge(
             {
@@ -262,6 +255,59 @@ def test_a_wick_or_distribution_is_not_an_intraday_launch() -> None:
     )
 
 
+def test_today_comparison_keeps_americana_and_drops_the_sub_one_percent_names() -> None:
+    americana = classify_intraday_surge(
+        {
+            "symbol": "6015",
+            "last_price": 2.69,
+            "session_open": 2.64,
+            "session_high": 2.69,
+            "ichimoku_trend": "up",
+        }
+    )
+    assert americana is not None
+    assert americana["symbol"] == "6015"
+    assert americana["name"] == company_name_for("6015")
+    assert americana["change_percent"] == 1.89
+    assert americana["liquidity_kind"] == "momentum"
+    assert (
+        classify_intraday_surge(
+            {
+                "symbol": "1831",
+                "last_price": 3.13,
+                "session_open": 3.10,
+                "session_high": 3.13,
+                "ichimoku_trend": "هابط",
+                "volume_ratio": 6,
+            }
+        )
+        is None
+    )
+    assert (
+        classify_intraday_surge(
+            {
+                "symbol": "1120",
+                "last_price": 61.10,
+                "session_open": 60.55,
+                "session_high": 61.10,
+                "ichimoku_trend": "range",
+                "volume_ratio": 5,
+            }
+        )
+        is None
+    )
+    faded = classify_intraday_surge(
+        {
+            "symbol": "1831",
+            "last_price": 3.136,
+            "session_open": 3.10,
+            "session_high": 3.16,
+            "ichimoku_trend": "down",
+        }
+    )
+    assert faded is None
+
+
 def test_prohibited_funds_and_debt_names_never_alert() -> None:
     assert classify_intraday_surge(_row(symbol="1010")) is None
     assert classify_intraday_surge(_row(symbol="5274")) is None
@@ -316,11 +362,10 @@ def test_a_pullback_does_not_reopen_the_surge_in_the_same_session() -> None:
 def _row(**overrides: object) -> dict:
     payload: dict[str, object] = {
         "symbol": "1120",
-        "last_price": 61.65,
-        "session_open": 61.20,
-        "session_high": 61.65,
-        "change_percent": 0.74,
-        "volume_ratio": 1.8,
+        "last_price": 60.90,
+        "session_open": 60.00,
+        "session_high": 60.90,
+        "change_percent": 1.5,
     }
     if "change" in overrides:
         payload["change_percent"] = overrides.pop("change")
