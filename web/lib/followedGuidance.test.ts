@@ -73,9 +73,32 @@ assert.equal(
     last_price: 21,
     suggested_entry: 20,
     target_price: 24,
+    session_high: 21.2,
     vwap: 19,
   }),
   "دخول آمن",
+);
+assert.equal(
+  followedGuidance({
+    signal: "neutral",
+    change_percent: 0.2,
+    last_price: 20.5,
+    suggested_entry: 20,
+    target_price: 24,
+    session_high: 22,
+  }),
+  "مراقبة",
+);
+assert.equal(
+  followedGuidance({
+    signal: "neutral",
+    change_percent: 0.4,
+    last_price: 21,
+    suggested_entry: 20,
+    target_price: 24,
+    ichimoku_trend: "down",
+  }),
+  "مراقبة",
 );
 assert.equal(
   followedGuidance({

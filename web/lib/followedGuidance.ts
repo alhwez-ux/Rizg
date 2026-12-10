@@ -32,6 +32,8 @@ export interface GuidanceReading {
   suggested_entry?: number | null;
   /** Published target. Read only; it does not change the vote counts. */
   target_price?: number | null;
+  session_high?: number | null;
+  book_high?: number | null;
 }
 
 /**
@@ -80,9 +82,14 @@ function cloudVote(report: GuidanceReading): Vote {
   return null;
 }
 
-/** Hold above the published breakout level while the published target is still ahead. */
+/**
+ * Published entry is the level that had to break. Safe entry needs price still
+ * above that level, still short of the published target, and not a wick back
+ * through the break. Vote counts are left untouched.
+ */
 function confirmedBreakoutTowardTarget(report: GuidanceReading): boolean {
   if (report.exit || report.signal === "exit" || report.signal === "trap") return false;
+  if (ichimokuTone(report) === "down") return false;
   const price = finite(report.last_price);
   const level = finite(report.suggested_entry);
   const target = finite(report.target_price);
@@ -90,8 +97,12 @@ function confirmedBreakoutTowardTarget(report: GuidanceReading): boolean {
   if (!(target > price && price > level && level > 0)) return false;
   if ((price - level) / level < 0.0015) return false;
   const change = finite(report.change_percent);
-  const path = sessionPath({ price, vwap: report.session_vwap ?? report.vwap });
-  if (change != null && change < 0 && path !== "up") return false;
+  if (change != null && change < 0) return false;
+  const high = finite(report.session_high) ?? finite(report.book_high);
+  if (high != null && high > level && high >= price) {
+    const span = high - level;
+    if (span > 0 && (high - price) / span >= 0.5) return false;
+  }
   return true;
 }
 
