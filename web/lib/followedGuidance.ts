@@ -28,6 +28,10 @@ export interface GuidanceReading {
   vwap?: number | null;
   ichimoku_trend?: LiveRadarReport["ichimoku_trend"];
   ichimoku_signal?: LiveRadarReport["ichimoku_signal"];
+  /** Published breakout level. Read only; it does not change the vote counts. */
+  suggested_entry?: number | null;
+  /** Published target. Read only; it does not change the vote counts. */
+  target_price?: number | null;
 }
 
 /**
@@ -76,6 +80,25 @@ function cloudVote(report: GuidanceReading): Vote {
   return null;
 }
 
+/** Hold above the published breakout level while the published target is still ahead. */
+function confirmedBreakoutTowardTarget(report: GuidanceReading): boolean {
+  if (report.exit || report.signal === "exit" || report.signal === "trap") return false;
+  const price = finite(report.last_price);
+  const level = finite(report.suggested_entry);
+  const target = finite(report.target_price);
+  if (price == null || level == null || target == null) return false;
+  if (!(target > price && price > level && level > 0)) return false;
+  if ((price - level) / level < 0.0015) return false;
+  const change = finite(report.change_percent);
+  const path = sessionPath({ price, vwap: report.session_vwap ?? report.vwap });
+  if (change != null && change < 0 && path !== "up") return false;
+  return true;
+}
+
+function finite(value: number | null | undefined): number | null {
+  return value != null && Number.isFinite(value) ? value : null;
+}
+
 function priceVote(report: GuidanceReading): Vote {
   const path = sessionPath({
     price: report.last_price,
@@ -100,6 +123,7 @@ export function followedGuidance(report: GuidanceReading | null): FollowedGuidan
   const bull = votes.filter((vote) => vote === 1).length;
   const bear = votes.filter((vote) => vote === -1).length;
   const agreed = votes.length > 0 && (bull === votes.length || bear === votes.length);
+  if (confirmedBreakoutTowardTarget(report)) return GUIDANCE_SAFE_ENTRY;
   if (agreed && bull >= 3 && flow === 1 && report.flow_verified) return GUIDANCE_SAFE_ENTRY;
   if (bull > bear && bull >= 2 && flow !== -1) return GUIDANCE_CAUTIOUS_ENTRY;
   if (agreed && bear >= 3 && flow === -1) return GUIDANCE_FULL_EXIT;

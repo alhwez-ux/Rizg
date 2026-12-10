@@ -66,6 +66,48 @@ assert.equal(
 assert.equal(followedGuidance(null), "مراقبة");
 assert.equal(followedGuidance({ signal: "neutral", change_percent: 0.2 }), "مراقبة");
 assert.equal(followedGuidance({ ...aligned, ichimoku_signal: "give" }), "دخول آمن");
+assert.equal(
+  followedGuidance({
+    signal: "neutral",
+    change_percent: 0.4,
+    last_price: 21,
+    suggested_entry: 20,
+    target_price: 24,
+    vwap: 19,
+  }),
+  "دخول آمن",
+);
+assert.equal(
+  followedGuidance({
+    signal: "neutral",
+    change_percent: 0.4,
+    last_price: 20.02,
+    suggested_entry: 20,
+    target_price: 24,
+  }),
+  "مراقبة",
+);
+assert.notEqual(
+  followedGuidance({
+    signal: "neutral",
+    change_percent: -0.4,
+    last_price: 19.8,
+    suggested_entry: 20,
+    target_price: 24,
+    vwap: 20.4,
+  }),
+  "دخول آمن",
+);
+assert.notEqual(
+  followedGuidance({
+    signal: "trap",
+    last_price: 21,
+    suggested_entry: 20,
+    target_price: 24,
+    change_percent: 0.6,
+  }),
+  "دخول آمن",
+);
 assert.equal(followedGuidance({ ichimoku_trend: "up", ichimoku_signal: "give" }), "مراقبة");
 assert.equal(
   followedGuidance({
