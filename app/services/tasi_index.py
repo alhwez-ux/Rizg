@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -36,6 +37,7 @@ def quote_from_meta(meta: dict[str, Any] | None) -> dict[str, Any] | None:
         percent = (change / previous) * 100.0
     if value is None and change is None:
         return None
+    market_time = _market_time(meta.get("regularMarketTime"))
     return {
         "type": "index",
         "symbol": INDEX_SYMBOL,
@@ -43,6 +45,48 @@ def quote_from_meta(meta: dict[str, Any] | None) -> dict[str, Any] | None:
         "change": None if change is None else round(change, 2),
         "change_percent": None if percent is None else round(percent, 4),
         "previous": None if previous is None else round(previous, 2),
+        "market_time": market_time,
+    }
+
+
+def quote_from_chart(result: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Meta print, replaced when a later same-chart close is newer."""
+
+    if not isinstance(result, dict):
+        return None
+    meta = result.get("meta") if isinstance(result.get("meta"), dict) else {}
+    quote = quote_from_meta(meta)
+    timestamps = result.get("timestamp") if isinstance(result.get("timestamp"), list) else []
+    closes = (((result.get("indicators") or {}).get("quote") or [None])[0] or {}).get("close")
+    if not isinstance(closes, list):
+        return quote
+    best_time = _epoch(meta.get("regularMarketTime"))
+    best_price = None if quote is None else quote.get("value")
+    for index, stamp in enumerate(timestamps):
+        if index >= len(closes):
+            break
+        price = _finite(closes[index])
+        moment = _epoch(stamp)
+        if price is None or moment is None or price <= 0:
+            continue
+        if best_time is None or moment > best_time:
+            best_time = moment
+            best_price = price
+    if best_price is None:
+        return quote
+    previous = None if quote is None else quote.get("previous")
+    if previous in (None, 0):
+        previous = _finite(meta.get("chartPreviousClose") or meta.get("previousClose"))
+    change = None if previous in (None, 0) else best_price - previous
+    percent = None if change is None or previous in (None, 0) else (change / previous) * 100.0
+    return {
+        "type": "index",
+        "symbol": INDEX_SYMBOL,
+        "value": round(float(best_price), 2),
+        "change": None if change is None else round(change, 2),
+        "change_percent": None if percent is None else round(percent, 4),
+        "previous": None if previous is None else round(float(previous), 2),
+        "market_time": None if best_time is None else datetime.fromtimestamp(best_time, tz=timezone.utc).isoformat(),
     }
 
 
@@ -63,7 +107,7 @@ def fetch_tasi_index() -> dict[str, Any] | None:
         logger.warning("TASI index fetch failed: %s", exc)
         return current_tasi_index()
     result = ((payload.get("chart") or {}).get("result") or [None])[0] or {}
-    quote = quote_from_meta(result.get("meta") if isinstance(result, dict) else None)
+    quote = quote_from_chart(result if isinstance(result, dict) else None)
     if quote is not None:
         _cached = quote
     return current_tasi_index()
@@ -94,6 +138,20 @@ async def run_tasi_index_publisher(broadcaster: Any, stop: asyncio.Event) -> Non
             await asyncio.wait_for(stop.wait(), timeout=_REFRESH_SECONDS)
         except TimeoutError:
             continue
+
+
+def _epoch(value: Any) -> float | None:
+    number = _finite(value)
+    if number is None or number <= 0:
+        return None
+    return number
+
+
+def _market_time(value: Any) -> str | None:
+    moment = _epoch(value)
+    if moment is None:
+        return None
+    return datetime.fromtimestamp(moment, tz=timezone.utc).isoformat()
 
 
 def _finite(value: Any) -> float | None:

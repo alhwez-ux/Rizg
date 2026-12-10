@@ -434,6 +434,7 @@ def test_live_print_uses_today_market_price_and_drops_an_older_one() -> None:
     assert rows[0]["last_price"] == 62.3
     assert rows[0]["session_date"] == date(2026, 10, 11)
     assert rows[0]["volume"] == 2_000_000
+    assert rows[0]["market_time"]
 
 
 def test_live_print_change_follows_the_previous_close_not_a_stale_percent() -> None:

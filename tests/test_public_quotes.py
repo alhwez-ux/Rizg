@@ -306,6 +306,57 @@ def test_a_missing_prior_session_does_not_invent_the_daily_change(tmp_path: Path
     assert report["change_percent"] is None
 
 
+def test_a_later_tick_is_not_replaced_by_an_older_public_print(tmp_path: Path) -> None:
+    book = LastQuoteBook(tmp_path / "fresh.json")
+    day = date(2026, 12, 10)
+    book.apply_closes(
+        [
+            {
+                "symbol": "1120",
+                "last_price": 96.4,
+                "session_date": day,
+                "market_time": "2026-12-10T07:20:00+00:00",
+                "high": 96.5,
+                "low": 95.1,
+                "open": 95.2,
+            }
+        ]
+    )
+    applied = book.apply_closes(
+        [
+            {
+                "symbol": "1120",
+                "last_price": 95.8,
+                "session_date": day,
+                "market_time": "2026-12-10T07:05:00+00:00",
+            }
+        ]
+    )
+    assert applied == 0
+    assert book.price("1120") == 96.4
+    stored = book.get("1120") or {}
+    assert stored.get("high") == 96.5
+    assert stored.get("open") == 95.2
+
+
+def test_open_session_marks_a_delayed_print_as_not_fresh(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("app.services.tickchart_integration.session_phase", lambda moment=None: "open")
+    feed = _feed(tmp_path)
+    feed._quotes.apply_closes(
+        [
+            {
+                "symbol": "1120",
+                "last_price": 96.0,
+                "session_date": date(2026, 12, 10),
+                "market_time": "2020-01-01T06:00:00+00:00",
+            }
+        ]
+    )
+    status = feed.status()
+    assert status["quotes_fresh"] is False
+    assert status["quote_mode"] == "last_close"
+
+
 def test_open_session_refresh_replaces_the_book_and_stamps_the_sync(tmp_path: Path, monkeypatch) -> None:
     from app.services.tasi_clock import now_riyadh
 

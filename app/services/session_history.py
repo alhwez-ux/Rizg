@@ -7,7 +7,7 @@ import json
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -167,8 +167,12 @@ def parse_live_prints(payload: dict[str, Any], *, today: date | None = None) -> 
             continue
         meta = chart.get("meta") if isinstance(chart.get("meta"), dict) else {}
         price = _positive(meta.get("regularMarketPrice"))
+        moment = _epoch(meta.get("regularMarketTime"))
         day = _riyadh_day(meta.get("regularMarketTime"))
-        if price is None or day != cutoff:
+        if day != cutoff:
+            price, moment = None, None
+        price, moment = _newer_same_day_close(chart, cutoff, price, moment)
+        if price is None or moment is None or _riyadh_day(moment) != cutoff:
             continue
         prev = _positive(meta.get("previousClose") or meta.get("chartPreviousClose"))
         if prev and prev > 0:
@@ -184,6 +188,7 @@ def parse_live_prints(payload: dict[str, Any], *, today: date | None = None) -> 
                 "prev_close": prev,
                 "change_percent": change,
                 "session_date": cutoff,
+                "market_time": datetime.fromtimestamp(moment, tz=timezone.utc).isoformat(),
                 **_session_ohlc({}, meta),
             }
         )
@@ -641,6 +646,42 @@ def _quote_block(chart: dict[str, Any]) -> dict[str, Any]:
     if isinstance(quotes, list) and quotes and isinstance(quotes[0], dict):
         return quotes[0]
     return {}
+
+
+def _epoch(stamp: Any) -> float | None:
+    try:
+        value = float(stamp)
+    except (TypeError, ValueError):
+        return None
+    if value <= 0:
+        return None
+    return value
+
+
+def _newer_same_day_close(
+    chart: dict[str, Any],
+    cutoff: date,
+    price: float | None,
+    moment: float | None,
+) -> tuple[float | None, float | None]:
+    """Use a chart close only when its exchange time is later than the meta print."""
+
+    timestamps = chart.get("timestamp") if isinstance(chart.get("timestamp"), list) else []
+    closes = _quote_block(chart).get("close")
+    if not isinstance(closes, list):
+        return price, moment
+    best_price, best_moment = price, moment
+    for index, stamp in enumerate(timestamps):
+        if index >= len(closes):
+            break
+        close = _positive(closes[index])
+        epoch = _epoch(stamp)
+        if close is None or epoch is None or _riyadh_day(stamp) != cutoff:
+            continue
+        if best_moment is None or epoch > best_moment:
+            best_price = close
+            best_moment = epoch
+    return best_price, best_moment
 
 
 def _riyadh_day(stamp: Any) -> date | None:

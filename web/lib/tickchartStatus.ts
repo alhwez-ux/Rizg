@@ -18,6 +18,7 @@ export interface TickChartStatus {
   last_sync_at: string | null;
   source: string;
   quote_mode?: "live" | "last_close" | "waiting" | string;
+  quotes_fresh?: boolean;
   last_quotes?: number;
 }
 

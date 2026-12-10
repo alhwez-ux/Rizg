@@ -57,6 +57,7 @@ export interface LiveRadarReport {
   session_phase?: string;
   session_label?: string;
   live_quote?: boolean;
+  quoted_at?: string | null;
   mfi?: number | null;
   institutional_mfi?: number | null;
   retail_mfi?: number | null;
@@ -196,6 +197,7 @@ function parseReport(raw: unknown): LiveRadarReport | null {
     ask_size: toFiniteNumber(row.ask_size),
     book_pressure: toFiniteNumber(row.book_pressure),
     live_quote: Boolean(row.live_quote),
+    quoted_at: row.quoted_at == null || row.quoted_at === "" ? null : String(row.quoted_at),
     quote_mode:
       row.quote_mode === "live" || row.quote_mode === "last_close" || row.quote_mode === "waiting"
         ? row.quote_mode

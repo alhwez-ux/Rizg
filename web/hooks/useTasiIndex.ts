@@ -10,9 +10,10 @@ export interface TasiIndexQuote {
   value: number | null;
   change: number | null;
   changePercent: number | null;
+  marketTime: string | null;
 }
 
-const EMPTY: TasiIndexQuote = { value: null, change: null, changePercent: null };
+const EMPTY: TasiIndexQuote = { value: null, change: null, changePercent: null, marketTime: null };
 
 export function useTasiIndex(): { quote: TasiIndexQuote; status: ConnectionStatus } {
   const [quote, setQuote] = useState<TasiIndexQuote>(EMPTY);
@@ -112,6 +113,8 @@ function parseIndexMessage(payload: Record<string, unknown>): Record<string, unk
 }
 
 function mergeQuote(current: TasiIndexQuote, payload: Record<string, unknown>): TasiIndexQuote {
+  const marketTime = text(payload.marketTime ?? payload.market_time);
+  if (marketTime && current.marketTime && marketTime < current.marketTime) return current;
   const value = finite(payload.value);
   const change = finite(payload.change);
   const changePercent = finite(payload.changePercent ?? payload.change_percent);
@@ -119,11 +122,22 @@ function mergeQuote(current: TasiIndexQuote, payload: Record<string, unknown>): 
     value: value ?? current.value,
     change: change ?? current.change,
     changePercent: changePercent ?? current.changePercent,
+    marketTime: marketTime ?? current.marketTime,
   };
-  if (next.value === current.value && next.change === current.change && next.changePercent === current.changePercent) {
+  if (
+    next.value === current.value &&
+    next.change === current.change &&
+    next.changePercent === current.changePercent &&
+    next.marketTime === current.marketTime
+  ) {
     return current;
   }
   return next;
+}
+
+function text(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  return value;
 }
 
 function finite(value: unknown): number | null {

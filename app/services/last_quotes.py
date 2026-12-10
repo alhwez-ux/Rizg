@@ -27,7 +27,15 @@ class LastQuoteBook:
         if path is None and not self._quotes:
             self.seed_bundled_tape()
 
-    def remember(self, symbol: str, price: Any, *, volume: Any = None, session_date: date | None = None) -> None:
+    def remember(
+        self,
+        symbol: str,
+        price: Any,
+        *,
+        volume: Any = None,
+        session_date: date | None = None,
+        market_time: Any = None,
+    ) -> None:
         self.apply_closes(
             [
                 {
@@ -35,6 +43,7 @@ class LastQuoteBook:
                     "last_price": price,
                     "volume": volume,
                     "session_date": session_date,
+                    "market_time": market_time,
                 }
             ],
             accumulate_volume=True,
@@ -70,6 +79,11 @@ class LastQuoteBook:
                 previous = self._quotes.get(ticker) or {}
                 if not dated and previous.get("close_source") == "session":
                     continue
+                stored_time = _market_clock(previous.get("market_time"))
+                incoming_time = _market_clock(extras.get("market_time"))
+                same_session = str(previous.get("session_date") or "")[:10] == day
+                if same_session and stored_time is not None and (incoming_time is None or incoming_time < stored_time):
+                    continue
                 row: dict[str, Any] = {
                     "symbol": ticker,
                     "last_price": number,
@@ -102,6 +116,10 @@ class LastQuoteBook:
                     row["close_source"] = "session"
                 elif previous.get("close_source"):
                     row["close_source"] = previous["close_source"]
+                if incoming_time is not None:
+                    row["market_time"] = incoming_time.astimezone(timezone.utc).isoformat()
+                elif not new_session and previous.get("market_time"):
+                    row["market_time"] = previous["market_time"]
                 if accumulate_volume:
                     prev_volume = previous.get("volume")
                     if qty and qty > 0:
@@ -422,6 +440,7 @@ def _close_row(item: dict[str, Any]) -> tuple[str, float | None, dict[str, Any]]
         "open": _positive(item.get("open") or item.get("session_open")),
         "liquidity_flow": _number(item.get("liquidity_flow")),
         "session_date": item.get("session_date"),
+        "market_time": item.get("market_time"),
     }
     return ticker, price, extras
 
@@ -443,6 +462,22 @@ def _dated_closes(history: list[dict[str, Any]]) -> list[tuple[str, float]]:
         ordered.append((day, close))
     ordered.sort(key=lambda item: item[0])
     return ordered
+
+
+def _market_clock(value: Any) -> datetime | None:
+    """Exchange time of a print. A missing stamp is not treated as 'now'."""
+
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, (int, float)) and value > 1_000_000_000:
+        return datetime.fromtimestamp(float(value), tz=timezone.utc)
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return None
 
 
 def _same_price(left: float, right: float) -> bool:

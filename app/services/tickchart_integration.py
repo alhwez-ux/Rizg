@@ -225,11 +225,9 @@ class TickChartFeed:
     def status(self) -> dict[str, Any]:
         last_quotes = self._quotes.snapshot()
         phase = session_phase(now_riyadh())
-        session_print = phase in {"preopen", "open", "auction"} and any(
-            self._quotes.is_session_print(str(row.get("symbol") or "")) for row in last_quotes[:80]
-        )
         session_open = phase in {"preopen", "open", "auction"}
-        if session_open and (self._trades_live or self._depth_live or self._desktop_live or session_print):
+        fresh = _quotes_are_fresh(last_quotes, self._last_trade_time)
+        if session_open and fresh:
             quote_mode = "live"
         elif last_quotes:
             quote_mode = "last_close"
@@ -246,6 +244,7 @@ class TickChartFeed:
             "last_ingested": self._last_cloud_count,
             "last_sync_at": self._latest_sync_stamp(last_quotes),
             "quote_mode": quote_mode,
+            "quotes_fresh": fresh,
             "last_quotes": len(last_quotes),
             "price_source": "TickChart",
             "sahm_quota": _sahm_quota_snapshot(self._settings),
@@ -409,6 +408,7 @@ class TickChartFeed:
             stamp = _live_session_day()
             if stamp is not None:
                 extras["session_date"] = stamp
+            extras["market_time"] = timestamp
             accepted.append(extras)
         if not accepted:
             return 0
@@ -802,6 +802,7 @@ class TickChartFeed:
                 "net_flow": net_flow,
                 "live_quote": quote_mode == "live",
                 "quote_mode": quote_mode,
+                "quoted_at": stored.get("market_time") or stored.get("at"),
                 "session_phase": phase,
                 "session_label": phase_label(phase),
                 "reasons": reasons,
@@ -1737,7 +1738,7 @@ class TickChartFeed:
     def _latest_sync_stamp(self, rows: list[dict[str, Any]]) -> str | None:
         latest = self._last_cloud_ingest
         for row in rows:
-            stamp = str(row.get("at") or "")
+            stamp = str(row.get("market_time") or row.get("at") or "")
             if stamp and (latest is None or stamp > latest):
                 latest = stamp
         return latest
@@ -2959,10 +2960,11 @@ class TickChartFeed:
             stamp = _live_session_day()
             if stamp is not None:
                 extras["session_date"] = stamp
+            extras["market_time"] = timestamp
             if session_volume not in (None, ""):
                 self._quotes.apply_closes([extras], accumulate_volume=False)
             else:
-                self._quotes.remember(symbol, price, volume=volume, session_date=stamp)
+                self._quotes.remember(symbol, price, volume=volume, session_date=stamp, market_time=timestamp)
             self.mark_desktop_live()
             self.observe_explosive(symbol)
             return True
@@ -3205,6 +3207,40 @@ def _live_session_day():
     if session_phase(moment) not in {"preopen", "open", "auction"}:
         return None
     return moment.date()
+
+
+_QUOTE_FRESH_SECONDS = 90.0
+
+
+def _quote_moment(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return None
+
+
+def _quotes_are_fresh(rows: list[dict[str, Any]], trades: dict[str, str]) -> bool:
+    """True when a stored print or a trade carries an exchange time from the last 90 seconds.
+
+    Write time is used only when the book has no exchange time, so a delayed
+    poll cannot look live merely because it was saved just now.
+    """
+
+    market = [moment for row in rows if (moment := _quote_moment(row.get("market_time"))) is not None]
+    traded = [moment for raw in trades.values() if (moment := _quote_moment(raw)) is not None]
+    if market or traded:
+        latest = max([*market, *traded])
+    else:
+        written = [moment for row in rows if (moment := _quote_moment(row.get("at"))) is not None]
+        if not written:
+            return False
+        latest = max(written)
+    return (datetime.now(timezone.utc) - latest).total_seconds() <= _QUOTE_FRESH_SECONDS
 
 
 def _select_shown_price(

@@ -149,6 +149,21 @@ function IchimokuMark({ report, symbol }: { report: LiveRadarReport | null; symb
   );
 }
 
+function quoteStamp(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const moment = new Date(value);
+  if (Number.isNaN(moment.getTime())) return undefined;
+  const stamp = moment.toLocaleString("en-GB", {
+    timeZone: "Asia/Riyadh",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+  });
+  return `${ar.quoteAsOf} ${stamp}`;
+}
+
 function percentTone(value: number | null | undefined): "up" | "down" | "flat" {
   if (value == null || !Number.isFinite(value) || value === 0) return "flat";
   return value > 0 ? "up" : "down";
@@ -276,6 +291,7 @@ function FollowedStockRow({
     "low",
   );
   const changePercent = openToCurrentPercent(openPrice, currentPrice);
+  const quoteTitle = quoteStamp(report?.quoted_at);
   const rawIchimoku = report?.ichimoku_trend === "up" || report?.ichimoku_trend === "range" || report?.ichimoku_trend === "down" ? report.ichimoku_trend : null;
   const ichimoku = useConfirmedReading(`cloud:${company.symbol}`, rawIchimoku);
   const rawGuidance = report ? followedGuidance(report) : null;
@@ -322,19 +338,19 @@ function FollowedStockRow({
       <td className={`${NUM} font-mono font-semibold text-zinc-300`}>
         <span dir="ltr">{company.symbol}</span>
       </td>
-      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}>
+      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
         <span dir="ltr">{pending ? dash : money(openPrice)}</span>
       </td>
-      <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(priceTone)}`}>
+      <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(priceTone)}`} title={quoteTitle}>
         <span dir="ltr">{pending ? dash : money(currentPrice)}</span>
       </td>
-      <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(changeTone)}`}>
+      <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(changeTone)}`} title={quoteTitle}>
         <span dir="ltr">{pending ? dash : formatPercent(changePercent, 2)}</span>
       </td>
-      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}>
+      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
         <span dir="ltr">{pending ? dash : money(highPrice)}</span>
       </td>
-      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}>
+      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
         <span dir="ltr">{pending ? dash : money(lowPrice)}</span>
       </td>
       <Cell>{pending ? dash : <IchimokuMark report={report} symbol={company.symbol} />}</Cell>

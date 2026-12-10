@@ -223,33 +223,39 @@ export function TickChartSyncStatus({
   const { status, busy, linkLate, lastSyncAt, refresh } = model;
   const phase = tasiSessionPhase();
   const sessionHot = phase === "preopen" || phase === "open" || phase === "auction";
-  const live = Boolean(status?.connected || status?.trades_live || status?.depth_live || status?.quote_mode === "live");
+  const socketUp = Boolean(status?.connected || status?.trades_live || status?.depth_live || status?.quote_mode === "live");
+  const live = sessionHot ? status?.quotes_fresh === true : socketUp;
   const local = Boolean(status?.autosync_watching);
   const lastClose = !live && (status?.quote_mode === "last_close" || Number(status?.last_quotes || 0) > 0);
+  const stale = sessionHot && status != null && !live;
   const label = live
     ? ar.tickchartSyncLive
-    : local
-      ? ar.tickchartSyncLocal
-      : lastClose
-        ? ar.tickchartSyncLastClose
-        : ar.tickchartSyncIdle;
+    : stale
+      ? ar.tickchartSyncStale
+      : local
+        ? ar.tickchartSyncLocal
+        : lastClose
+          ? ar.tickchartSyncLastClose
+          : ar.tickchartSyncIdle;
 
   if (!showStream && !showSession && !showStamp) return null;
 
   const tone = live
     ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-    : local
-      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-      : lastClose
-        ? "border-sky-500/40 bg-sky-500/10 text-sky-200"
-        : "border-zinc-700 bg-zinc-900 text-zinc-300";
-  const dotHot = live || busy === "refresh" || local || (sessionHot && Boolean(status) && !linkLate);
+    : stale
+      ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+      : local
+        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+        : lastClose
+          ? "border-sky-500/40 bg-sky-500/10 text-sky-200"
+          : "border-zinc-700 bg-zinc-900 text-zinc-300";
+  const dotHot = live || busy === "refresh" || local || (!stale && sessionHot && Boolean(status) && !linkLate);
   const lateNote = linkLate ? <p className="w-full text-center text-[11px] leading-5 text-zinc-500">{ar.liveTicksUpdating}</p> : null;
   const notes = model.showSearch ? null : <TickChartSyncNotes />;
   const streamBody = (
     <div className="flex flex-nowrap items-center justify-center gap-2 whitespace-nowrap text-xs font-semibold" title={ar.tickchartSyncHint}>
       <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
-        {live || busy === "refresh" || (sessionHot && Boolean(status) && !linkLate) ? (
+        {live || busy === "refresh" || (!stale && sessionHot && Boolean(status) && !linkLate) ? (
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
         ) : null}
         <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${dotHot ? "bg-emerald-400" : lastClose ? "bg-sky-400" : "bg-zinc-500"}`} />

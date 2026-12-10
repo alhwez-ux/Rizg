@@ -1,4 +1,6 @@
-from app.services.tasi_index import quote_from_meta
+from datetime import datetime, timezone
+
+from app.services.tasi_index import quote_from_chart, quote_from_meta
 
 
 def test_index_quote_uses_points_and_percent() -> None:
@@ -23,6 +25,26 @@ def test_index_quote_derives_change_from_previous_close() -> None:
     assert quote is not None
     assert quote["change"] == 500.0
     assert quote["change_percent"] == 5.0
+
+
+def test_index_chart_prefers_a_later_minute_close() -> None:
+    older = 1_700_000_000
+    newer = older + 120
+    quote = quote_from_chart(
+        {
+            "meta": {
+                "regularMarketPrice": 10000.0,
+                "regularMarketTime": older,
+                "chartPreviousClose": 9900.0,
+            },
+            "timestamp": [older, newer],
+            "indicators": {"quote": [{"close": [10000.0, 10040.0]}]},
+        }
+    )
+    assert quote is not None
+    assert quote["value"] == 10040.0
+    assert quote["change"] == 140.0
+    assert quote["market_time"] == datetime.fromtimestamp(newer, tz=timezone.utc).isoformat()
 
 
 def test_index_quote_rejects_an_empty_meta() -> None:

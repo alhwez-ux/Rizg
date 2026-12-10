@@ -82,7 +82,7 @@ export function TasiIndexBadge() {
         data-index-cell
         data-header-frame="index"
         className={headerCellClass()}
-        title={ar.tasiIndexHint}
+        title={quote.marketTime ? `${ar.tasiIndexHint} · ${ar.quoteAsOf} ${formatQuoteTime(quote.marketTime)}` : ar.tasiIndexHint}
         aria-label={`${ar.tasiIndex} ${reading} ${signedPoints(quote.change)} ${formatPercent(quote.changePercent, 2)}`}
       >
         <div className="flex flex-nowrap items-center justify-center gap-2 whitespace-nowrap">
@@ -112,6 +112,19 @@ export function TasiIndexBadge() {
       </div>
     </>
   );
+}
+
+function formatQuoteTime(value: string): string {
+  const moment = new Date(value);
+  if (Number.isNaN(moment.getTime())) return "";
+  return moment.toLocaleString("en-GB", {
+    timeZone: "Asia/Riyadh",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+  });
 }
 
 function formatIndexLevel(value: number | null): string {

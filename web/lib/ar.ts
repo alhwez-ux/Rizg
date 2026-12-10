@@ -801,6 +801,8 @@ export const ar = {
   authChangeFailed: "تعذر تغيير الرقم السري — تحقق من الرقم الحالي وتطابق التأكيد",
   authClose: "إغلاق",
   tickchartSyncLive: "تدفق سحابي متصل",
+  tickchartSyncStale: "السعر غير محدّث",
+  quoteAsOf: "وقت السعر",
   tickchartSyncLocal: "تكرتشارت محلي متصل",
   tickchartSyncWatching: "وضع سحابي جاهز",
   tickchartSyncIdle: "في انتظار بيانات الجلسة",
