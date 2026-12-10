@@ -1,3 +1,5 @@
+import { advisorTradeLevels } from "./smartAdvisor";
+
 export const PAPER_KEY = "rizg-paper-portfolio";
 export const ADVISOR_ORDERS_KEY = "rizg-advisor-orders";
 export const DEFAULT_CAPITAL = 100_000;
@@ -7,8 +9,9 @@ export const CLOSE_SOURCE = "توصيات بعد الإغلاق";
 export const PREOPEN_SOURCE = "توصيات ما قبل الافتتاح";
 export const SURGE_SOURCE = "انطلاقة لحظية";
 export const FOLLOWED_SOURCE = "أسهم المتابعة";
+export const SAFE_SOURCE = "دخول آمن";
 
-export const PAPER_SOURCES = [GIFT_SOURCE, ADVISOR_SOURCE, CLOSE_SOURCE, PREOPEN_SOURCE, FOLLOWED_SOURCE, "دخول آمن", SURGE_SOURCE, "ارتداد"] as const;
+export const PAPER_SOURCES = [GIFT_SOURCE, ADVISOR_SOURCE, CLOSE_SOURCE, PREOPEN_SOURCE, FOLLOWED_SOURCE, SAFE_SOURCE, SURGE_SOURCE, "ارتداد"] as const;
 export type PaperSource = (typeof PAPER_SOURCES)[number];
 
 export interface PaperPosition {
@@ -210,6 +213,43 @@ function tradableName(symbol: string, name: string): boolean {
   return /^\d{4}$/.test(symbol.trim().toUpperCase()) && symbol.trim() !== "4701" && !name.includes("صندوق") && !/صكوك|سندات|sukuk|bonds?/i.test(name);
 }
 
+function aboveEntry(entry: number, price: number | undefined): boolean {
+  return price != null && Number.isFinite(price) && price > entry;
+}
+
+function belowEntry(entry: number, price: number | undefined): boolean {
+  return price != null && Number.isFinite(price) && price > 0 && price < entry;
+}
+
+/** Keep a published advisor or close plan. Fill a missing pair from the advisor rule.
+ * A stop that remains after the first target is sold is left without a new target.
+ */
+function withAdvisorLevels(position: PaperPosition): PaperPosition {
+  const entry = position.entryPrice;
+  if (!(entry > 0)) return position;
+  const hasTarget = aboveEntry(entry, position.targetPrice);
+  const hasStop = belowEntry(entry, position.stopPrice);
+  if (hasTarget && hasStop) return position;
+  if (hasStop && position.targetPrice == null) return position;
+  const levels = advisorTradeLevels(entry);
+  if (!levels) return position;
+  return {
+    ...position,
+    targetPrice: hasTarget ? position.targetPrice : levels.target,
+    stopPrice: hasStop ? position.stopPrice : levels.stop,
+  };
+}
+
+export function attachAdvisorLevels(book: PaperBook): PaperBook {
+  let changed = false;
+  const positions = book.positions.map((position) => {
+    const next = withAdvisorLevels(position);
+    if (next !== position) changed = true;
+    return next;
+  });
+  return changed ? { ...book, positions } : book;
+}
+
 export function planAdvisorBuys(input: {
   orders: AdvisorBuyOrder[];
   cash: number;
@@ -254,7 +294,7 @@ export function applyAdvisorBuys(book: PaperBook, orders: AdvisorBuyOrder[], now
     })),
     ...book.positions,
   ];
-  return { ...book, positions };
+  return attachAdvisorLevels({ ...book, positions });
 }
 
 export function writeAdvisorOrders(orders: AdvisorBuyOrder[]): void {
@@ -411,7 +451,57 @@ export function applyTaggedBuys(book: PaperBook, orders: TaggedBuy[], source: st
     })),
     ...book.positions,
   ];
-  return { ...book, positions };
+  return attachAdvisorLevels({ ...book, positions });
+}
+
+/** Add one more lot, including a company that is already open. An empty budget buys a single share. */
+export function anotherLot(
+  book: PaperBook,
+  pick: GiftBuyPick,
+  budget: number | null,
+  source: string,
+  now = new Date(),
+): { book: PaperBook; status: GiftBuyStatus } {
+  const allocation = budget != null && budget > 0 ? budget : pick.price;
+  const plan = planGiftBuys({
+    picks: [pick],
+    cash: availableCash(book),
+    allocation,
+    openSymbols: [],
+  });
+  if (plan.status !== "ok") return { book, status: plan.status };
+  return { book: applyTaggedBuys(book, plan.orders, source, now), status: "ok" };
+}
+
+export function readStoredBook(): PaperBook {
+  if (typeof window === "undefined") return emptyBook();
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(PAPER_KEY) || "null") as Partial<PaperBook> | null;
+    if (!raw || typeof raw !== "object") return emptyBook();
+    const capital = Number(raw.capital);
+    return attachAdvisorLevels({
+      capital: Number.isFinite(capital) && capital > 0 ? capital : DEFAULT_CAPITAL,
+      positions: Array.isArray(raw.positions) ? raw.positions.filter((item) => item && item.id && item.symbol) : [],
+      closed: Array.isArray(raw.closed) ? raw.closed.filter((item) => item && item.id && item.symbol) : [],
+    });
+  } catch {
+    return emptyBook();
+  }
+}
+
+export function writeStoredBook(book: PaperBook): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PAPER_KEY, JSON.stringify(book));
+  } catch {
+    /* the open page still shows the trades of this visit */
+  }
+}
+
+export function storeAnotherLot(pick: GiftBuyPick, budget: number | null, source: string, now = new Date()): GiftBuyStatus {
+  const next = anotherLot(readStoredBook(), pick, budget, source, now);
+  if (next.status === "ok") writeStoredBook(next.book);
+  return next.status;
 }
 
 export function applyGiftBuys(book: PaperBook, orders: PlannedGiftBuy[], now = new Date()): PaperBook {
@@ -427,7 +517,7 @@ export function applyGiftBuys(book: PaperBook, orders: PlannedGiftBuy[], now = n
     })),
     ...book.positions,
   ];
-  return { ...book, positions };
+  return attachAdvisorLevels({ ...book, positions });
 }
 
 /** Drop one open company and return its cost to cash. Does not record a sale. */

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 
 import {
+  anotherLot,
+  attachAdvisorLevels,
   applyAdvisorBuys,
   applyAutoExits,
   applyGiftBuys,
@@ -17,6 +19,7 @@ import {
   planSurgeBuys,
   planGiftBuys,
   planPercentBuys,
+  SAFE_SOURCE,
   totalPnl,
   winRate,
 } from "./paperPortfolio";
@@ -59,6 +62,10 @@ assert.equal(sukuk.status, "none");
 let book = applyGiftBuys(emptyBook(100_000), planned.orders, new Date("2026-12-07T12:00:00Z"));
 assert.equal(book.positions.length, 2);
 assert.equal(book.positions[0]?.source, "هدية رزق");
+assert.equal(book.positions[0]?.targetPrice, 81.44);
+assert.equal(book.positions[0]?.stopPrice, 79.04);
+assert.equal(book.positions[1]?.targetPrice, 25.45);
+assert.equal(book.positions[1]?.stopPrice, 24.7);
 assert.equal(availableCash(book), 100_000 - 12 * 80 - 40 * 25);
 
 book = closePosition(book, book.positions[0]!.id, 90, new Date("2026-12-07T13:00:00Z"));
@@ -155,6 +162,27 @@ const followedBook = applyTaggedBuys(
   new Date("2026-12-08T13:01:00Z"),
 );
 assert.equal(followedBook.positions[0]?.source, "أسهم المتابعة");
+assert.equal(followedBook.positions[0]?.targetPrice, 25.45);
+assert.equal(followedBook.positions[0]?.stopPrice, 24.7);
+const kept = attachAdvisorLevels({
+  capital: 1_000,
+  positions: [
+    {
+      id: "1120-open",
+      symbol: "1120",
+      name: "الراجحي",
+      qty: 5,
+      entryPrice: 80,
+      openedAt: "2026-12-08T08:00:00Z",
+      source: "المستشار الذكي",
+      stopPrice: 77,
+    },
+  ],
+  closed: [],
+});
+assert.equal(kept.positions[0]?.targetPrice, undefined);
+assert.equal(kept.positions[0]?.stopPrice, 77);
+assert.equal(kept, attachAdvisorLevels(kept));
 const removed = removePosition(followedBook, followedBook.positions[0]!.id);
 assert.equal(removed.positions.some((item) => item.symbol === "2222"), false);
 assert.equal(removed.positions.some((item) => item.symbol === "1120"), true);
@@ -167,6 +195,13 @@ assert.equal(dropped.closed.length, 0);
 assert.equal(dropped.positions.length, sold.positions.length);
 assert.equal(availableCash(dropped), availableCash(sold) - sold.closed[0]!.realized);
 assert.equal(removeClosedTrade(dropped, "missing"), dropped);
+const firstLot = anotherLot(emptyBook(10_000), { symbol: "1120", name: "الراجحي", price: 80 }, null, "أسهم المتابعة");
+const secondLot = anotherLot(firstLot.book, { symbol: "1120", name: "الراجحي", price: 80 }, 1_000, "أسهم المتابعة");
+assert.equal(firstLot.status, "ok");
+assert.equal(firstLot.book.positions[0]?.qty, 1);
+assert.equal(secondLot.status, "ok");
+assert.equal(secondLot.book.positions.filter((item) => item.symbol === "1120").length, 2);
+assert.equal(secondLot.book.positions[0]?.qty, 12);
 assert.equal(planCloseBuys({ picks: closePicks, cash: 10, allocation: null, openSymbols: [] }).status, "cash");
 
 const preopenPicks = [
@@ -231,5 +266,22 @@ assert.equal(
   }).short,
   true,
 );
+
+const safePlan = planGiftBuys({
+  picks: [
+    { symbol: "4084", name: "دراية", price: 21 },
+    { symbol: "4701", name: "صندوق الخبير للنمو والدخل المتداول", price: 10 },
+    { symbol: "7771", name: "صكوك", price: 100 },
+  ],
+  cash: 10_000,
+  allocation: 1_000,
+  openSymbols: [],
+});
+assert.equal(safePlan.status, "ok");
+assert.deepEqual(safePlan.orders.map((order) => order.symbol), ["4084"]);
+const safeBook = applyTaggedBuys(emptyBook(10_000), safePlan.orders, SAFE_SOURCE, new Date("2026-12-10T09:00:00Z"));
+assert.equal(safeBook.positions[0]?.source, "دخول آمن");
+assert.equal(planGiftBuys({ picks: [{ symbol: "4084", name: "دراية", price: 21 }], cash: 10, allocation: null, openSymbols: [] }).status, "cash");
+assert.equal(planGiftBuys({ picks: [], cash: 10_000, allocation: null, openSymbols: [] }).status, "none");
 
 console.log("paper portfolio ok");
