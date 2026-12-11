@@ -60,7 +60,7 @@ assert.equal(sukuk.status, "none");
 
 let book = applyGiftBuys(emptyBook(100_000), planned.orders, new Date("2026-12-07T12:00:00Z"));
 assert.equal(book.positions.length, 2);
-assert.equal(book.positions[0]?.source, "هدية رزق");
+assert.equal(book.positions[0]?.source, "هدية منصة رزق");
 assert.equal(book.positions[0]?.targetPrice, undefined);
 assert.equal(book.positions[1]?.targetPrice, undefined);
 assert.equal(availableCash(book), 100_000 - 12 * 80 - 40 * 25);

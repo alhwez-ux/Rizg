@@ -101,7 +101,7 @@ export const VISIBILITY_GROUPS: VisibilityGroup[] = [
   {
     title: "الفرص والسيولة",
     items: [
-      { key: "weeklyGift", label: "هدية رزق" },
+      { key: "weeklyGift", label: "هدية منصة رزق" },
       { key: "opportunitiesDaily", label: "فرص الجلسة" },
       { key: "expectedRatios", label: "النسب المتوقعة" },
       { key: "openingAlert", label: "تنبيه افتتاح الجلسة" },
@@ -122,7 +122,7 @@ export const VISIBILITY_GROUPS: VisibilityGroup[] = [
       { key: "toolRanking", label: "تصنيف الشركات" },
       { key: "toolCorrection", label: "منبه التصحيح" },
       { key: "toolScalp", label: "أسهم مضاربة" },
-      { key: "toolReversal", label: "رادار الانعكاس المتكامل" },
+      { key: "toolReversal", label: "رادار الانعكاس" },
       { key: "toolFvg", label: "رادار FVG والسيولة" },
       { key: "toolAdvisor", label: "المستشار الذكي" },
       { key: "toolDiscover", label: "استكشاف السوق" },

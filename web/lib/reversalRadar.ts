@@ -48,7 +48,7 @@ export interface ReversalRadarResponse {
 export async function fetchReversalRadar(): Promise<ReversalRadarResponse> {
   const response = await apiFetch("/api/v1/reversal-radar/scan", { timeoutMs: READ_TIMEOUT_MS });
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !payload) throw new Error("تعذر جلب رادار الانعكاس المتكامل");
+  if (!response.ok || !payload) throw new Error("تعذر جلب رادار الانعكاس");
   return parseReversalRadar(payload);
 }
 

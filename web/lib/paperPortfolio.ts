@@ -1,7 +1,7 @@
 export const PAPER_KEY = "rizg-paper-portfolio";
 export const ADVISOR_ORDERS_KEY = "rizg-advisor-orders";
 export const DEFAULT_CAPITAL = 100_000;
-export const GIFT_SOURCE = "هدية رزق";
+export const GIFT_SOURCE = "هدية منصة رزق";
 export const ADVISOR_SOURCE = "المستشار الذكي";
 export const CLOSE_SOURCE = "توصيات بعد الإغلاق";
 export const PREOPEN_SOURCE = "توصيات ما قبل الافتتاح";

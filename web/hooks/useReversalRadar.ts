@@ -29,7 +29,7 @@ export function useReversalRadar(enabled: boolean) {
         setError(null);
       } catch (err) {
         if (!alive) return;
-        setError(err instanceof Error ? err.message : "تعذر جلب رادار الانعكاس المتكامل");
+        setError(err instanceof Error ? err.message : "تعذر جلب رادار الانعكاس");
       } finally {
         if (!alive) return;
         setLoading(false);
