@@ -500,7 +500,8 @@ body {
     touch-action: manipulation;
   }
   [data-followed-board],
-  [data-catalogue] {
+  [data-catalogue],
+  [data-fvg-radar] {
     box-sizing: border-box;
     width: 100%;
     max-width: 100%;
