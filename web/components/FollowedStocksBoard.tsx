@@ -245,6 +245,8 @@ function FollowedStockRow({
   swiped,
   onOpen,
   onRemove,
+  onAdd,
+  addPlacement = "always",
   onMetrics,
 }: {
   company: FollowedCompany;
@@ -254,6 +256,8 @@ function FollowedStockRow({
   swiped: () => boolean;
   onOpen: (company: { symbol: string; name: string }) => void;
   onRemove: (symbol: string) => void;
+  onAdd?: (company: { symbol: string; name: string }) => void;
+  addPlacement?: "always" | "mobile";
   onMetrics: (symbol: string, metrics: FollowedSortMetrics) => void;
 }) {
   const [armed, setArmed] = useState(startDelay <= 0);
@@ -323,14 +327,35 @@ function FollowedStockRow({
       className="cursor-pointer transition hover:bg-sky-500/10 focus-visible:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
     >
       <td className={CELL}>
-        <span
-          data-company-mark={rowMark}
-          data-name-locked={company.nameLocked ? "1" : undefined}
-          className={`text-[12px] font-bold text-zinc-50 ${company.nameLocked ? "break-words" : ""}`}
-          title={name}
-        >
-          {name}
-        </span>
+        <span className="inline-flex max-w-full items-center justify-center gap-1">
+            {onAdd ? (
+              <button
+                type="button"
+                data-followed-add={company.symbol}
+                data-add-placement={addPlacement}
+                aria-label={`${ar.catalogueAddWatch} ${name}`}
+                title={ar.catalogueAddWatch}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onAdd({ symbol: company.symbol, name });
+                }}
+                onDoubleClick={(event) => event.stopPropagation()}
+                onKeyDown={(event) => event.stopPropagation()}
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-emerald-300/80 bg-emerald-500/25 text-[15px] font-black leading-none text-emerald-50"
+              >
+                +
+              </button>
+            ) : null}
+            <span
+              data-company-mark={rowMark}
+              data-name-locked={company.nameLocked ? "1" : undefined}
+              className={`min-w-0 text-[12px] font-bold text-zinc-50 ${company.nameLocked ? "break-words" : ""}`}
+              title={name}
+            >
+              {name}
+            </span>
+          </span>
       </td>
       <Cell>
         <GradeMark grade={grade} />
@@ -418,12 +443,17 @@ export function FollowedStocksBoard({
   emptyLabel,
   onOpen,
   onRemove,
+  onAdd,
+  addPlacement = "always",
   pace = false,
 }: {
   companies: FollowedCompany[];
   emptyLabel: string;
   onOpen: (company: { symbol: string; name: string }) => void;
   onRemove: (symbol: string) => void;
+  onAdd?: (company: { symbol: string; name: string }) => void;
+  /** Desktop followed rows hide the button. Catalogue rows keep it in the company cell. */
+  addPlacement?: "always" | "mobile";
   pace?: boolean;
 }) {
   const [sessionLive, setSessionLive] = useState(() => isTasiLiveSession());
@@ -548,6 +578,8 @@ export function FollowedStocksBoard({
                   swiped={swiped}
                   onOpen={onOpen}
                   onRemove={onRemove}
+                  onAdd={onAdd}
+                  addPlacement={addPlacement}
                   onMetrics={reportMetrics}
                 />
               ))}

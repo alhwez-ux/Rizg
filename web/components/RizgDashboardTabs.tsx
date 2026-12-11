@@ -55,10 +55,10 @@ import { useDividends } from "@/hooks/useDividends";
 import { usePreOpen } from "@/hooks/usePreOpen";
 import { useSmartMoney } from "@/hooks/useSmartMoney";
 import { companyIdentity, listedNameFor } from "@/lib/listedCompanies";
-import { isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
+import { isDebtInstrument, isProhibitedStock, isUnlistedSymbol, parseShariahFilter, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { holdDisplayedRows, nextDisplayWake, type HeldRow } from "@/lib/radarHold";
 import type { UnderWatchRow } from "@/lib/underWatch";
-import { parseShariahFilter, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { isFundName } from "@/lib/purification";
 import { SHARIAH_ASSIGNMENTS_EVENT, syncShariahAssignments } from "@/lib/shariahAssignments";
 import { CatalogueAddForm } from "@/components/CatalogueAddForm";
 import { FollowedStocksBoard } from "@/components/FollowedStocksBoard";
@@ -321,6 +321,81 @@ function RadarCardGrid({
   );
 }
 
+const CATALOGUE_ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+
+function foldCatalogueQuery(value: string): string {
+  let text = value
+    .replace(/[٠-٩]/g, (digit) => String(CATALOGUE_ARABIC_DIGITS.indexOf(digit)))
+    .trim()
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/[\s\-_./]+/g, "")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .toLowerCase();
+  if (text.startsWith("ال") && text.length > 3) text = text.slice(2);
+  return text;
+}
+
+function watchlistAddAllowed(symbol: string, name: string): boolean {
+  const listed = listedNameFor(symbol);
+  return (
+    !isUnlistedSymbol(symbol) &&
+    !isProhibitedStock(symbol) &&
+    !isDebtInstrument(symbol, name) &&
+    !isDebtInstrument(symbol, listed) &&
+    !isFundName(name) &&
+    !isFundName(listed)
+  );
+}
+
+function CatalogueWatchFrame({
+  query,
+  onQuery,
+  filter,
+  onFilter,
+}: {
+  query: string;
+  onQuery: (value: string) => void;
+  filter: CatalogueFilter;
+  onFilter: (value: CatalogueFilter) => void;
+}) {
+  const filters = [
+    ["all", ar.catalogueAll],
+    ["pure", ar.cataloguePure],
+    ["permissible", ar.cataloguePermissible],
+    ["mixed", ar.catalogueMixed],
+  ] as const;
+  return (
+    <div data-catalogue-toolbar className="flex w-full min-w-0 flex-wrap items-center justify-center gap-1.5">
+      <input
+        value={query}
+        onChange={(event) => onQuery(event.target.value)}
+        maxLength={80}
+        placeholder={ar.catalogueSearch}
+        aria-label={ar.catalogueSearch}
+        autoComplete="off"
+        className="min-h-11 min-w-[8rem] flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none ring-sky-500/40 placeholder:text-zinc-500 focus:ring-2"
+      />
+      <div role="group" aria-label={ar.catalogueDisplay} className="flex min-w-0 max-w-full flex-wrap items-center justify-center gap-1">
+        {filters.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            data-catalogue-filter={id}
+            aria-pressed={filter === id}
+            onClick={() => onFilter(id)}
+            className={`max-w-full rounded-full border px-2.5 py-1 text-[12px] font-bold leading-none ${
+              filter === id ? "border-sky-300 bg-sky-600 text-white" : "border-zinc-700 bg-zinc-900 text-zinc-200"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function DashboardShell() {
   const router = useRouter();
   const pathname = usePathname();
@@ -363,6 +438,7 @@ function DashboardShell() {
     error: consensusError,
   } = useAnalystConsensus(shariahFilter === "pure", 5);
   const [catalogueFilter, setCatalogueFilter] = useState<CatalogueFilter>("all");
+  const [catalogueQuery, setCatalogueQuery] = useState("");
   const [catalogueHidden, setCatalogueHidden] = useState<Set<string>>(() => new Set());
   const hideCatalogue = useCallback((symbol: string) => {
     const ticker = symbol.trim().toUpperCase();
@@ -374,16 +450,26 @@ function DashboardShell() {
       return next;
     });
   }, []);
-  const catalogueRows = useMemo(
-    () =>
-      catalogueCompanies(undefined, catalogueFilter)
-        .filter((item) => !catalogueHidden.has(item.symbol))
-        .map((item) => ({
-          symbol: item.symbol,
-          symbolName: item.name,
-          nameLocked: catalogueNameLocked(item.symbol),
-        })),
-    [catalogueFilter, catalogueHidden, shariahTick],
+  const catalogueRows = useMemo(() => {
+    const needle = foldCatalogueQuery(catalogueQuery);
+    return catalogueCompanies(undefined, catalogueFilter)
+      .filter((item) => !catalogueHidden.has(item.symbol))
+      .filter((item) => {
+        if (!needle) return true;
+        return foldCatalogueQuery(`${item.symbol}${item.name}`).includes(needle);
+      })
+      .map((item) => ({
+        symbol: item.symbol,
+        symbolName: item.name,
+        nameLocked: catalogueNameLocked(item.symbol),
+      }));
+  }, [catalogueFilter, catalogueHidden, catalogueQuery, shariahTick]);
+  const addFollowedFromRow = useCallback(
+    (company: { symbol: string; name: string }) => {
+      if (!watchlistAddAllowed(company.symbol, company.name)) return;
+      addCompany({ symbol: company.symbol, name: company.name });
+    },
+    [addCompany],
   );
   const visibleRadarCards = useMemo(
     () => radarCards.filter((item) => passesShariahFilter(item.symbol, shariahFilter)),
@@ -539,6 +625,7 @@ function DashboardShell() {
     [radarSymbol, removeCompany, replaceQuery],
   );
 
+
   const openWatchedCompany = useCallback(
     (company: { symbol: string; name: string }) => {
       const identity = companyIdentity(company.symbol, company.name);
@@ -670,10 +757,19 @@ function DashboardShell() {
           />
         </div>
         <div data-header-row="3" className="grid w-full min-w-0 items-stretch gap-2">
-          {!digital && visible.search ? (
+          {!digital && (visible.search || focus === "catalogue") ? (
             <HeaderCell>
-              <div data-header-frame="watch" className="flex w-full min-w-0 items-center justify-center">
-                <TickChartSyncSearch />
+              <div data-header-frame="watch" className="flex w-full min-w-0 items-center justify-center overflow-x-hidden">
+                {focus === "catalogue" ? (
+                  <CatalogueWatchFrame
+                    query={catalogueQuery}
+                    onQuery={setCatalogueQuery}
+                    filter={catalogueFilter}
+                    onFilter={setCatalogueFilter}
+                  />
+                ) : (
+                  <TickChartSyncSearch />
+                )}
               </div>
             </HeaderCell>
           ) : null}
@@ -906,37 +1002,13 @@ function DashboardShell() {
 
         {!watchOpen && focus === "catalogue" && visible.toolCatalogue ? (
           <div data-catalogue className="min-w-0 max-w-full overflow-x-hidden">
-            <div className="mb-3 flex max-w-full flex-wrap items-center justify-center gap-1.5" role="group" aria-label={ar.railCatalogue}>
-              {(
-                [
-                  ["all", ar.catalogueAll],
-                  ["pure", ar.cataloguePure],
-                  ["permissible", ar.cataloguePermissible],
-                  ["mixed", ar.catalogueMixed],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  data-catalogue-filter={id}
-                  aria-pressed={catalogueFilter === id}
-                  onClick={() => setCatalogueFilter(id)}
-                  className={`max-w-full rounded-full border px-2.5 py-1 text-[12px] font-bold leading-none ${
-                    catalogueFilter === id
-                      ? "border-sky-300 bg-sky-600 text-white"
-                      : "border-zinc-700 bg-zinc-900 text-zinc-200"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
             <CatalogueAddForm onAdded={() => setCatalogueFilter("all")} />
             <FollowedStocksBoard
               companies={catalogueRows}
               emptyLabel={ar.catalogueEmpty}
               onOpen={openWatchedCompany}
               onRemove={hideCatalogue}
+              onAdd={addFollowedFromRow}
               pace
             />
           </div>
@@ -958,6 +1030,8 @@ function DashboardShell() {
                   emptyLabel={ar.marketRadarEmpty}
                   onOpen={openWatchedCompany}
                   onRemove={removeRadarCompany}
+                  onAdd={addFollowedFromRow}
+                  addPlacement="mobile"
                 />
               ) : null
             ) : focus === "radar" ? (

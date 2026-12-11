@@ -521,7 +521,42 @@ body {
     white-space: normal;
     word-break: break-word;
   }
+  /* Phones keep الشركة، الرمز، +، السعر الحالي، النسبة، التوجيه، حذف. */
+  [data-followed-board] col:nth-child(2),
+  [data-followed-board] col:nth-child(4),
+  [data-followed-board] col:nth-child(7),
+  [data-followed-board] col:nth-child(8),
+  [data-followed-board] col:nth-child(9) {
+    visibility: collapse !important;
+    width: 0 !important;
+    max-width: 0 !important;
+  }
+  [data-followed-board] :is(th, td):nth-child(2),
+  [data-followed-board] :is(th, td):nth-child(4),
+  [data-followed-board] :is(th, td):nth-child(7),
+  [data-followed-board] :is(th, td):nth-child(8),
+  [data-followed-board] :is(th, td):nth-child(9) {
+    display: none !important;
+  }
+  [data-followed-board] col:nth-child(1) { width: 24% !important; }
+  [data-followed-board] col:nth-child(3) { width: 14% !important; }
+  [data-followed-board] col:nth-child(5) { width: 16% !important; }
+  [data-followed-board] col:nth-child(6) { width: 14% !important; }
+  [data-followed-board] col:nth-child(10) { width: 20% !important; }
+  [data-followed-board] col:nth-child(11) { width: 12% !important; }
+  [data-catalogue-toolbar] {
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+  }
 }
+
+@media (min-width: 769px) {
+  [data-followed-add][data-add-placement="mobile"] {
+    display: none !important;
+  }
+}
+
 
 [data-followed-board] table {
   border-collapse: collapse;

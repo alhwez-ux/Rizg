@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { apiFetch } from "@/lib/api";
 import { listedNameFor } from "@/lib/listedCompanies";
 import { isDebtInstrument, isProhibitedStock, isUnlistedSymbol } from "@/lib/shariah";
@@ -23,6 +24,9 @@ export const DEFAULT_MARKET_RADAR: RadarCompany[] = [
 const STORAGE_KEY = "rizg-market-radar";
 const PINS_KEY = "rizg-followed-pins";
 const REMOVED_KEY = "rizg-market-radar-removed";
+const PENDING_ADD_KEY = "rizg-followed-pending-add";
+const PENDING_DELETE_KEY = "rizg-followed-pending-delete";
+const FOLLOWED_SYNC_MS = 12_000;
 
 function normalizeCompany(value: unknown): RadarCompany | null {
   if (!value || typeof value !== "object") return null;
@@ -56,20 +60,55 @@ function writeRemoved(symbols: Set<string>): void {
   }
 }
 
-function withoutRemoved(companies: RadarCompany[]): RadarCompany[] {
-  const removed = readRemoved();
-  return companies.filter((item) => !removed.has(item.symbol));
+function readSymbolSet(key: string): Set<string> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(key) || "[]") as unknown;
+    if (!Array.isArray(raw)) return new Set();
+    return new Set(raw.map((item) => String(item).trim().toUpperCase()).filter((item) => /^\d{4}$/.test(item)));
+  } catch {
+    return new Set();
+  }
 }
 
-function unionPinned(primary: RadarCompany[], extra: RadarCompany[]): RadarCompany[] {
-  const seen = new Set(primary.map((item) => item.symbol));
-  const merged = [...primary];
-  for (const item of extra) {
-    if (seen.has(item.symbol)) continue;
-    seen.add(item.symbol);
-    merged.push(item);
+function writeSymbolSet(key: string, symbols: Set<string>): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify([...symbols]));
+  } catch {
+    /* the in-memory edit still applies for this visit */
   }
-  return merged;
+}
+
+function persistFollowed(companies: RadarCompany[]): void {
+  try {
+    const payload = JSON.stringify(companies);
+    window.localStorage.setItem(STORAGE_KEY, payload);
+    window.localStorage.setItem(PINS_KEY, payload);
+  } catch {
+    /* quota or private mode */
+  }
+}
+
+function storeReconciled(result: ReturnType<typeof reconcileFollowed>): void {
+  writeRemoved(result.removed);
+  writeSymbolSet(PENDING_ADD_KEY, result.pendingAdd);
+  writeSymbolSet(PENDING_DELETE_KEY, result.pendingDelete);
+  persistFollowed(result.companies);
+}
+
+function notePendingAdd(symbol: string): void {
+  const pendingAdd = readSymbolSet(PENDING_ADD_KEY);
+  pendingAdd.add(symbol);
+  writeSymbolSet(PENDING_ADD_KEY, pendingAdd);
+  const pendingDelete = readSymbolSet(PENDING_DELETE_KEY);
+  if (pendingDelete.delete(symbol)) writeSymbolSet(PENDING_DELETE_KEY, pendingDelete);
+}
+
+function notePendingDelete(symbol: string): void {
+  const pendingDelete = readSymbolSet(PENDING_DELETE_KEY);
+  pendingDelete.add(symbol);
+  writeSymbolSet(PENDING_DELETE_KEY, pendingDelete);
+  const pendingAdd = readSymbolSet(PENDING_ADD_KEY);
+  if (pendingAdd.delete(symbol)) writeSymbolSet(PENDING_ADD_KEY, pendingAdd);
 }
 
 /** Move one followed company to the first row. Unknown symbols stay put. */
@@ -78,6 +117,54 @@ export function promoteFollowed(companies: RadarCompany[], symbol: string): Rada
   const index = companies.findIndex((item) => item.symbol === ticker);
   if (index <= 0) return companies;
   return [companies[index], ...companies.slice(0, index), ...companies.slice(index + 1)];
+}
+
+/**
+ * Shared watchlist. The server list is what the other device last saved.
+ * Symbols in pendingAdd stay (this device added them and the save has not landed).
+ * Symbols in pendingDelete stay out even if the server still lists them.
+ * Any other local symbol the server no longer has was deleted on the other device.
+ */
+export function reconcileFollowed(
+  local: RadarCompany[],
+  remote: RadarCompany[],
+  removed: Set<string>,
+  pendingAdd: Set<string>,
+  pendingDelete: Set<string>,
+): { companies: RadarCompany[]; removed: Set<string>; pendingAdd: Set<string>; pendingDelete: Set<string> } {
+  const remoteSymbols = new Set(remote.map((item) => item.symbol));
+  const nextRemoved = new Set(removed);
+  const nextAdd = new Set(pendingAdd);
+  const nextDelete = new Set(pendingDelete);
+
+  for (const symbol of remoteSymbols) {
+    if (nextDelete.has(symbol)) {
+      nextRemoved.add(symbol);
+      continue;
+    }
+    nextRemoved.delete(symbol);
+    nextAdd.delete(symbol);
+  }
+
+  const adds: RadarCompany[] = [];
+  for (const item of local) {
+    if (nextDelete.has(item.symbol) || nextRemoved.has(item.symbol)) continue;
+    if (remoteSymbols.has(item.symbol)) continue;
+    if (nextAdd.has(item.symbol)) {
+      adds.push(item);
+      continue;
+    }
+    nextRemoved.add(item.symbol);
+  }
+
+  const companies: RadarCompany[] = [];
+  const seen = new Set<string>();
+  for (const item of [...adds, ...remote]) {
+    if (seen.has(item.symbol) || nextRemoved.has(item.symbol) || nextDelete.has(item.symbol)) continue;
+    seen.add(item.symbol);
+    companies.push(item);
+  }
+  return { companies, removed: nextRemoved, pendingAdd: nextAdd, pendingDelete: nextDelete };
 }
 
 /** Keep every stored symbol the next list omitted, unless the user deleted it. */
@@ -103,10 +190,6 @@ function sameCompanies(left: RadarCompany[], right: RadarCompany[]): boolean {
   );
 }
 
-function readPins(): RadarCompany[] {
-  return parseList(window.localStorage.getItem(PINS_KEY)) ?? [];
-}
-
 function writePins(companies: RadarCompany[]): void {
   try {
     window.localStorage.setItem(PINS_KEY, JSON.stringify(companies));
@@ -127,16 +210,6 @@ function readDurable(): { present: boolean; companies: RadarCompany[] } {
     present: rawList != null || rawPins != null,
     companies: mergeKeptLists(parseList(rawList) ?? [], parseList(rawPins) ?? [], readRemoved()),
   };
-}
-
-function storedCount(raw: string | null): number {
-  if (!raw) return 0;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.length : 0;
-  } catch {
-    return 0;
-  }
 }
 
 function parseList(raw: string | null): RadarCompany[] | null {
@@ -181,58 +254,21 @@ async function saveFollowed(companies: RadarCompany[]): Promise<void> {
 }
 
 export function useMarketRadarList() {
+  const { isConnected } = useConnectionGuard();
   const [companies, setCompanies] = useState<RadarCompany[]>(DEFAULT_MARKET_RADAR);
   const [ready, setReady] = useState(false);
   const dirty = useRef(false);
   const publish = useRef(false);
   const fromServer = useRef(false);
+  const saving = useRef(false);
+  const saveGeneration = useRef(0);
   const companiesRef = useRef(companies);
   companiesRef.current = companies;
 
   useEffect(() => {
-    let alive = true;
     const durable = readDurable();
-    const localKept = durable.present ? durable.companies : null;
-    if (localKept) {
-      const rawLocal = window.localStorage.getItem(STORAGE_KEY);
-      if (rawLocal == null || storedCount(rawLocal) > localKept.length) publish.current = true;
-      setCompanies(localKept);
-    }
-
-    void (async () => {
-      try {
-        const response = await apiFetch("/api/v1/watchlist/followed");
-        const payload = (await response.json().catch(() => null)) as { saved?: boolean; companies?: unknown } | null;
-        if (!alive || dirty.current) return;
-        if (!response.ok || !payload) throw new Error("followed");
-        if (payload.saved) {
-          const cleaned = withoutRemoved(parseCompanies(payload.companies));
-          const incoming = Array.isArray(payload.companies) ? payload.companies.length : 0;
-          const merged = mergeKeptLists(
-            localKept ? unionPinned(localKept, cleaned) : cleaned,
-            readPins(),
-            readRemoved(),
-          );
-          const serverSymbols = new Set(cleaned.map((item) => item.symbol));
-          if (incoming > cleaned.length || merged.some((item) => !serverSymbols.has(item.symbol))) publish.current = true;
-          fromServer.current = true;
-          setCompanies(merged);
-          return;
-        }
-        if (localKept && localKept.length) {
-          publish.current = true;
-          setCompanies(localKept);
-        }
-      } catch {
-        if (alive && localKept && !dirty.current) setCompanies(localKept);
-      } finally {
-        if (alive) setReady(true);
-      }
-    })();
-
-    return () => {
-      alive = false;
-    };
+    if (durable.present) setCompanies(durable.companies);
+    setReady(true);
   }, []);
 
   useEffect(() => {
@@ -253,10 +289,99 @@ export function useMarketRadarList() {
       }
     }
     if (!publish.current) return;
-    void saveFollowed(locked).catch(() => {
-      /* keep the local copy until the server is reachable again */
-    });
+    const generation = ++saveGeneration.current;
+    const snapshot = locked;
+    saving.current = true;
+    void saveFollowed(snapshot)
+      .then(() => {
+        if (saveGeneration.current !== generation) return;
+        saving.current = false;
+        if (!sameCompanies(snapshot, companiesRef.current)) return;
+        dirty.current = false;
+        writeSymbolSet(PENDING_ADD_KEY, new Set());
+        writeSymbolSet(PENDING_DELETE_KEY, new Set());
+      })
+      .catch(() => {
+        if (saveGeneration.current !== generation) return;
+        saving.current = false;
+      });
   }, [companies, ready]);
+
+  useEffect(() => {
+    if (!isConnected) return;
+    let alive = true;
+    const pull = async () => {
+      if (!alive || dirty.current || saving.current || document.visibilityState === "hidden") return;
+      try {
+        const response = await apiFetch("/api/v1/watchlist/followed");
+        const payload = (await response.json().catch(() => null)) as { saved?: boolean; companies?: unknown } | null;
+        if (!alive || dirty.current || saving.current || !response.ok || !payload) return;
+        if (!payload.saved) {
+          const durable = readDurable();
+          if (!durable.present || !durable.companies.length || dirty.current) return;
+          saving.current = true;
+          try {
+            await saveFollowed(durable.companies);
+            if (alive) dirty.current = false;
+          } catch {
+            /* the local list stays until the server can store it */
+          } finally {
+            saving.current = false;
+          }
+          return;
+        }
+        const incoming = Array.isArray(payload.companies) ? payload.companies.length : 0;
+        const remote = parseCompanies(payload.companies);
+        const reconciled = reconcileFollowed(
+          companiesRef.current,
+          remote,
+          readRemoved(),
+          readSymbolSet(PENDING_ADD_KEY),
+          readSymbolSet(PENDING_DELETE_KEY),
+        );
+        const mustPublish = reconciled.pendingAdd.size > 0 || reconciled.pendingDelete.size > 0 || incoming > remote.length;
+        if (sameCompanies(reconciled.companies, companiesRef.current) && !mustPublish) return;
+        storeReconciled(reconciled);
+        fromServer.current = true;
+        publish.current = mustPublish;
+        if (!sameCompanies(reconciled.companies, companiesRef.current)) setCompanies(reconciled.companies);
+      } catch {
+        /* keep the list already on screen */
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (
+        event.key !== STORAGE_KEY &&
+        event.key !== PINS_KEY &&
+        event.key !== REMOVED_KEY &&
+        event.key !== PENDING_ADD_KEY &&
+        event.key !== PENDING_DELETE_KEY
+      ) {
+        return;
+      }
+      if (dirty.current || saving.current) return;
+      const next = readDurable().companies;
+      if (sameCompanies(next, companiesRef.current)) return;
+      publish.current = false;
+      fromServer.current = true;
+      setCompanies(next);
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void pull();
+    };
+    void pull();
+    const timer = window.setInterval(() => void pull(), FOLLOWED_SYNC_MS);
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [isConnected]);
 
   const addCompany = useCallback((company: { symbol: string; name?: string; symbolName?: string }, options?: { keepOrder?: boolean }) => {
     const next = normalizeCompany({
@@ -266,6 +391,7 @@ export function useMarketRadarList() {
     if (!next) return;
     const removed = readRemoved();
     if (removed.delete(next.symbol)) writeRemoved(removed);
+    notePendingAdd(next.symbol);
     dirty.current = true;
     publish.current = true;
     const current = companiesRef.current;
@@ -321,6 +447,7 @@ export function useMarketRadarList() {
     const removed = readRemoved();
     removed.add(ticker);
     writeRemoved(removed);
+    notePendingDelete(ticker);
     dirty.current = true;
     publish.current = true;
     const locked = mergeKeptLists(
