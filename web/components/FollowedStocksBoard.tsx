@@ -149,6 +149,24 @@ function IchimokuMark({ report, symbol }: { report: LiveRadarReport | null; symb
   );
 }
 
+function TrendArrow({ trend }: { trend: "up" | "down" | "range" }) {
+  if (trend === "up") {
+    return (
+      <span data-trend="up" role="img" aria-label="صاعد" className="text-[20px] font-black leading-none followed-up">
+        ↑
+      </span>
+    );
+  }
+  if (trend === "down") {
+    return (
+      <span data-trend="down" role="img" aria-label="هابط" className="text-[20px] font-black leading-none followed-down">
+        ↓
+      </span>
+    );
+  }
+  return <span data-trend="range" role="img" aria-label="تذبذب" className="inline-block h-3.5 w-3.5 rounded-full bg-orange-500" />;
+}
+
 function quoteStamp(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
   const moment = new Date(value);
@@ -247,6 +265,7 @@ function FollowedStockRow({
   onRemove,
   onAdd,
   addPlacement = "always",
+  inlineRemove = false,
   onMetrics,
 }: {
   company: FollowedCompany;
@@ -258,6 +277,7 @@ function FollowedStockRow({
   onRemove: (symbol: string) => void;
   onAdd?: (company: { symbol: string; name: string }) => void;
   addPlacement?: "always" | "mobile";
+  inlineRemove?: boolean;
   onMetrics: (symbol: string, metrics: FollowedSortMetrics) => void;
 }) {
   const [armed, setArmed] = useState(startDelay <= 0);
@@ -347,6 +367,24 @@ function FollowedStockRow({
                 +
               </button>
             ) : null}
+            {inlineRemove ? (
+              <button
+                type="button"
+                data-followed-inline-remove={company.symbol}
+                aria-label={`${ar.followedRemove} ${name}`}
+                title={ar.followedRemove}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onRemove(company.symbol);
+                }}
+                onDoubleClick={(event) => event.stopPropagation()}
+                onKeyDown={(event) => event.stopPropagation()}
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-rose-300/80 bg-rose-500/25 text-[16px] font-black leading-none text-rose-50"
+              >
+                -
+              </button>
+            ) : null}
             <span
               data-company-mark={rowMark}
               data-name-locked={company.nameLocked ? "1" : undefined}
@@ -378,7 +416,16 @@ function FollowedStockRow({
       <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
         <span dir="ltr">{pending ? dash : money(lowPrice)}</span>
       </td>
-      <Cell>{pending ? dash : <IchimokuMark report={report} symbol={company.symbol} />}</Cell>
+      <Cell>
+        <span data-ichimoku-desktop>{pending ? dash : <IchimokuMark report={report} symbol={company.symbol} />}</span>
+        <span data-trend-mobile>
+          {pending || (ichimoku !== "up" && ichimoku !== "down" && ichimoku !== "range") ? (
+            dash
+          ) : (
+            <TrendArrow trend={ichimoku} />
+          )}
+        </span>
+      </Cell>
       <td data-guidance-cell className={`${CELL} min-w-0 max-w-full`}>
         {pending || !report ? (
           dash
@@ -412,11 +459,13 @@ function SortHeader({
   column,
   sort,
   onSort,
+  mobileLabel,
 }: {
   label: string;
   column: FollowedSortColumn;
   sort: FollowedSort | null;
   onSort: (column: FollowedSortColumn) => void;
+  mobileLabel?: string;
 }) {
   const dir = sort?.column === column ? sort.dir : null;
   return (
@@ -432,7 +481,10 @@ function SortHeader({
         <span aria-hidden className="h-2 text-[8px] leading-none text-sky-300">
           {dir === "asc" ? "▲" : dir === "desc" ? "▼" : ""}
         </span>
-        <span>{label}</span>
+        <span>
+          <span data-col-desktop>{label}</span>
+          {mobileLabel ? <span data-col-mobile>{mobileLabel}</span> : null}
+        </span>
       </button>
     </th>
   );
@@ -445,6 +497,7 @@ export function FollowedStocksBoard({
   onRemove,
   onAdd,
   addPlacement = "always",
+  mobileColumns = "followed",
   pace = false,
 }: {
   companies: FollowedCompany[];
@@ -454,6 +507,8 @@ export function FollowedStocksBoard({
   onAdd?: (company: { symbol: string; name: string }) => void;
   /** Desktop followed rows hide the button. Catalogue rows keep it in the company cell. */
   addPlacement?: "always" | "mobile";
+  /** Phone tables use a different column set. Desktop always shows the full table. */
+  mobileColumns?: "catalogue" | "followed";
   pace?: boolean;
 }) {
   const [sessionLive, setSessionLive] = useState(() => isTasiLiveSession());
@@ -521,6 +576,7 @@ export function FollowedStocksBoard({
     <section
       className="min-w-0 max-w-full space-y-3 overflow-x-hidden text-start"
       data-followed-board
+      data-board={mobileColumns}
       data-grid={gridLines ? "on" : "off"}
       onPointerDown={notePointer}
       onPointerMove={trackPointer}
@@ -554,15 +610,33 @@ export function FollowedStocksBoard({
             </colgroup>
             <thead>
               <tr className="text-[11px] font-bold text-zinc-300">
-                <th className={CELL}>{ar.followedColCompany}</th>
+                <th className={CELL}>
+                  <span data-col-desktop>{ar.followedColCompany}</span>
+                  <span data-col-mobile>{ar.mobileColCompanies}</span>
+                </th>
                 <SortHeader label={ar.followedColGrade} column="grade" sort={sort} onSort={toggleSort} />
-                <th className={CELL}>{ar.followedColSymbol}</th>
-                <th className={CELL}>{ar.followedColOpen}</th>
-                <th className={CELL}>{closeHeader}</th>
+                <th className={CELL}>
+                  <span data-col-desktop>{ar.followedColSymbol}</span>
+                  <span data-col-mobile>{ar.mobileColSymbol}</span>
+                </th>
+                <th className={CELL}>
+                  <span data-col-desktop>{ar.followedColOpen}</span>
+                  <span data-col-mobile>{ar.followedOpen}</span>
+                </th>
+                <th className={CELL}>
+                  <span data-col-desktop>{closeHeader}</span>
+                  <span data-col-mobile>{ar.followedLive}</span>
+                </th>
                 <SortHeader label={ar.followedColChange} column="change" sort={sort} onSort={toggleSort} />
                 <th className={CELL}>{ar.followedColHigh}</th>
                 <th className={CELL}>{ar.followedColLow}</th>
-                <SortHeader label={ar.followedColIchimoku} column="ichimoku" sort={sort} onSort={toggleSort} />
+                <SortHeader
+                  label={ar.followedColIchimoku}
+                  mobileLabel={ar.mobileColTrend}
+                  column="ichimoku"
+                  sort={sort}
+                  onSort={toggleSort}
+                />
                 <SortHeader label={ar.followedColDirection} column="guidance" sort={sort} onSort={toggleSort} />
                 <th className={CELL}>{ar.followedRemove}</th>
               </tr>
@@ -580,6 +654,7 @@ export function FollowedStocksBoard({
                   onRemove={onRemove}
                   onAdd={onAdd}
                   addPlacement={addPlacement}
+                  inlineRemove={mobileColumns === "followed"}
                   onMetrics={reportMetrics}
                 />
               ))}

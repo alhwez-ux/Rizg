@@ -465,6 +465,13 @@ body {
   }
 }
 
+/* Phone-only labels, trend marks, and the inline delete stay out of the desktop table. */
+[data-col-mobile],
+[data-trend-mobile],
+[data-followed-inline-remove] {
+  display: none;
+}
+
 /* Phones: the stock tables and the section list stay inside the screen.
    A sideways touch scrolls nothing and cannot land on another title. */
 @media (max-width: 768px) {
@@ -477,20 +484,14 @@ body {
   [data-desk]:has([data-section-rail]) {
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0.25rem !important;
     width: 100%;
     max-width: 100%;
     min-width: 0;
     overflow-x: hidden;
   }
   [data-section-rail] {
-    display: flex !important;
-    flex-direction: column !important;
-    flex-wrap: nowrap !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    min-width: 0 !important;
-    overflow-x: hidden !important;
-    touch-action: pan-y;
+    display: contents !important;
   }
   [data-section-rail] > * {
     width: 100% !important;
@@ -521,29 +522,70 @@ body {
     white-space: normal;
     word-break: break-word;
   }
-  /* Phones keep الشركة، الرمز، +، السعر الحالي، النسبة، التوجيه، حذف. */
-  [data-followed-board] col:nth-child(2),
-  [data-followed-board] col:nth-child(4),
-  [data-followed-board] col:nth-child(7),
-  [data-followed-board] col:nth-child(8),
-  [data-followed-board] col:nth-child(9) {
+  [data-rail] {
+    order: var(--rail-order);
+  }
+  [data-section-panel] {
+    order: var(--panel-order);
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+    touch-action: pan-y;
+  }
+  [data-desk][data-rail-folded="1"] [data-section-panel] {
+    display: none !important;
+  }
+  [data-col-mobile] {
+    display: inline;
+  }
+  [data-followed-board] [data-col-desktop]:has(+ [data-col-mobile]) {
+    display: none;
+  }
+  [data-followed-board][data-board="followed"] [data-ichimoku-desktop] {
+    display: none;
+  }
+  [data-followed-board][data-board="followed"] [data-trend-mobile] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  [data-followed-board][data-board="followed"] [data-followed-add] {
+    display: none !important;
+  }
+  [data-followed-board][data-board="followed"] [data-followed-inline-remove] {
+    display: inline-flex !important;
+  }
+  [data-followed-board][data-board="catalogue"] [data-followed-add] {
+    display: none !important;
+  }
+  /* قائمة الأسهم: الشركات، سعر الافتتاح، السعر الحالي، التوجيه. */
+  [data-followed-board][data-board="catalogue"] col:is(:nth-child(2), :nth-child(3), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(9), :nth-child(11)) {
     visibility: collapse !important;
     width: 0 !important;
     max-width: 0 !important;
   }
-  [data-followed-board] :is(th, td):nth-child(2),
-  [data-followed-board] :is(th, td):nth-child(4),
-  [data-followed-board] :is(th, td):nth-child(7),
-  [data-followed-board] :is(th, td):nth-child(8),
-  [data-followed-board] :is(th, td):nth-child(9) {
+  [data-followed-board][data-board="catalogue"] :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(9), :nth-child(11)) {
     display: none !important;
   }
-  [data-followed-board] col:nth-child(1) { width: 24% !important; }
-  [data-followed-board] col:nth-child(3) { width: 14% !important; }
-  [data-followed-board] col:nth-child(5) { width: 16% !important; }
-  [data-followed-board] col:nth-child(6) { width: 14% !important; }
-  [data-followed-board] col:nth-child(10) { width: 20% !important; }
-  [data-followed-board] col:nth-child(11) { width: 12% !important; }
+  [data-followed-board][data-board="catalogue"] col:nth-child(1) { width: 40% !important; }
+  [data-followed-board][data-board="catalogue"] col:nth-child(4) { width: 20% !important; }
+  [data-followed-board][data-board="catalogue"] col:nth-child(5) { width: 20% !important; }
+  [data-followed-board][data-board="catalogue"] col:nth-child(10) { width: 20% !important; }
+  /* أسهم المتابعة: الشركات، رمز الشركة، سعر الافتتاح، السعر الحالي، الاتجاه، التوجيه. */
+  [data-followed-board][data-board="followed"] col:is(:nth-child(2), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(11)) {
+    visibility: collapse !important;
+    width: 0 !important;
+    max-width: 0 !important;
+  }
+  [data-followed-board][data-board="followed"] :is(th, td):is(:nth-child(2), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(11)) {
+    display: none !important;
+  }
+  [data-followed-board][data-board="followed"] col:nth-child(1) { width: 24% !important; }
+  [data-followed-board][data-board="followed"] col:nth-child(3) { width: 14% !important; }
+  [data-followed-board][data-board="followed"] col:nth-child(4) { width: 15% !important; }
+  [data-followed-board][data-board="followed"] col:nth-child(5) { width: 15% !important; }
+  [data-followed-board][data-board="followed"] col:nth-child(9) { width: 12% !important; }
+  [data-followed-board][data-board="followed"] col:nth-child(10) { width: 20% !important; }
   [data-catalogue-toolbar] {
     max-width: 100%;
     min-width: 0;

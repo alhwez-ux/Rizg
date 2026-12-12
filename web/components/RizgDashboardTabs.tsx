@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { AuthControls } from "@/components/AuthControls";
@@ -528,6 +528,7 @@ function DashboardShell() {
   const place = `${activeTab}:${activeTool ?? ""}`;
   const placeRef = useRef(place);
   const railGesture = useRef({ x: 0, y: 0, moved: false });
+  const [railFolded, setRailFolded] = useState(false);
   const [navClock, setNavClock] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNavClock(Date.now()), 15_000);
@@ -790,7 +791,7 @@ function DashboardShell() {
       </header>
 
       <div className={digital ? "hidden" : "contents"}>
-      <div data-desk className="grid w-full min-w-0 items-start gap-4">
+      <div data-desk data-rail-folded={railFolded ? "1" : "0"} className="grid w-full min-w-0 items-start gap-4">
       {visible.tabs && railItems.length ? (
         <nav
           aria-label={ar.brand}
@@ -805,7 +806,7 @@ function DashboardShell() {
             if (dx > 10 || dy > 10) railGesture.current.moved = true;
           }}
         >
-          {railItems.map((item) => {
+          {railItems.map((item, index) => {
             const selected = focus === item.id;
             return (
               <button
@@ -813,12 +814,20 @@ function DashboardShell() {
                 type="button"
                 data-rail={item.id}
                 aria-current={selected ? "page" : undefined}
+                aria-expanded={selected ? !railFolded : false}
+                style={{ "--rail-order": index * 2 } as CSSProperties}
                 onClick={() => {
                   if (railGesture.current.moved) {
                     railGesture.current.moved = false;
                     return;
                   }
-                  if (window.matchMedia("(max-width: 768px)").matches && focus === item.id) return;
+                  if (window.matchMedia("(max-width: 768px)").matches) {
+                    if (focus === item.id) {
+                      setRailFolded((folded) => !folded);
+                      return;
+                    }
+                    setRailFolded(false);
+                  }
                   selectRail(item.id);
                 }}
                 className={`flex min-h-0 w-max min-w-full shrink-0 items-center justify-start gap-1.5 overflow-visible whitespace-nowrap rounded-lg px-2.5 py-1.5 text-start text-[13px] font-bold leading-none transition-colors ${
@@ -834,7 +843,13 @@ function DashboardShell() {
           })}
         </nav>
       ) : null}
-      <div role="region" aria-label={ar.brand} className="w-full min-w-0 animate-fadeIn space-y-6">
+      <div
+        role="region"
+        data-section-panel
+        aria-label={ar.brand}
+        style={{ "--panel-order": Math.max(0, railItems.findIndex((item) => item.id === focus)) * 2 + 1 } as CSSProperties}
+        className="w-full min-w-0 animate-fadeIn space-y-6"
+      >
         {visible.underWatch && visibleWatchRows.length ? (
           <UnderWatchBanner count={visibleWatchRows.length} active={watchOpen} onOpen={revealWatch} />
         ) : null}
@@ -1009,6 +1024,7 @@ function DashboardShell() {
               onOpen={openWatchedCompany}
               onRemove={hideCatalogue}
               onAdd={addFollowedFromRow}
+              mobileColumns="catalogue"
               pace
             />
           </div>
