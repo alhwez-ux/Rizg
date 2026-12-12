@@ -471,6 +471,9 @@ body {
 [data-followed-inline-remove] {
   display: none;
 }
+[data-followed-board] :is(th, td)[data-trend-column] {
+  display: none;
+}
 
 /* Phones: the stock tables and the section list stay inside the screen.
    A sideways touch scrolls nothing and cannot land on another title. */
@@ -580,9 +583,6 @@ body {
   [data-followed-board] [data-col-desktop]:has(+ [data-col-mobile]) {
     display: none;
   }
-  [data-followed-board][data-board="followed"] [data-ichimoku-desktop] {
-    display: none;
-  }
   [data-followed-board][data-board="followed"] [data-trend-mobile] {
     display: inline-flex;
     align-items: center;
@@ -598,28 +598,21 @@ body {
     display: none !important;
   }
   /* قائمة الأسهم: الشركات، سعر الافتتاح، السعر الحالي، التوجيه. */
-  [data-followed-board][data-board="catalogue"] col:is(:nth-child(2), :nth-child(3), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(9), :nth-child(11)) {
-    visibility: collapse !important;
-    width: 0 !important;
-    max-width: 0 !important;
-  }
-  [data-followed-board][data-board="catalogue"] :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(9), :nth-child(11)) {
+  [data-followed-board][data-board="catalogue"] :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(9), :nth-child(10), :nth-child(12)) {
     display: none !important;
   }
   [data-followed-board][data-board="catalogue"] tr {
     grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
   }
-  /* أسهم المتابعة: الشركات، رمز الشركة، سعر الافتتاح، السعر الحالي، الاتجاه، التوجيه. */
-  [data-followed-board][data-board="followed"] col:is(:nth-child(2), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(11)) {
-    visibility: collapse !important;
-    width: 0 !important;
-    max-width: 0 !important;
-  }
-  [data-followed-board][data-board="followed"] :is(th, td):is(:nth-child(2), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(11)) {
+  /* أسهم المتابعة: كل الأعمدة تبقى، ويختفي عمود الحذف فقط. الاتجاه عمود إضافي. */
+  [data-followed-board][data-board="followed"] :is(th, td):nth-child(12) {
     display: none !important;
   }
+  [data-followed-board][data-board="followed"] :is(th, td)[data-trend-column] {
+    display: flex !important;
+  }
   [data-followed-board][data-board="followed"] tr {
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.72fr) minmax(0, 0.95fr) minmax(0, 0.95fr) minmax(0, 0.52fr) minmax(0, 1.15fr);
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.7fr) minmax(0, 0.72fr) minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 0.65fr) minmax(0, 0.58fr) minmax(0, 0.58fr) minmax(0, 0.85fr) minmax(0, 0.5fr) minmax(0, 1fr);
   }
   [data-catalogue-toolbar] {
     max-width: 100%;

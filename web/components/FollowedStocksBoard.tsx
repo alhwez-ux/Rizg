@@ -418,6 +418,8 @@ function FollowedStockRow({
       </td>
       <Cell>
         <span data-ichimoku-desktop>{pending ? dash : <IchimokuMark report={report} symbol={company.symbol} />}</span>
+      </Cell>
+      <td data-trend-column className={CELL}>
         <span data-trend-mobile>
           {pending || (ichimoku !== "up" && ichimoku !== "down" && ichimoku !== "range") ? (
             dash
@@ -425,7 +427,7 @@ function FollowedStockRow({
             <TrendArrow trend={ichimoku} />
           )}
         </span>
-      </Cell>
+      </td>
       <td data-guidance-cell className={`${CELL} min-w-0 max-w-full`}>
         {pending || !report ? (
           dash
@@ -630,13 +632,10 @@ export function FollowedStocksBoard({
                 <SortHeader label={ar.followedColChange} column="change" sort={sort} onSort={toggleSort} />
                 <th className={CELL}>{ar.followedColHigh}</th>
                 <th className={CELL}>{ar.followedColLow}</th>
-                <SortHeader
-                  label={ar.followedColIchimoku}
-                  mobileLabel={ar.mobileColTrend}
-                  column="ichimoku"
-                  sort={sort}
-                  onSort={toggleSort}
-                />
+                <SortHeader label={ar.followedColIchimoku} column="ichimoku" sort={sort} onSort={toggleSort} />
+                <th data-trend-column className={CELL}>
+                  {ar.mobileColTrend}
+                </th>
                 <SortHeader label={ar.followedColDirection} column="guidance" sort={sort} onSort={toggleSort} />
                 <th className={CELL}>{ar.followedRemove}</th>
               </tr>
