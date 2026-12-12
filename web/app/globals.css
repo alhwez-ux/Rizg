@@ -528,7 +528,7 @@ body {
     display: grid;
     width: 100%;
     min-width: 0;
-    align-items: stretch;
+    align-items: center;
   }
   [data-followed-board] th,
   [data-followed-board] td {
@@ -538,30 +538,54 @@ body {
     justify-content: center;
     width: auto !important;
     min-width: 0;
-    max-width: none;
+    max-width: 100%;
     overflow: hidden;
-    padding: 4px 2px;
+    padding: 3px 1px;
     text-align: center;
-    white-space: normal;
-    word-break: break-word;
-    line-height: 1.25;
-    border-width: 0 1px 1px 0 !important;
+    white-space: nowrap !important;
+    word-break: keep-all !important;
+    overflow-wrap: normal !important;
+    writing-mode: horizontal-tb;
+    line-height: 1.15;
+    font-size: 10px;
+    border: none !important;
   }
-  [data-followed-board] th:nth-child(1),
-  [data-followed-board] td:nth-child(1) {
-    border-inline-start-width: 1px !important;
+  [data-followed-board] th *,
+  [data-followed-board] td * {
+    white-space: nowrap !important;
+    word-break: keep-all !important;
+    overflow-wrap: normal !important;
+    writing-mode: horizontal-tb;
   }
   [data-followed-board] thead th {
-    border-top-width: 1px !important;
-    font-size: 10px;
+    font-size: 9px;
   }
   [data-followed-board] th > button {
     width: 100%;
     min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
   }
-  [data-followed-board] td:is(:nth-child(3), :nth-child(4), :nth-child(5)) {
-    white-space: nowrap;
-    word-break: normal;
+  [data-followed-board] td:nth-child(1) > span {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  [data-followed-board] [data-company-mark] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  [data-followed-board] [data-guidance-cell] > span {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  [data-followed-board] td:is(:nth-child(3), :nth-child(4), :nth-child(5)),
+  [data-followed-board] td:is(:nth-child(3), :nth-child(4), :nth-child(5)) * {
     font-size: 11px;
   }
   [data-rail] {
@@ -595,7 +619,7 @@ body {
     display: inline-flex !important;
   }
   [data-followed-board][data-board="catalogue"] [data-followed-add] {
-    display: none !important;
+    display: inline-flex !important;
   }
   /* قائمة الأسهم: الشركات، سعر الافتتاح، السعر الحالي، التوجيه. */
   [data-followed-board][data-board="catalogue"] :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(9), :nth-child(10), :nth-child(12)) {
@@ -604,15 +628,15 @@ body {
   [data-followed-board][data-board="catalogue"] tr {
     grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
   }
-  /* أسهم المتابعة: كل الأعمدة تبقى، ويختفي عمود الحذف فقط. الاتجاه عمود إضافي. */
-  [data-followed-board][data-board="followed"] :is(th, td):nth-child(12) {
+  /* أسهم المتابعة: الشركات، رمز الشركة، سعر الافتتاح، السعر الحالي، الاتجاه، التوجيه. */
+  [data-followed-board][data-board="followed"] :is(th, td):is(:nth-child(2), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(9), :nth-child(12)) {
     display: none !important;
   }
   [data-followed-board][data-board="followed"] :is(th, td)[data-trend-column] {
     display: flex !important;
   }
   [data-followed-board][data-board="followed"] tr {
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.7fr) minmax(0, 0.72fr) minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 0.65fr) minmax(0, 0.58fr) minmax(0, 0.58fr) minmax(0, 0.85fr) minmax(0, 0.5fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.78fr) minmax(0, 1.05fr) minmax(0, 1.05fr) minmax(0, 0.62fr) minmax(0, 0.9fr);
   }
   [data-catalogue-toolbar] {
     max-width: 100%;
