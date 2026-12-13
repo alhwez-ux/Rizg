@@ -85,3 +85,25 @@ function targetKind(value: unknown): FvgTargetKind {
   if (value === "prior_high" || value === "pool" || value === "session") return value;
   return "";
 }
+
+export interface FvgTargetNotice {
+  achieved: boolean;
+  stopHit: boolean;
+  remaining: number;
+  remainingPct: number;
+}
+
+/** Display-only read of the price already on the card. Does not recompute target or stop. */
+export function fvgTargetNotice(row: Pick<FvgRow, "lastPrice" | "target" | "stop">): FvgTargetNotice | null {
+  const target = row.target;
+  const price = row.lastPrice;
+  if (target == null || !(target > 0) || !(price > 0)) return null;
+  const achieved = price >= target;
+  const remaining = achieved ? 0 : target - price;
+  return {
+    achieved,
+    stopHit: !achieved && row.stop != null && price <= row.stop,
+    remaining,
+    remainingPct: achieved ? 0 : (remaining / price) * 100,
+  };
+}

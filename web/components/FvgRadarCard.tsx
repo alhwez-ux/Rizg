@@ -6,8 +6,8 @@ import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { ar } from "@/lib/ar";
-import type { FvgRow, FvgTargetKind } from "@/lib/fvgRadar";
-import { formatPrice } from "@/lib/liquidity";
+import { fvgTargetNotice, type FvgRow, type FvgTargetKind } from "@/lib/fvgRadar";
+import { formatCompact, formatPrice } from "@/lib/liquidity";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 export function FvgRadarCard({
@@ -86,6 +86,7 @@ function FvgCard({
           {formatPrice(row.lastPrice)}
         </span>
       </p>
+      <TargetNotice row={row} />
       <dl className="grid min-w-0 grid-cols-2 gap-2">
         <Level label={ar.fvgZone} value={`${formatPrice(row.fvgLow)} – ${formatPrice(row.fvgHigh)}`} tone="text-sky-100" />
         <Level label={ar.fvgEntry} value={row.entry == null ? "—" : formatPrice(row.entry)} />
@@ -119,6 +120,43 @@ function Level({
         {value}
       </dd>
       {hint ? <p className="mt-0.5 text-[10px] font-bold text-zinc-400">{hint}</p> : null}
+    </div>
+  );
+}
+
+function TargetNotice({ row }: { row: FvgRow }) {
+  const notice = fvgTargetNotice(row);
+  if (!notice || row.target == null) return null;
+  const tone = notice.achieved
+    ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-50"
+    : notice.stopHit
+      ? "border-rose-400/45 bg-rose-500/10 text-rose-50"
+      : "border-amber-400/45 bg-amber-500/10 text-amber-50";
+  return (
+    <div
+      data-fvg-target={notice.achieved ? "hit" : "pending"}
+      data-fvg-stop={notice.stopHit ? "breached" : "clear"}
+      className={`min-w-0 overflow-hidden rounded-xl border px-3 py-2 text-xs leading-5 ${tone}`}
+    >
+      <p className="font-bold">{notice.achieved ? ar.fvgTargetHit : ar.fvgTargetPending}</p>
+      <p className="mt-0.5 break-words text-zinc-100">
+        <span dir="ltr" className="font-mono font-bold tabular-nums">
+          {formatPrice(row.lastPrice)}
+        </span>
+        {` ${ar.fvgTargetAgainst} `}
+        <span dir="ltr" className="font-mono font-bold tabular-nums">
+          {formatPrice(row.target)}
+        </span>
+      </p>
+      {notice.achieved ? null : (
+        <p className="break-words text-zinc-200">
+          {ar.fvgTargetLeft}{" "}
+          <span dir="ltr" className="font-mono font-bold tabular-nums">
+            {formatCompact(notice.remaining)} ({formatCompact(notice.remainingPct)}%)
+          </span>
+        </p>
+      )}
+      {notice.stopHit ? <p className="font-bold text-rose-100">{ar.fvgStopBreached}</p> : null}
     </div>
   );
 }
