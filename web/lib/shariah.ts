@@ -55,10 +55,13 @@ export function isProhibitedStock(symbol: string): boolean {
 }
 
 const DEBT_WORDS = /صكوك|سندات|sukuk|bonds?/i;
+/** Perpetual sukuk that is not in the 5xxx band, so the name alone cannot identify it. */
+const DEBT_SYMBOLS = new Set(["1113"]);
 
 export function isDebtInstrument(symbol: string, name?: string | null, sector?: string | null): boolean {
   const ticker = symbol.trim().toUpperCase();
   if (!ticker) return false;
+  if (DEBT_SYMBOLS.has(ticker)) return true;
   if (DEBT_WORDS.test(`${name ?? ""} ${sector ?? ""}`)) return true;
   if (!/^5\d{3}$/.test(ticker)) return false;
   return !BY_SYMBOL.has(ticker);

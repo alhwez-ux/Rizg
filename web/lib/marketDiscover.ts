@@ -197,6 +197,8 @@ export function pinsFromScreener(rows: ScreenerRow[], filter: ShariahFilter): { 
   const sells: DiscoverPin[] = [];
   for (const row of rows) {
     if (seen.has(row.symbol) || !allowed(row.symbol, row.name, filter)) continue;
+    const name = pinName(row.symbol, row.name);
+    if (!name || /^\d{4}$/.test(name)) continue;
     const { inflow, outflow } = flowAmounts(row);
     const buySide = inflow > outflow && inflow > 0;
     const sellSide = outflow > inflow && outflow > 0;
@@ -205,7 +207,7 @@ export function pinsFromScreener(rows: ScreenerRow[], filter: ShariahFilter): { 
     seen.add(row.symbol);
     const pin: DiscoverPin = {
       symbol: row.symbol,
-      name: pinName(row.symbol, row.name),
+      name,
       guidance: followedGuidance({
         entry: row.entry_signal,
         exit: row.exit_signal,

@@ -89,6 +89,7 @@ def prohibited_symbols() -> set[str]:
 
 
 _UNLISTED_SYMBOLS = frozenset({"4701"})
+_DEBT_SYMBOLS = frozenset({"1113"})
 _DEBT_WORDS = re.compile(r"صكوك|سندات|sukuk|bonds?", re.IGNORECASE)
 _SUKUK_SYMBOL = re.compile(r"^5\d{3}$")
 
@@ -106,6 +107,8 @@ def is_debt_instrument(symbol: str, name: str | None = None, sector: str | None 
     ticker = str(symbol or "").strip().translate(_ARABIC_DIGITS).upper()
     if not ticker:
         return False
+    if ticker in _DEBT_SYMBOLS:
+        return True
     label = " ".join(part for part in (name, sector, listed_name_map().get(ticker, "")) if part)
     if _DEBT_WORDS.search(label):
         return True

@@ -188,6 +188,8 @@ const movers = pinsFromScreener(
     screener({ symbol: "4701", name: "صندوق الخبير للنمو والدخل المتداول", inflow: 9_000_000, outflow: 1, net_flow: 9_000_000 }),
     screener({ symbol: "1301", name: "أسلاك صكوك", inflow: 8_000_000, outflow: 1, net_flow: 8_000_000 }),
     screener({ symbol: "1010", name: "الرياض", inflow: 7_000_000, outflow: 1, net_flow: 7_000_000 }),
+    screener({ symbol: "1113", name: "1113", inflow: 9_000_000, outflow: 0, net_flow: 9_000_000 }),
+    screener({ symbol: "9999", name: "9999", inflow: 6_000_000, outflow: 0, net_flow: 6_000_000 }),
   ],
   "all",
 );
