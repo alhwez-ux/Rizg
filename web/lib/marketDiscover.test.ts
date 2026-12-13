@@ -180,6 +180,22 @@ const byBook = pinsFromPreopen(
 assert.deepEqual(byBook.buys.map((row) => row.symbol), ["1120", "2222"]);
 assert.deepEqual(byBook.sells.map((row) => row.symbol), ["1211", "2010"]);
 assert.equal(flow.buys.some((row) => row.name.includes("صندوق")), false);
+const movers = pinsFromScreener(
+  [
+    screener({ symbol: "2222", name: "أرامكو السعودية", inflow: 5_000_000, outflow: 100, net_flow: 4_900_000, change_percent: 1, price: 25 }),
+    screener({ symbol: "1120", name: "الراجحي", inflow: 500, outflow: 40, net_flow: 460, change_percent: 0.4, price: 90 }),
+    screener({ symbol: "1211", name: "معادن", inflow: 10, outflow: 3_000_000, net_flow: -2_000_000, change_percent: -1, price: 40 }),
+    screener({ symbol: "4701", name: "صندوق الخبير للنمو والدخل المتداول", inflow: 9_000_000, outflow: 1, net_flow: 9_000_000 }),
+    screener({ symbol: "1301", name: "أسلاك صكوك", inflow: 8_000_000, outflow: 1, net_flow: 8_000_000 }),
+    screener({ symbol: "1010", name: "الرياض", inflow: 7_000_000, outflow: 1, net_flow: 7_000_000 }),
+  ],
+  "all",
+);
+assert.deepEqual(movers.buys.map((row) => row.symbol), ["2222", "1120"]);
+assert.deepEqual(movers.sells.map((row) => row.symbol), ["1211"]);
+assert.equal(/^\d{4}$/.test(movers.buys[0]?.name ?? ""), false);
+assert.ok(movers.buys[0]?.guidance);
+assert.ok(movers.sells[0]?.guidance);
 
 const day = "2026-12-08";
 const pinned = pinDiscover(null, day, captured, true, true);

@@ -28,6 +28,44 @@ import { tasiSessionPhase } from "@/lib/tasiClock";
 
 const OPEN_POLL_MS = 12_000;
 
+function marketRow(raw: Record<string, unknown>): ScreenerRow {
+  const signal = String(raw.signal ?? "");
+  return parseRow({
+    symbol: raw.symbol,
+    name: raw.name,
+    price: raw.last_price ?? raw.price,
+    change_percent: raw.price_change_pct ?? raw.change_percent,
+    inflow: raw.inflow,
+    outflow: raw.outflow,
+    net_flow: raw.net_flow,
+    buy_volume: raw.buy_volume,
+    sell_volume: raw.sell_volume,
+    entry_signal: signal === "entry" || Boolean(raw.entry_signal),
+    exit_signal: signal === "exit" || signal === "trap" || Boolean(raw.exit_signal),
+    flow_verified: raw.flow_verified,
+    vwap: raw.session_vwap ?? raw.vwap,
+  });
+}
+
+function rowsFromPayload(payload: { data?: unknown; radar?: unknown; watchlist?: unknown } | null): ScreenerRow[] {
+  if (!payload) return [];
+  const tape = Array.isArray(payload.data) ? payload.data : [];
+  const listed = [payload.radar, payload.watchlist].flatMap((list) => (Array.isArray(list) ? list : []));
+  return [...tape, ...listed].map((row) => marketRow(row as Record<string, unknown>));
+}
+
+/** Market tape first, then the lighter quote strip, then the short screener list. */
+async function loadDiscoverRows(): Promise<ScreenerRow[]> {
+  for (const path of ["/api/v1/tickchart/market", "/api/v1/tickchart/tape", "/api/v1/screener"]) {
+    const response = await apiFetch(path, { timeoutMs: 20_000 });
+    if (!response.ok) continue;
+    const payload = (await response.json().catch(() => null)) as { data?: unknown; radar?: unknown; watchlist?: unknown } | null;
+    const rows = rowsFromPayload(payload);
+    if (rows.length > 0) return rows;
+  }
+  return [];
+}
+
 function clearStaleDiscoverKeys(day: string) {
   const prefix = `${DISCOVER_STORAGE_KEY}:${day}:`;
   const dropFrom = (storage: Storage) => {
@@ -68,18 +106,15 @@ function readSlot(day: string, slot: string, live: boolean): DiscoverBook {
 }
 
 function slotSettled(day: string, slot: string, filter: ShariahFilter, live: boolean): boolean {
-  const raw = slotRaw(day, slot);
-  if (!raw) return false;
-  try {
-    const parsed = JSON.parse(raw) as { day?: unknown; filter?: unknown; settled?: unknown };
-    if (parsed.day !== day) return false;
-    const saved = parsed.filter === "pure" || parsed.filter === "all" ? parsed.filter : null;
-    if (saved != null && saved !== filter) return false;
-    if (parsed.settled === true) return true;
-  } catch {
-    return false;
-  }
-  return hasPins(readSlot(day, slot, live)) && (storedFilter(raw) == null || storedFilter(raw) === filter);
+  const book = readSlot(day, slot, live);
+  if (!hasPins(book)) return false;
+  const saved = storedFilter(slotRaw(day, slot));
+  return saved == null || saved === filter;
+}
+
+/** The slot that should be on screen. After the close this is 15:30, so an empty book can still be filled. */
+function fillSlot(moment: Date): string | null {
+  return discoverActiveSlot(moment) ?? (discoverSlotIndicator(moment).pinned ? discoverSlotIndicator(moment).lastSlot : null);
 }
 
 function slotKeys(day: string): string[] {
@@ -137,7 +172,7 @@ export function useMarketDiscover(
   const moment = new Date(clock);
   const day = discoverSessionDay(moment);
   const live = discoverSessionLive(moment);
-  const slot = discoverActiveSlot(moment);
+  const slot = fillSlot(moment);
   const preopen = tasiSessionPhase(moment) === "preopen";
   const [book, setBook] = useState<DiscoverBook>(() => readDisplayed(day, slot, filter, live));
 
@@ -147,20 +182,16 @@ export function useMarketDiscover(
   }, []);
 
   useEffect(() => {
-    if (!isConnected || !slot || preopen) return;
+    if (!isConnected || !slot) return;
     if (slotSettled(day, slot, filter, live)) return;
     let alive = true;
     const load = async () => {
       if (!alive || slotSettled(day, slot, filter, live)) return;
       try {
-        const response = await apiFetch("/api/v1/screener", { timeoutMs: 20_000 });
-        if (!response.ok) return;
-        const payload = (await response.json().catch(() => null)) as { watchlist?: unknown; radar?: unknown } | null;
-        if (!alive || !payload || slotSettled(day, slot, filter, live)) return;
-        const lists = [payload.radar, payload.watchlist].flatMap((list) => (Array.isArray(list) ? list : []));
-        if (lists.length === 0) return;
+        const rows = await loadDiscoverRows();
+        if (!alive || !rows.length || slotSettled(day, slot, filter, live)) return;
         setScreenerSlot(slot);
-        setScreener(lists.map((row) => parseRow(row as Record<string, unknown>)));
+        setScreener(rows);
       } catch {
         /* the next pass inside this half-hour retries */
       }
@@ -177,7 +208,7 @@ export function useMarketDiscover(
       alive = false;
       window.clearInterval(timer);
     };
-  }, [day, filter, isConnected, live, preopen, slot]);
+  }, [day, filter, isConnected, live, slot]);
 
   useEffect(() => {
     const displayed = readDisplayed(day, slot, filter, live);
@@ -191,16 +222,14 @@ export function useMarketDiscover(
     }
     const list = rows ?? [];
     const preopenReady = preopen && reading === "preopen" && discoverScanMatchesDay(scannedAt, day) && list.length > 0;
-    const screenerReady = !preopen && screenerSlot === slot && screener.length > 0;
-    if (!preopenReady && !screenerReady) {
+    const fromBook = preopenReady ? pinsFromPreopen(list, filter) : { buys: [], sells: [] };
+    const fromMarket = screenerSlot === slot && screener.length > 0 ? pinsFromScreener(screener, filter) : { buys: [], sells: [] };
+    const incoming = fromBook.buys.length + fromBook.sells.length > 0 ? fromBook : fromMarket;
+    if (incoming.buys.length + incoming.sells.length === 0) {
       setBook(displayed);
       return;
     }
-    const incoming = preopenReady ? pinsFromPreopen(list, filter) : pinsFromScreener(screener, filter);
-    const next =
-      incoming.buys.length + incoming.sells.length > 0
-        ? pinDiscover(emptyDiscoverBook(day), day, incoming, true, true)
-        : emptyDiscoverBook(day);
+    const next = pinDiscover(emptyDiscoverBook(day), day, incoming, true, true);
     writeSlot(next, slot, filter, true);
     setBook(next);
   }, [day, filter, isConnected, live, preopen, reading, rows, scannedAt, screener, screenerSlot, slot]);

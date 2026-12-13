@@ -183,20 +183,25 @@ export function pinsFromPreopen(rows: PreOpenRow[], filter: ShariahFilter): { bu
   return { buys: byStrength(buys), sells: byStrength(sells) };
 }
 
+/** Inflow and outflow for ranking. A positive net fills only the inflow side, and a negative net only the outflow side. */
+function flowAmounts(row: ScreenerRow): { inflow: number; outflow: number } {
+  const net = Number.isFinite(row.net_flow) ? row.net_flow : 0;
+  const inflow = row.inflow > 0 ? row.inflow : net > 0 ? Math.max(row.buy_volume, net) : Math.max(row.buy_volume, 0);
+  const outflow = row.outflow > 0 ? row.outflow : net < 0 ? Math.max(row.sell_volume, Math.abs(net)) : Math.max(row.sell_volume, 0);
+  return { inflow, outflow };
+}
+
 export function pinsFromScreener(rows: ScreenerRow[], filter: ShariahFilter): { buys: DiscoverPin[]; sells: DiscoverPin[] } {
   const seen = new Set<string>();
   const buys: DiscoverPin[] = [];
   const sells: DiscoverPin[] = [];
-  const ordered = [...rows].sort((a, b) => Math.abs(b.net_flow) - Math.abs(a.net_flow));
-  for (const row of ordered) {
+  for (const row of rows) {
     if (seen.has(row.symbol) || !allowed(row.symbol, row.name, filter)) continue;
-    const buySide = row.entry_signal && !row.exit_signal && row.net_flow > 0;
-    const sellSide = row.exit_signal && !row.entry_signal && row.net_flow < 0;
+    const { inflow, outflow } = flowAmounts(row);
+    const buySide = inflow > outflow && inflow > 0;
+    const sellSide = outflow > inflow && outflow > 0;
     if (!buySide && !sellSide) continue;
-    const inflow = row.inflow > 0 ? row.inflow : Math.max(row.buy_volume, row.net_flow);
-    const outflow = row.outflow > 0 ? row.outflow : Math.max(row.sell_volume, Math.abs(row.net_flow));
     const strength = buySide ? inflow : outflow;
-    if (!(strength > 0)) continue;
     seen.add(row.symbol);
     const pin: DiscoverPin = {
       symbol: row.symbol,
