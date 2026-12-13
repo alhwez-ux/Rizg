@@ -40,6 +40,7 @@ import { CorrectionRadarCard } from "@/components/CorrectionRadarCard";
 import { IntradayScalpCard } from "@/components/IntradayScalpCard";
 import { ReversalRadarCard } from "@/components/ReversalRadarCard";
 import { FvgRadarCard } from "@/components/FvgRadarCard";
+import { AmdRadarCard } from "@/components/AmdRadarCard";
 import { DigitalDesk } from "@/components/DigitalDesk";
 import NotificationCenter from "./NotificationCenter";
 import { useAnalystConsensus } from "@/hooks/useAnalystConsensus";
@@ -81,6 +82,7 @@ type RailId =
   | "scalp"
   | "reversal"
   | "fvg"
+  | "amd"
   | "correction"
   | "analysts"
   | "consensus"
@@ -122,6 +124,7 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "scalp", icon: "⚡" },
   { id: "reversal", icon: "↺" },
   { id: "fvg", icon: "◇" },
+  { id: "amd", icon: "▣" },
   { id: "correction", icon: "🔔" },
   { id: "analysts", icon: "👁" },
   { id: "consensus", icon: "⭐" },
@@ -158,6 +161,8 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
       return visible.toolReversal;
     case "fvg":
       return visible.toolFvg;
+    case "amd":
+      return visible.toolAmd;
     case "correction":
       return visible.toolCorrection;
     case "analysts":
@@ -205,6 +210,8 @@ function railLabel(id: RailId, recoLabel: string): string {
       return ar.railReversal;
     case "fvg":
       return ar.railFvg;
+    case "amd":
+      return ar.railAmd;
     case "correction":
       return ar.railCorrection;
     case "analysts":
@@ -245,6 +252,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "catalogue") return "catalogue";
   if (section === "reversal") return "reversal";
   if (section === "fvg") return "fvg";
+  if (section === "amd") return "amd";
   if (section === "radar" || tab === "radar") return "radar";
   if (section === "flow") return "flow";
   if (tab === "daily") return "daily";
@@ -1015,6 +1023,11 @@ function DashboardShell() {
         {!watchOpen && focus === "fvg" && visible.toolFvg ? (
           <PanelBoundary>
             <FvgRadarCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
+          </PanelBoundary>
+        ) : null}
+        {!watchOpen && focus === "amd" && visible.toolAmd ? (
+          <PanelBoundary>
+            <AmdRadarCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
         ) : null}
 
