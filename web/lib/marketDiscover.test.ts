@@ -3,12 +3,17 @@ import assert from "node:assert/strict";
 import { GUIDANCE_CAUTIOUS_ENTRY, GUIDANCE_FULL_EXIT, GUIDANCE_WATCH } from "./followedGuidance";
 import {
   admitDiscover,
-  discoverCapturePhase,
+  DISCOVER_SLOT_MARKS,
+  discoverActiveSlot,
+  discoverCompanyLabel,
+  discoverScanMatchesDay,
+  discoverSessionDay,
   discoverSessionLive,
+  discoverSlotIndicator,
+  discoverStorageKey,
   pinDiscover,
   pinsFromPreopen,
   pinsFromScreener,
-  discoverScanMatchesDay,
   readDiscoverBook,
   riyadhDay,
   type DiscoverBook,
@@ -79,11 +84,44 @@ const tuesdayLate = new Date("2026-12-08T08:00:00.000Z");
 const tuesdayClose = new Date("2026-12-08T12:40:00.000Z");
 
 assert.equal(riyadhDay(tuesdayOpen), "2026-12-08");
-assert.equal(discoverCapturePhase(new Date("2026-12-08T06:40:00.000Z")), "preopen");
-assert.equal(discoverCapturePhase(tuesdayOpen), "open30");
-assert.equal(discoverCapturePhase(tuesdayLate), null);
+assert.equal(DISCOVER_SLOT_MARKS[0], "09:30");
+assert.equal(DISCOVER_SLOT_MARKS[DISCOVER_SLOT_MARKS.length - 1], "15:30");
+assert.equal(DISCOVER_SLOT_MARKS.length, 13);
+assert.equal(DISCOVER_SLOT_MARKS.includes("11:30"), true);
+assert.equal(DISCOVER_SLOT_MARKS.includes("09:00"), false);
+assert.equal(discoverActiveSlot(new Date("2026-12-08T06:40:00.000Z")), "09:30");
+assert.equal(discoverActiveSlot(tuesdayOpen), "10:00");
+assert.equal(discoverActiveSlot(tuesdayLate), "11:00");
+assert.equal(discoverActiveSlot(new Date("2026-12-08T12:20:00.000Z")), "15:00");
+assert.equal(discoverActiveSlot(new Date("2026-12-08T12:30:00.000Z")), "15:30");
+assert.equal(discoverActiveSlot(new Date("2026-12-08T12:31:00.000Z")), null);
+assert.equal(discoverActiveSlot(new Date("2026-12-08T06:00:00.000Z")), null);
+assert.equal(discoverActiveSlot(new Date("2026-12-11T07:00:00.000Z")), null);
 assert.equal(discoverSessionLive(tuesdayLate), true);
 assert.equal(discoverSessionLive(tuesdayClose), true);
+const at1342 = discoverSlotIndicator(new Date("2026-12-08T10:42:00.000Z"));
+assert.equal(at1342.lastSlot, "13:30");
+assert.equal(at1342.nextSlot, "14:00");
+assert.equal(at1342.pinned, false);
+const atClose = discoverSlotIndicator(tuesdayClose);
+assert.equal(atClose.lastSlot, "15:30");
+assert.equal(atClose.nextSlot, null);
+assert.equal(atClose.pinned, true);
+const beforeOpen = discoverSlotIndicator(new Date("2026-12-08T06:00:00.000Z"));
+assert.equal(beforeOpen.lastSlot, null);
+assert.equal(beforeOpen.nextSlot, "09:30");
+assert.equal(beforeOpen.pinned, false);
+const friday = discoverSlotIndicator(new Date("2026-12-11T07:00:00.000Z"));
+assert.equal(friday.pinned, true);
+assert.equal(friday.lastSlot, "15:30");
+assert.equal(discoverSessionDay(new Date("2026-12-11T07:00:00.000Z")), "2026-12-10");
+assert.equal(discoverSessionDay(new Date("2026-12-12T12:00:00.000Z")), "2026-12-10");
+assert.equal(discoverSessionDay(new Date("2026-12-13T05:00:00.000Z")), "2026-12-13");
+assert.equal(discoverStorageKey("2026-12-08", "10:30"), "rizg-market-discover:2026-12-08:10:30");
+assert.equal(discoverCompanyLabel("1325", "1325"), "حديد وطني");
+assert.equal(discoverCompanyLabel("2222", "2222"), "أرامكو");
+assert.equal(discoverCompanyLabel("1120", "1120"), "الراجحي");
+assert.equal(discoverCompanyLabel("9999", "9999"), "");
 
 const captured = pinsFromPreopen(
   [
@@ -157,6 +195,13 @@ assert.equal(closed.buys.length, 0);
 
 const stored: DiscoverBook = pinned;
 const restored = readDiscoverBook(JSON.stringify(stored), day, true);
+const tickerName = readDiscoverBook(
+  JSON.stringify({ day, buys: [{ symbol: "1325", name: "1325", guidance: "مراقبة", strength: 4 }], sells: [] }),
+  day,
+  true,
+);
+assert.equal(tickerName.buys[0]?.name, "حديد وطني");
+assert.equal(discoverCompanyLabel("1325", tickerName.buys[0]?.name ?? ""), "حديد وطني");
 assert.equal(restored.buys[0]?.symbol, "1120");
 assert.equal(readDiscoverBook(JSON.stringify(stored), day, false).buys.length, 0);
 assert.equal(readDiscoverBook(JSON.stringify(stored), "2026-12-09", true).buys.length, 0);

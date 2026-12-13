@@ -973,6 +973,9 @@ function DashboardShell() {
             <MarketDiscoverCard
               buys={discoverBook.buys}
               sells={discoverBook.sells}
+              lastSlot={discoverBook.lastSlot}
+              nextSlot={discoverBook.nextSlot}
+              pinned={discoverBook.pinned}
               shariahFilter={shariahFilter}
               openingPayload={openingPayload}
               openingLoading={openingLoading}

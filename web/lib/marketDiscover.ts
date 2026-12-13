@@ -1,9 +1,11 @@
 import { followedGuidance, type FollowedGuidance } from "@/lib/followedGuidance";
+import { listedNameFor } from "@/lib/listedCompanies";
 import { isFundName } from "@/lib/purification";
 import { type PreOpenRow } from "@/lib/preopen";
 import { type ScreenerRow } from "@/lib/screener";
 import { isBlockedSymbol, isDebtInstrument, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
-import { nowRiyadh, tasiSessionPhase } from "@/lib/tasiClock";
+import { shortCompanyName } from "@/lib/shortCompanyName";
+import { nowRiyadh } from "@/lib/tasiClock";
 
 export const DISCOVER_STORAGE_KEY = "rizg-market-discover";
 
@@ -22,10 +24,6 @@ export interface DiscoverBook {
   sells: DiscoverPin[];
 }
 
-export function discoverStorageKey(day: string): string {
-  return `${DISCOVER_STORAGE_KEY}:${day}`;
-}
-
 /** True only when the scan stamp falls on this trading session's Riyadh date. */
 export function discoverScanMatchesDay(scannedAt: string, day: string): boolean {
   const stamp = scannedAt.trim();
@@ -42,14 +40,103 @@ export function riyadhDay(moment: Date = new Date()): string {
   return `${riyadh.getUTCFullYear()}-${month}-${day}`;
 }
 
-/** 09:30–10:00 pre-open, then the first 30 minutes of continuous trading. */
-export function discoverCapturePhase(moment: Date = new Date()): "preopen" | "open30" | null {
-  const phase = tasiSessionPhase(moment);
-  if (phase === "preopen") return "preopen";
-  if (phase !== "open") return null;
+const DISCOVER_FIRST_MINUTES = 9 * 60 + 30;
+const DISCOVER_LAST_MINUTES = 15 * 60 + 30;
+
+/** 09:30, 10:00, 10:30, …, 15:30 Asia/Riyadh. */
+export const DISCOVER_SLOT_MARKS: readonly string[] = Array.from({ length: 13 }, (_, index) => {
+  const minutes = DISCOVER_FIRST_MINUTES + index * 30;
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+});
+
+const DISCOVER_SLOTS = new Set(DISCOVER_SLOT_MARKS);
+
+/** Names missing from the listed catalogue still need a company label, never a bare ticker. */
+const DISCOVER_NAME_FALLBACK: Record<string, string> = {
+  "1325": "حديد وطني",
+};
+
+export function isDiscoverSlot(slot: string): boolean {
+  return DISCOVER_SLOTS.has(slot);
+}
+
+function riyadhMinutes(moment: Date): number {
   const riyadh = nowRiyadh(moment);
+  return riyadh.getUTCHours() * 60 + riyadh.getUTCMinutes();
+}
+
+function tradingWeekday(moment: Date): boolean {
+  const weekday = nowRiyadh(moment).getUTCDay();
+  return weekday !== 5 && weekday !== 6;
+}
+
+/** Trading date that owns the pins. Friday and Saturday stay on Thursday so the close book holds. */
+export function discoverSessionDay(moment: Date = new Date()): string {
+  const riyadh = nowRiyadh(moment);
+  const weekday = riyadh.getUTCDay();
+  const back = weekday === 5 ? 1 : weekday === 6 ? 2 : 0;
+  const session = back ? new Date(riyadh.getTime() - back * 24 * 60 * 60 * 1000) : riyadh;
+  const month = String(session.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(session.getUTCDate()).padStart(2, "0");
+  return `${session.getUTCFullYear()}-${month}-${day}`;
+}
+
+function slotLabel(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/** Half-hour slot being captured. Null before 09:30, after the 15:30 minute, and on the weekend. */
+export function discoverActiveSlot(moment: Date = new Date()): string | null {
+  if (!tradingWeekday(moment)) return null;
+  const minutes = riyadhMinutes(moment);
+  if (minutes < DISCOVER_FIRST_MINUTES || minutes > DISCOVER_LAST_MINUTES) return null;
+  if (minutes === DISCOVER_LAST_MINUTES) return slotLabel(DISCOVER_LAST_MINUTES);
+  const slot = DISCOVER_FIRST_MINUTES + Math.floor((minutes - DISCOVER_FIRST_MINUTES) / 30) * 30;
+  return slotLabel(slot);
+}
+
+export interface DiscoverSlotIndicator {
+  lastSlot: string | null;
+  nextSlot: string | null;
+  pinned: boolean;
+}
+
+/** Last completed mark, and the next one until 15:30. After that the book stays pinned. */
+export function discoverSlotIndicator(moment: Date = new Date()): DiscoverSlotIndicator {
+  const riyadh = nowRiyadh(moment);
+  const weekday = riyadh.getUTCDay();
   const minutes = riyadh.getUTCHours() * 60 + riyadh.getUTCMinutes();
-  return minutes < 10 * 60 + 30 ? "open30" : null;
+  if (weekday === 5 || weekday === 6 || minutes >= DISCOVER_LAST_MINUTES) {
+    return { lastSlot: slotLabel(DISCOVER_LAST_MINUTES), nextSlot: null, pinned: true };
+  }
+  if (minutes < DISCOVER_FIRST_MINUTES) {
+    return { lastSlot: null, nextSlot: slotLabel(DISCOVER_FIRST_MINUTES), pinned: false };
+  }
+  const slot = DISCOVER_FIRST_MINUTES + Math.floor((minutes - DISCOVER_FIRST_MINUTES) / 30) * 30;
+  const next = slot + 30;
+  return {
+    lastSlot: slotLabel(slot),
+    nextSlot: next <= DISCOVER_LAST_MINUTES ? slotLabel(next) : null,
+    pinned: false,
+  };
+}
+
+export function discoverStorageKey(day: string, slot?: string | null): string {
+  if (slot && isDiscoverSlot(slot)) return `${DISCOVER_STORAGE_KEY}:${day}:${slot}`;
+  return `${DISCOVER_STORAGE_KEY}:${day}`;
+}
+
+function pinName(symbol: string, name: string | null | undefined): string {
+  const ticker = symbol.trim().toUpperCase();
+  const raw = String(name ?? "").trim();
+  if (raw && raw.toUpperCase() !== ticker && !/^\d{4}$/.test(raw)) return raw;
+  return listedNameFor(ticker) || DISCOVER_NAME_FALLBACK[ticker] || "";
+}
+
+/** Company label for a discover row. A bare ticker is never used as the name. */
+export function discoverCompanyLabel(symbol: string, name: string): string {
+  const short = shortCompanyName(pinName(symbol, name));
+  return short && !/^\d{4}$/.test(short) ? short : "";
 }
 
 /** The day's pins stay up after the close until the trading date changes. */
@@ -80,7 +167,7 @@ export function pinsFromPreopen(rows: PreOpenRow[], filter: ShariahFilter): { bu
     if (!(strength > 0)) continue;
     const pin: DiscoverPin = {
       symbol: row.symbol,
-      name: row.name,
+      name: pinName(row.symbol, row.name),
       guidance: followedGuidance({
         entry: buySide,
         exit: sellSide,
@@ -113,7 +200,7 @@ export function pinsFromScreener(rows: ScreenerRow[], filter: ShariahFilter): { 
     seen.add(row.symbol);
     const pin: DiscoverPin = {
       symbol: row.symbol,
-      name: row.name,
+      name: pinName(row.symbol, row.name),
       guidance: followedGuidance({
         entry: row.entry_signal,
         exit: row.exit_signal,
@@ -138,7 +225,7 @@ function pinFromRaw(value: unknown): DiscoverPin | null {
   const guidance = String(row.guidance ?? "") as FollowedGuidance;
   const strength = typeof row.strength === "number" ? row.strength : Number(row.strength);
   if (!/^\d{4}$/.test(symbol) || !GUIDANCE_LABELS.has(guidance) || !(strength > 0)) return null;
-  return { symbol, name: String(row.name ?? symbol), guidance, strength };
+  return { symbol, name: pinName(symbol, String(row.name ?? "")), guidance, strength };
 }
 
 export function emptyDiscoverBook(day: string): DiscoverBook {
