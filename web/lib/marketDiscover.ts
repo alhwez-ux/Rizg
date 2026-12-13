@@ -232,7 +232,9 @@ function pinFromRaw(value: unknown): DiscoverPin | null {
   const guidance = String(row.guidance ?? "") as FollowedGuidance;
   const strength = typeof row.strength === "number" ? row.strength : Number(row.strength);
   if (!/^\d{4}$/.test(symbol) || !GUIDANCE_LABELS.has(guidance) || !(strength > 0)) return null;
-  return { symbol, name: pinName(symbol, String(row.name ?? "")), guidance, strength };
+  const name = pinName(symbol, String(row.name ?? ""));
+  if (!name || /^\d{4}$/.test(name) || !allowed(symbol, name, "all")) return null;
+  return { symbol, name, guidance, strength };
 }
 
 export function emptyDiscoverBook(day: string): DiscoverBook {

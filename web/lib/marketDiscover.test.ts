@@ -219,6 +219,20 @@ const tickerName = readDiscoverBook(
   true,
 );
 assert.equal(tickerName.buys[0]?.name, "حديد وطني");
+const storedSukuk = readDiscoverBook(
+  JSON.stringify({
+    day,
+    buys: [
+      { symbol: "1113", name: "1113", guidance: "مراقبة", strength: 9 },
+      { symbol: "2222", name: "أرامكو", guidance: "مراقبة", strength: 1 },
+      { symbol: "9999", name: "9999", guidance: "مراقبة", strength: 3 },
+    ],
+    sells: [],
+  }),
+  day,
+  true,
+);
+assert.deepEqual(storedSukuk.buys.map((row) => row.symbol), ["2222"]);
 assert.equal(discoverCompanyLabel("1325", tickerName.buys[0]?.name ?? ""), "حديد وطني");
 assert.equal(restored.buys[0]?.symbol, "1120");
 assert.equal(readDiscoverBook(JSON.stringify(stored), day, false).buys.length, 0);
