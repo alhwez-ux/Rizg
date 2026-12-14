@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
+import { entryPriceClass } from "@/components/EntryPriceMark";
 import { FinancialGradeBadge } from "@/components/GradeBadge";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { LiquidityRadarCard } from "@/components/LiquidityRadarCard";
@@ -12,6 +13,7 @@ import { graduatedTargets } from "@/lib/tradeTargets";
 import { useTasiSession } from "@/hooks/useTasiSession";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { ar } from "@/lib/ar";
+import { nextCloseRecoSort, orderCloseRecoRows, type CloseRecoSort, type CloseRecoSortColumn } from "@/lib/closeRecoTableSort";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
 import {
@@ -28,6 +30,7 @@ import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { shortCompanyName } from "@/lib/shortCompanyName";
 
 type FilterKind = "all" | RecommendationKind;
 type SortKey = "confidence" | "close" | "symbol";
@@ -252,7 +255,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
   const horizonLabel = live ? ar.recoHorizonLive : ar.recoHorizon;
 
   return (
-    <section className="rounded-2xl border border-zinc-800/80 bg-tape-panel/90 p-5 text-zinc-100 shadow-glow sm:p-6">
+    <section className="min-w-0 max-w-full touch-pan-y overflow-x-hidden rounded-2xl border border-zinc-800/80 bg-tape-panel/90 p-4 text-zinc-100 shadow-glow sm:p-6">
       <div className="mb-5 flex flex-col items-center justify-center gap-4 border-b border-zinc-800 pb-4 text-center">
         <div>
           <h2 className={`flex items-center justify-center gap-2 text-xl font-bold ${live ? "text-sky-100" : "text-emerald-100"}`}>
@@ -449,6 +452,20 @@ function TargetLadder({ entry, stop }: { entry: string; stop: string }) {
   );
 }
 
+const CLOSE_CELL = "overflow-hidden border border-zinc-600 px-0.5 py-1 align-middle text-[9px] leading-tight sm:text-[11px]";
+const CLOSE_NUM = `${CLOSE_CELL} whitespace-nowrap font-mono tabular-nums`;
+
+const CLOSE_COLUMNS: { id: CloseRecoSortColumn; label: string; width: string }[] = [
+  { id: "name", label: ar.tableColCompany, width: "15%" },
+  { id: "symbol", label: ar.recoColSymbol, width: "8%" },
+  { id: "close", label: ar.recoColCloseEod, width: "13%" },
+  { id: "entry", label: ar.recoColEntry, width: "12%" },
+  { id: "target", label: ar.targets, width: "12%" },
+  { id: "stop", label: ar.stopLoss, width: "12%" },
+  { id: "confidence", label: ar.recoColConfidence, width: "10%" },
+  { id: "note", label: "الإشارة", width: "18%" },
+];
+
 function CloseBoards({
   rows,
   selected,
@@ -461,9 +478,14 @@ function CloseBoards({
   const accumulation = rows.filter((row) => row.signal_type === "الأكثر تجميعاً" || row.signal_kind === "bounce");
   const liquidity = rows.filter((row) => !accumulation.includes(row));
   return (
-    <div className="grid items-stretch gap-5">
-      <CloseBoard title="الأكثر تجميعاً" rows={accumulation} tone="border-emerald-500/25 bg-emerald-500/5" selected={selected} onSelect={onSelect} />
-      <CloseBoard title="الأكثر سيولة عند الإغلاق" rows={liquidity} tone="border-amber-500/25 bg-amber-500/5" selected={selected} onSelect={onSelect} />
+    <div data-close-reco className="grid min-w-0 gap-5">
+      <style>{`
+        [data-close-table] { width: 100%; max-width: 100%; table-layout: fixed; }
+        [data-close-table] th, [data-close-table] td { max-width: 0; overflow: hidden; text-align: center; vertical-align: middle; }
+        [data-close-table] th button { white-space: normal; }
+      `}</style>
+      <CloseBoard title="الأكثر تجميعاً" rows={accumulation} selected={selected} onSelect={onSelect} />
+      <CloseBoard title="الأكثر سيولة عند الإغلاق" rows={liquidity} selected={selected} onSelect={onSelect} />
     </div>
   );
 }
@@ -471,56 +493,137 @@ function CloseBoards({
 function CloseBoard({
   title,
   rows,
-  tone,
   selected,
   onSelect,
 }: {
   title: string;
   rows: MarketRecommendation[];
-  tone: string;
   selected: string | null;
   onSelect: (row: MarketRecommendation) => void;
 }) {
+  const [sort, setSort] = useState<CloseRecoSort | null>(null);
+  const ordered = useMemo(() => orderCloseRecoRows(rows, sort), [rows, sort]);
   return (
-    <div className={`rounded-2xl border p-3 text-start ${tone}`}>
-      <div className="mb-3 flex min-h-8 items-center justify-between gap-2">
+    <div className="min-w-0 max-w-full overflow-x-hidden text-center">
+      <div className="mb-3 flex min-h-8 items-center justify-center gap-2">
         <h3 className="text-sm font-bold text-zinc-50">{title}</h3>
         <span className="rounded-full bg-zinc-950/70 px-2 py-0.5 font-mono text-xs tabular-nums text-zinc-300">{rows.length}</span>
       </div>
       {rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-3 py-8 text-center text-xs text-zinc-500">لا توجد أسماء في هذا الجانب</p>
       ) : (
-        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          {rows.map((row) => (
-            <button
-              key={row.symbol}
-              type="button"
-              onClick={() => onSelect(row)}
-              className={`h-full min-w-0 w-full rounded-2xl border bg-zinc-950/50 p-4 text-center transition hover:border-emerald-400/40 ${
-                selected === row.symbol ? "border-emerald-400/50" : "border-zinc-800"
-              }`}
-            >
-              <span className="inline-flex flex-col items-center gap-1">
-                <CompanyName symbol={row.symbol} name={row.name} />
-                <FinancialGradeBadge symbol={row.symbol} />
-              </span>
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                <span className="rounded-xl border border-zinc-700 px-2.5 py-1 text-[11px] font-semibold text-zinc-200">{row.signal_type}</span>
-                <PathBadge price={row.last_price ?? row.close_price} vwap={row.session_vwap} change={row.change_percent} />
-              </div>
-              <p className="mt-3 font-mono text-lg font-semibold text-zinc-50" dir="ltr">
-                {formatPrice(row.close_price)}
-                {row.change_percent != null && Number.isFinite(row.change_percent) ? (
-                  <span className={`ms-2 text-sm ${signedClass(row.change_percent)}`}>
-                    {formatPercent(row.change_percent)}
-                  </span>
-                ) : null}
-              </p>
-            </button>
-          ))}
-        </div>
+        <table data-close-table className="w-full max-w-full table-fixed border-collapse text-center">
+          <colgroup>
+            {CLOSE_COLUMNS.map((column) => (
+              <col key={column.id} style={{ width: column.width }} />
+            ))}
+          </colgroup>
+          <thead>
+            <tr>
+              {CLOSE_COLUMNS.map((column) => {
+                const active = sort?.column === column.id ? sort.dir : null;
+                return (
+                  <th
+                    key={column.id}
+                    aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"}
+                    className="border border-zinc-600 px-0 py-1 align-middle"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSort((current) => nextCloseRecoSort(current, column.id))}
+                      className={`mx-auto flex w-full min-w-0 max-w-full flex-col items-center justify-center whitespace-normal break-words text-[8px] font-bold leading-tight sm:text-[10px] ${
+                        active ? "text-sky-200" : "text-zinc-300"
+                      }`}
+                    >
+                      <span aria-hidden className="h-2 text-[8px] leading-none text-sky-300">
+                        {active === "asc" ? "▲" : active === "desc" ? "▼" : ""}
+                      </span>
+                      <span>{column.label}</span>
+                    </button>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {ordered.map((row) => (
+              <CloseRecoRow key={row.symbol} row={row} selected={selected === row.symbol} onSelect={() => onSelect(row)} />
+            ))}
+          </tbody>
+        </table>
       )}
     </div>
+  );
+}
+
+function CloseRecoRow({
+  row,
+  selected,
+  onSelect,
+}: {
+  row: MarketRecommendation;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const name = shortCompanyName(row.name) || row.name;
+  const change = row.change_percent != null && Number.isFinite(row.change_percent) ? row.change_percent : null;
+  return (
+    <tr
+      data-close-row={row.symbol}
+      tabIndex={0}
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelect();
+        }
+      }}
+      className={`cursor-pointer ${selected ? "bg-sky-950/40" : "bg-zinc-950/40"}`}
+    >
+      <td className={CLOSE_CELL}>
+        <span title={row.name} className="block whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]">
+          {name}
+        </span>
+        <FinancialGradeBadge symbol={row.symbol} />
+      </td>
+      <td className={CLOSE_NUM} dir="ltr">
+        {row.symbol}
+      </td>
+      <td className={CLOSE_CELL}>
+        <span dir="ltr" className="whitespace-nowrap font-mono font-bold tabular-nums">
+          {formatPrice(row.close_price)}
+        </span>
+        {change != null ? (
+          <span dir="ltr" className={`mt-0.5 block whitespace-nowrap font-mono text-[8px] font-bold tabular-nums sm:text-[10px] ${signedClass(change)}`}>
+            {formatPercent(change)}
+          </span>
+        ) : null}
+      </td>
+      <td className={CLOSE_CELL}>
+        <span
+          data-entry-price
+          dir="ltr"
+          className={`inline-block max-w-full whitespace-nowrap rounded border px-0.5 font-mono text-[8px] font-black tabular-nums leading-tight sm:text-[10px] ${entryPriceClass}`}
+        >
+          {row.entry_price}
+        </span>
+      </td>
+      <td className={`${CLOSE_NUM} num-up`} dir="ltr">
+        {row.target_price}
+      </td>
+      <td className={`${CLOSE_NUM} num-down`} dir="ltr">
+        {row.stop_loss}
+      </td>
+      <td className={CLOSE_NUM} dir="ltr">
+        {row.confidence}
+      </td>
+      <td className={CLOSE_CELL}>
+        <p title={row.reason} className="whitespace-normal break-words text-[8px] font-bold leading-tight text-zinc-100 sm:text-[10px]">
+          {row.signal_type}
+        </p>
+        <PathBadge price={row.last_price ?? row.close_price} vwap={row.session_vwap} change={row.change_percent} />
+      </td>
+    </tr>
   );
 }
 
