@@ -776,7 +776,7 @@ function DashboardShell() {
         <div data-header-row="3" className="grid w-full min-w-0 items-stretch gap-2">
           {!digital && (visible.search || focus === "catalogue") ? (
             <HeaderCell>
-              <div data-header-frame="watch" className="flex w-full min-w-0 items-center justify-center overflow-x-hidden">
+              <div data-header-frame="watch" className="flex w-full min-w-0 items-center justify-center overflow-visible">
                 {focus === "catalogue" ? (
                   <CatalogueWatchFrame
                     query={catalogueQuery}

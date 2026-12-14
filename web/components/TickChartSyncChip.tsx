@@ -345,8 +345,8 @@ export function TickChartSyncSearch() {
   const { query, setQuery, suggestions, setSuggestions, busy, follow } = useTickChartSyncModel();
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-2">
-      <div className="relative flex min-w-0 flex-col gap-2 sm:flex-row">
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 overflow-visible min-[720px]:flex-nowrap">
+      <div className="relative flex min-w-0 flex-1 basis-full items-center gap-2 min-[720px]:basis-auto">
         <div className="relative min-w-0 flex-1">
           <input
             value={query}
@@ -364,12 +364,12 @@ export function TickChartSyncSearch() {
             }}
             maxLength={80}
             placeholder={ar.tickchartSymbolPlaceholder}
-            className="min-h-11 w-full min-w-0 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none ring-sky-500/40 placeholder:text-zinc-500 focus:ring-2"
+            className="min-h-11 w-full min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none ring-sky-500/40 placeholder:text-zinc-500 focus:ring-2"
             aria-label={ar.tickchartSymbolPlaceholder}
             autoComplete="off"
           />
           {suggestions.length ? (
-            <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-zinc-800 bg-zinc-950 py-1 shadow-lg">
+            <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 py-1 shadow-lg">
               {suggestions.map((item) => (
                 <li key={item.symbol}>
                   <button
@@ -403,15 +403,20 @@ export function TickChartSyncSearch() {
 
 function TickChartSyncNotes() {
   const { message, rankNote } = useTickChartSyncModel();
+  if (!message && !rankNote) return null;
   return (
-    <>
-      {message ? <p className="text-center text-xs text-zinc-400">{message}</p> : null}
-      {rankNote ? (
-        <p className="flex justify-center">
-          {rankNote.grade ? <GradeBadge grade={rankNote.grade} /> : <span className="text-[10px] text-zinc-600">{ar.followStrengthMissing}</span>}
-        </p>
+    <div className="flex min-w-0 max-w-full basis-full items-center justify-center gap-2 min-[720px]:basis-auto min-[720px]:justify-start">
+      {message ? (
+        <p className="min-w-0 max-w-full text-center text-xs leading-snug text-zinc-400 min-[720px]:truncate">{message}</p>
       ) : null}
-    </>
+      {rankNote ? (
+        rankNote.grade ? (
+          <GradeBadge grade={rankNote.grade} />
+        ) : (
+          <span className="shrink-0 text-[10px] text-zinc-600">{ar.followStrengthMissing}</span>
+        )
+      ) : null}
+    </div>
   );
 }
 
