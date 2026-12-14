@@ -23,7 +23,12 @@ async def get_followed(request: Request) -> FollowedListOut:
 @router.put("/followed", response_model=FollowedListOut)
 async def save_followed(payload: FollowedListIn, request: Request) -> FollowedListOut:
     book = request.app.state.followed
-    saved = book.replace([item.model_dump() for item in payload.companies])
+    saved = book.replace(
+        [item.model_dump() for item in payload.companies],
+        removed=payload.removed,
+        added=payload.added,
+        cleared=payload.cleared,
+    )
     return FollowedListOut.model_validate(saved)
 
 

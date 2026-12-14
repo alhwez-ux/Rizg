@@ -60,11 +60,14 @@ function writeRemoved(symbols: Set<string>): void {
   }
 }
 
+function symbolSet(value: unknown): Set<string> {
+  if (!Array.isArray(value)) return new Set();
+  return new Set(value.map((item) => String(item).trim().toUpperCase()).filter((item) => /^\d{4}$/.test(item)));
+}
+
 function readSymbolSet(key: string): Set<string> {
   try {
-    const raw = JSON.parse(window.localStorage.getItem(key) || "[]") as unknown;
-    if (!Array.isArray(raw)) return new Set();
-    return new Set(raw.map((item) => String(item).trim().toUpperCase()).filter((item) => /^\d{4}$/.test(item)));
+    return symbolSet(JSON.parse(window.localStorage.getItem(key) || "[]") as unknown);
   } catch {
     return new Set();
   }
@@ -119,11 +122,23 @@ export function promoteFollowed(companies: RadarCompany[], symbol: string): Rada
   return [companies[index], ...companies.slice(0, index), ...companies.slice(index + 1)];
 }
 
+/** Drop every followed name, including ones still stored, and remember each deletion. */
+export function clearFollowed(
+  companies: RadarCompany[],
+  stored: RadarCompany[],
+  removed: Set<string>,
+): { companies: RadarCompany[]; removed: Set<string> } {
+  const nextRemoved = new Set(removed);
+  for (const item of companies) nextRemoved.add(item.symbol);
+  for (const item of stored) nextRemoved.add(item.symbol);
+  return { companies: mergeKeptLists([], stored, nextRemoved), removed: nextRemoved };
+}
+
 /**
- * Shared watchlist. The server list is what the other device last saved.
- * Symbols in pendingAdd stay (this device added them and the save has not landed).
- * Symbols in pendingDelete stay out even if the server still lists them.
- * Any other local symbol the server no longer has was deleted on the other device.
+ * Shared watchlist. A name stays until the delete button records it.
+ * The server list adds names and applies tombstones. A name the server
+ * simply omitted is kept and published again. pendingAdd is a re-add that
+ * has not landed. pendingDelete stays out even if the server still lists it.
  */
 export function reconcileFollowed(
   local: RadarCompany[],
@@ -131,17 +146,28 @@ export function reconcileFollowed(
   removed: Set<string>,
   pendingAdd: Set<string>,
   pendingDelete: Set<string>,
+  remoteRemoved: Set<string> = new Set(),
 ): { companies: RadarCompany[]; removed: Set<string>; pendingAdd: Set<string>; pendingDelete: Set<string> } {
   const remoteSymbols = new Set(remote.map((item) => item.symbol));
   const nextRemoved = new Set(removed);
   const nextAdd = new Set(pendingAdd);
   const nextDelete = new Set(pendingDelete);
 
+  for (const symbol of nextAdd) {
+    nextRemoved.delete(symbol);
+    nextDelete.delete(symbol);
+  }
+  for (const symbol of remoteRemoved) {
+    if (nextAdd.has(symbol)) continue;
+    nextRemoved.add(symbol);
+  }
+
   for (const symbol of remoteSymbols) {
     if (nextDelete.has(symbol)) {
       nextRemoved.add(symbol);
       continue;
     }
+    if (remoteRemoved.has(symbol)) continue;
     nextRemoved.delete(symbol);
     nextAdd.delete(symbol);
   }
@@ -150,11 +176,8 @@ export function reconcileFollowed(
   for (const item of local) {
     if (nextDelete.has(item.symbol) || nextRemoved.has(item.symbol)) continue;
     if (remoteSymbols.has(item.symbol)) continue;
-    if (nextAdd.has(item.symbol)) {
-      adds.push(item);
-      continue;
-    }
-    nextRemoved.add(item.symbol);
+    adds.push(item);
+    nextAdd.add(item.symbol);
   }
 
   const companies: RadarCompany[] = [];
@@ -244,11 +267,19 @@ function parseCompanies(value: unknown): RadarCompany[] {
   return companies;
 }
 
-async function saveFollowed(companies: RadarCompany[]): Promise<void> {
+async function saveFollowed(
+  companies: RadarCompany[],
+  removed: string[],
+  added: string[],
+  cleared = false,
+): Promise<void> {
   await apiFetch("/api/v1/watchlist/followed", {
     method: "PUT",
     body: JSON.stringify({
       companies: companies.map((company) => ({ symbol: company.symbol, name: company.symbolName })),
+      removed,
+      added,
+      cleared,
     }),
   });
 }
@@ -262,6 +293,7 @@ export function useMarketRadarList() {
   const fromServer = useRef(false);
   const saving = useRef(false);
   const saveGeneration = useRef(0);
+  const forceClear = useRef(false);
   const companiesRef = useRef(companies);
   companiesRef.current = companies;
 
@@ -291,13 +323,17 @@ export function useMarketRadarList() {
     if (!publish.current) return;
     const generation = ++saveGeneration.current;
     const snapshot = locked;
+    const removedSnapshot = [...readSymbolSet(PENDING_DELETE_KEY)];
+    const addedSnapshot = [...readSymbolSet(PENDING_ADD_KEY)];
+    const cleared = forceClear.current;
     saving.current = true;
-    void saveFollowed(snapshot)
+    void saveFollowed(snapshot, removedSnapshot, addedSnapshot, cleared)
       .then(() => {
         if (saveGeneration.current !== generation) return;
         saving.current = false;
         if (!sameCompanies(snapshot, companiesRef.current)) return;
         dirty.current = false;
+        forceClear.current = false;
         writeSymbolSet(PENDING_ADD_KEY, new Set());
         writeSymbolSet(PENDING_DELETE_KEY, new Set());
       })
@@ -314,14 +350,18 @@ export function useMarketRadarList() {
       if (!alive || dirty.current || saving.current || document.visibilityState === "hidden") return;
       try {
         const response = await apiFetch("/api/v1/watchlist/followed");
-        const payload = (await response.json().catch(() => null)) as { saved?: boolean; companies?: unknown } | null;
+        const payload = (await response.json().catch(() => null)) as {
+          saved?: boolean;
+          companies?: unknown;
+          removed?: unknown;
+        } | null;
         if (!alive || dirty.current || saving.current || !response.ok || !payload) return;
         if (!payload.saved) {
           const durable = readDurable();
           if (!durable.present || !durable.companies.length || dirty.current) return;
           saving.current = true;
           try {
-            await saveFollowed(durable.companies);
+            await saveFollowed(durable.companies, [...readRemoved()], [...readSymbolSet(PENDING_ADD_KEY)]);
             if (alive) dirty.current = false;
           } catch {
             /* the local list stays until the server can store it */
@@ -332,12 +372,23 @@ export function useMarketRadarList() {
         }
         const incoming = Array.isArray(payload.companies) ? payload.companies.length : 0;
         const remote = parseCompanies(payload.companies);
+        const durable = readDurable();
+        const pendingAdd = readSymbolSet(PENDING_ADD_KEY);
+        const storedSymbols = new Set(durable.companies.map((item) => item.symbol));
+        const local = durable.present
+          ? mergeKeptLists(
+              companiesRef.current.filter((item) => pendingAdd.has(item.symbol) || storedSymbols.has(item.symbol)),
+              durable.companies,
+              readRemoved(),
+            )
+          : companiesRef.current.filter((item) => pendingAdd.has(item.symbol));
         const reconciled = reconcileFollowed(
-          companiesRef.current,
+          local,
           remote,
           readRemoved(),
-          readSymbolSet(PENDING_ADD_KEY),
+          pendingAdd,
           readSymbolSet(PENDING_DELETE_KEY),
+          symbolSet(payload.removed),
         );
         const mustPublish = reconciled.pendingAdd.size > 0 || reconciled.pendingDelete.size > 0 || incoming > remote.length;
         if (sameCompanies(reconciled.companies, companiesRef.current) && !mustPublish) return;
@@ -464,5 +515,24 @@ export function useMarketRadarList() {
     setCompanies(locked);
   }, []);
 
-  return { companies, addCompany, removeCompany, ready };
+  const removeAllCompanies = useCallback(() => {
+    forceClear.current = true;
+    const cleared = clearFollowed(companiesRef.current, readDurable().companies, readRemoved());
+    writeRemoved(cleared.removed);
+    writeSymbolSet(PENDING_ADD_KEY, new Set());
+    const pendingDelete = readSymbolSet(PENDING_DELETE_KEY);
+    for (const symbol of cleared.removed) pendingDelete.add(symbol);
+    writeSymbolSet(PENDING_DELETE_KEY, pendingDelete);
+    dirty.current = true;
+    publish.current = true;
+    writePins(cleared.companies);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cleared.companies));
+    } catch {
+      /* the empty list still applies for this visit */
+    }
+    setCompanies(cleared.companies);
+  }, []);
+
+  return { companies, addCompany, removeCompany, removeAllCompanies, ready };
 }

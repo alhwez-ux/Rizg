@@ -55,11 +55,15 @@ class FollowedCompany(BaseModel):
 
 class FollowedListIn(BaseModel):
     companies: list[FollowedCompany] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
+    added: list[str] = Field(default_factory=list)
+    cleared: bool = False
 
 
 class FollowedListOut(BaseModel):
     saved: bool = False
     companies: list[FollowedCompany] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
 
 
 class UnderWatchRow(BaseModel):
