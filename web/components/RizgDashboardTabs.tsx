@@ -432,7 +432,7 @@ function DashboardShell() {
   const selectedSector = searchParams.get("sector");
   const radarSymbol = searchParams.get("symbol");
   const radarName = searchParams.get("name");
-  const { companies: radarCards, addCompany, removeCompany, removeAllCompanies, ready: radarReady } = useMarketRadarList();
+  const { companies: radarCards, addCompany, removeCompany, ready: radarReady } = useMarketRadarList();
   const { rows: underWatchRows } = useUnderWatch();
   const heldWatchRef = useRef<HeldRow<UnderWatchRow>[]>([]);
   const [watchHoldTick, setWatchHoldTick] = useState(0);
@@ -649,11 +649,6 @@ function DashboardShell() {
     },
     [radarSymbol, removeCompany, replaceQuery],
   );
-
-  const removeAllRadarCompanies = useCallback(() => {
-    removeAllCompanies();
-    if (radarSymbol) replaceQuery({ symbol: null, name: null });
-  }, [radarSymbol, removeAllCompanies, replaceQuery]);
 
   const openWatchedCompany = useCallback(
     (company: { symbol: string; name: string }) => {
@@ -1072,7 +1067,6 @@ function DashboardShell() {
               onAdd={addFollowedFromRow}
               mobileColumns="catalogue"
               pace
-              sectorSort
             />
           </div>
         ) : null}
@@ -1093,7 +1087,6 @@ function DashboardShell() {
                   emptyLabel={ar.marketRadarEmpty}
                   onOpen={openWatchedCompany}
                   onRemove={removeRadarCompany}
-                  onRemoveAll={removeAllRadarCompanies}
                   onAdd={addFollowedFromRow}
                   addPlacement="mobile"
                 />
