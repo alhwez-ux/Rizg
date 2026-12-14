@@ -13,6 +13,8 @@ from app.routers.tickchart import router as tickchart_router
 from app.services.last_quotes import LastQuoteBook
 from app.services.liquidity_engine import LiquidityRadarEngine
 from app.services.session_history import (
+    _FETCH_LOCK,
+    fetch_main_market_closes,
     listed_main_market_symbols,
     main_market_symbols,
     overlay_session_closes,
@@ -499,3 +501,13 @@ def test_overlay_replaces_a_print_sized_volume_with_the_session_close() -> None:
     overlay_session_closes(bare, phase="closed", official={})
     assert bare[0]["last_price"] == 12.6
     assert bare[0]["volume"] is None
+
+
+def test_one_symbol_does_not_wait_behind_the_market_fetch() -> None:
+    assert _FETCH_LOCK.acquire(blocking=False)
+    try:
+        bars, quotes = fetch_main_market_closes(["1120"], sessions=2, budget_seconds=1)
+        assert bars == []
+        assert quotes == []
+    finally:
+        _FETCH_LOCK.release()

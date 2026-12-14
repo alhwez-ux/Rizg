@@ -57,6 +57,12 @@ DEFAULT_TICKCHART_SYMBOLS = [
 logger = logging.getLogger(__name__)
 
 
+def _discard_task_error(task: asyncio.Task) -> None:
+    if task.cancelled():
+        return
+    task.exception()
+
+
 async def warm_public_quotes(feed: Any) -> int:
     """Serve the last book immediately. A due refresh runs beside the request."""
 
@@ -648,10 +654,29 @@ class TickChartFeed:
         session = self._engine.session_snapshot(ticker)
         if session.last_price is None:
             await self.hydrate_symbol(ticker)
-        await self._subscribe_symbol(ticker)
-        await asyncio.to_thread(self._ensure_session_price, ticker)
-        await asyncio.to_thread(self._ensure_ichimoku_history, ticker)
-        return self.radar_report(ticker)
+        try:
+            await asyncio.wait_for(self._subscribe_symbol(ticker), timeout=1.5)
+        except TimeoutError:
+            logger.info("live subscribe for %s is still opening", ticker)
+        report = self.radar_report(ticker)
+        if _json_number(report.get("last_price")) is None:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(self._ensure_session_price, ticker), timeout=4)
+            except TimeoutError:
+                logger.info("session price for %s is still loading", ticker)
+            report = self.radar_report(ticker)
+        task = asyncio.create_task(self._refresh_shown_quote(ticker))
+        task.add_done_callback(_discard_task_error)
+        return report
+
+    async def _refresh_shown_quote(self, ticker: str) -> None:
+        """Update one shown price and its cloud without holding the card request."""
+
+        try:
+            await asyncio.to_thread(self._ensure_session_price, ticker)
+            await asyncio.to_thread(self._ensure_ichimoku_history, ticker)
+        except Exception:
+            logger.warning("shown quote refresh failed for %s", ticker, exc_info=True)
 
     def radar_report(self, symbol: str) -> dict[str, Any]:
         ticker = symbol.strip().upper()

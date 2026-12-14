@@ -592,7 +592,11 @@ def fetch_main_market_closes(
             take(_chart_with_client(client, symbol))
         return bars, quotes
 
-    with _FETCH_LOCK:
+    # A one-card refresh must not sit behind the market-wide fetch or the price never reaches the screen.
+    acquired = _FETCH_LOCK.acquire(timeout=0.2 if len(tickers) <= 4 else 20)
+    if not acquired:
+        return [], []
+    try:
         workers = min(_CHART_WORKERS, len(tickers))
         try:
             with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -601,6 +605,8 @@ def fetch_main_market_closes(
                     take(future.result())
         finally:
             gc.collect()
+    finally:
+        _FETCH_LOCK.release()
     if len(quotes) < len(tickers):
         logger.warning(
             "daily close fetch returned %s/%s symbols within the worker pool",
