@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
+import { EntryPriceMark } from "@/components/EntryPriceMark";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { ar } from "@/lib/ar";
@@ -98,15 +99,7 @@ function BosCard({
           {formatPrice(row.lastPrice)}
         </span>
       </p>
-      <p
-        data-bos-entry
-        className="inline-flex max-w-full flex-wrap items-baseline justify-center gap-x-2 self-center rounded-xl border border-[#a16207] bg-[#f6c445] px-3 py-1.5 text-[#1c1404]"
-      >
-        <span className="text-[11px] font-bold leading-none">{ar.bosEntry}</span>
-        <span dir="ltr" className="font-mono text-base font-black tabular-nums leading-none">
-          {formatPrice(row.bosClose)}
-        </span>
-      </p>
+      <EntryPriceMark label={ar.bosEntry} value={formatPrice(row.bosClose)} />
       <dl className="grid min-w-0 grid-cols-2 gap-2">
         <Level label={ar.bosInducement} value={formatPrice(row.inducement)} tone="text-amber-100" />
         <Level label={ar.bosSweep} value={formatPrice(row.sweep)} tone="text-sky-100" />

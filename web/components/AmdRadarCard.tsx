@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 
 import { BosQualityMark } from "@/components/BosQualityCard";
+import { EntryPriceMark } from "@/components/EntryPriceMark";
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useAmdRadar } from "@/hooks/useAmdRadar";
@@ -93,6 +94,7 @@ function AmdCard({
           {formatPrice(row.lastPrice)}
         </span>
       </p>
+      {row.entry != null ? <EntryPriceMark label={ar.bosEntry} value={formatPrice(row.entry)} /> : null}
       <TargetNotice row={row} />
       <dl className="grid min-w-0 grid-cols-2 gap-2">
         <Level label={ar.amdRange} value={`${formatPrice(row.rangeLow)} – ${formatPrice(row.rangeHigh)}`} tone="text-sky-100" />

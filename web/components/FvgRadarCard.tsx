@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 
 import { BosQualityMark } from "@/components/BosQualityCard";
+import { entryPriceClass } from "@/components/EntryPriceMark";
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useBosQuality } from "@/hooks/useBosQuality";
@@ -96,7 +97,11 @@ function FvgCard({
       <TargetNotice row={row} />
       <dl className="grid min-w-0 grid-cols-2 gap-2">
         <Level label={ar.fvgZone} value={`${formatPrice(row.fvgLow)} – ${formatPrice(row.fvgHigh)}`} tone="text-sky-100" />
-        <Level label={ar.fvgEntry} value={row.entry == null ? "—" : formatPrice(row.entry)} />
+        <Level
+          label={row.entry == null ? ar.fvgEntry : ar.bosEntry}
+          value={row.entry == null ? "—" : formatPrice(row.entry)}
+          accent={row.entry != null}
+        />
         <Level label={ar.fvgStop} value={row.stop == null ? "—" : formatPrice(row.stop)} tone="text-rose-200" />
         <Level
           label={ar.fvgTarget}
@@ -114,16 +119,25 @@ function Level({
   value,
   hint,
   tone = "text-zinc-50",
+  accent = false,
 }: {
   label: string;
   value: string;
   hint?: string;
   tone?: string;
+  accent?: boolean;
 }) {
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/80 px-2 py-2">
-      <dt className="text-[11px] leading-snug text-zinc-500">{label}</dt>
-      <dd className={`mt-1 break-words font-mono text-sm font-bold tabular-nums ${tone}`} dir="ltr">
+    <div
+      data-entry-price={accent ? "" : undefined}
+      className={
+        accent
+          ? `min-w-0 overflow-hidden rounded-xl border px-2 py-2 ${entryPriceClass}`
+          : "min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/80 px-2 py-2"
+      }
+    >
+      <dt className={`text-[11px] leading-snug ${accent ? "font-bold" : "text-zinc-500"}`}>{label}</dt>
+      <dd className={`mt-1 break-words font-mono text-sm tabular-nums ${accent ? "font-black" : `font-bold ${tone}`}`} dir="ltr">
         {value}
       </dd>
       {hint ? <p className="mt-0.5 text-[10px] font-bold text-zinc-400">{hint}</p> : null}
