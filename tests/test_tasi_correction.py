@@ -14,6 +14,7 @@ from app.services.tasi_correction import (
     completed_sessions,
     hold_index_alert,
     parse_tasi_chart,
+    strong_index_levels,
 )
 
 
@@ -331,6 +332,20 @@ def test_a_recovery_phrase_yields_after_the_live_index_loses_that_level() -> Non
         held, fresh, price=10183.56, support=9800.0, resistance=10500.0, session_change=0.2
     )
     assert up_day.published["state"] == STATE_ENDING
+
+
+def test_strong_swings_are_the_nearest_support_and_resistance() -> None:
+    closes = [110.0] * 20
+    closes[5] = 100.0
+    closes[4] = closes[6] = 108.0
+    closes[3] = closes[7] = 109.0
+    closes[14] = 130.0
+    closes[13] = closes[15] = 118.0
+    closes[12] = closes[16] = 116.0
+    support, resistance = strong_index_levels(closes, 115.0)
+    assert support == 100.0
+    assert resistance == 130.0
+    assert strong_index_levels(closes[:6], 115.0) == (None, None)
 
 
 def test_stored_net_flow_does_not_count_as_leader_outflow() -> None:

@@ -21,6 +21,8 @@ export type TasiCorrectionPayload = {
   reasons?: string[];
   level?: number | null;
   level_high?: number | null;
+  strong_support?: number | null;
+  strong_resistance?: number | null;
 };
 
 const STATES = new Set<TasiCorrectionState>([
@@ -46,6 +48,8 @@ export function parseTasiCorrection(payload: TasiCorrectionPayload | null | unde
     value: finiteLevel(payload.value),
     level: finiteLevel(payload.level),
     level_high: finiteLevel(payload.level_high),
+    strong_support: finiteLevel(payload.strong_support),
+    strong_resistance: finiteLevel(payload.strong_resistance),
   };
 }
 

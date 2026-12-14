@@ -608,6 +608,38 @@ class IndexAlertHold:
         self.votes = votes
 
 
+def strong_index_levels(
+    closes: list[float],
+    live: float | None = None,
+) -> tuple[float | None, float | None]:
+    """Nearest swing support under the print and swing resistance above it.
+
+    These pivots are not the twenty-session band the alert latch uses.
+    """
+
+    pivot = 3
+    if len(closes) < pivot * 2 + 3:
+        return None, None
+    anchor = live if live is not None and live > 0 else closes[-1]
+    if anchor <= 0:
+        return None, None
+    lows: list[float] = []
+    highs: list[float] = []
+    for index in range(pivot, len(closes) - pivot):
+        price = closes[index]
+        left = closes[index - pivot : index]
+        right = closes[index + 1 : index + 1 + pivot]
+        if price < min(left) and price < min(right):
+            lows.append(price)
+        if price > max(left) and price > max(right):
+            highs.append(price)
+    under = [level for level in lows[-8:] if level < anchor]
+    over = [level for level in highs[-8:] if level > anchor]
+    support = max(under) if under else None
+    resistance = min(over) if over else None
+    return support, resistance
+
+
 def index_band(closes: list[float]) -> tuple[float | None, float | None]:
     """Twenty-session floor and ceiling. The latest close is inside this band."""
 
@@ -756,20 +788,25 @@ def build_tasi_correction(
     history = [{"date": day, "close": close, "volume": volume} for day, close, volume in series]
     classified = classify_tasi_index({"history": history, "leaders": _leader_rows(feed)})
     if classified is None:
-        return {
-            "success": True,
-            "symbol": "TASI",
-            "state": None,
-            "label": "",
-            "alert": False,
-            "value": None,
-            "change_percent": None,
-            "reasons": [],
-            "level": None,
-            "level_high": None,
-            "ema20": None,
-            "ema50": None,
-        }
+        closes = [close for _day, close, _volume in series]
+        return _with_strong_levels(
+            {
+                "success": True,
+                "symbol": "TASI",
+                "state": None,
+                "label": "",
+                "alert": False,
+                "value": None,
+                "change_percent": None,
+                "reasons": [],
+                "level": None,
+                "level_high": None,
+                "ema20": None,
+                "ema50": None,
+            },
+            closes,
+            live_price,
+        )
     closes = [close for _day, close, _volume in series]
     support, resistance = index_band(closes)
     quote = current_tasi_index()
@@ -792,4 +829,11 @@ def build_tasi_correction(
         slot[0] = updated
     else:
         _index_hold = updated
-    return {"success": True, **updated.published}
+    return _with_strong_levels({"success": True, **updated.published}, closes, price)
+
+
+def _with_strong_levels(payload: dict[str, Any], closes: list[float], live: float | None) -> dict[str, Any]:
+    support, resistance = strong_index_levels(closes, live)
+    payload["strong_support"] = None if support is None else round(support, 2)
+    payload["strong_resistance"] = None if resistance is None else round(resistance, 2)
+    return payload

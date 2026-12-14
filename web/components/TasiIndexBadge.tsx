@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+
 import { headerCellClass } from "@/components/HeaderCell";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useTasiCorrection } from "@/hooks/useTasiCorrection";
@@ -7,6 +9,7 @@ import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { ar } from "@/lib/ar";
 import { formatPercent } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
+import { formatIndexPoints, holdIndexStructure, indexQuoteStale, indexStructureReading, type IndexStructure } from "@/lib/indexStructure";
 import { anchorIndexLevel, correctionLamp, indexAlertState, type TasiCorrectionState } from "@/lib/tasiCorrection";
 
 const LAMP_LABEL: Record<TasiCorrectionState, string> = {
@@ -66,6 +69,27 @@ export function TasiIndexBadge() {
       phrase
     );
 
+  const structure = indexStructureReading({
+    live: quote.value,
+    change: quote.change ?? quote.changePercent,
+    support: correction?.strong_support,
+    resistance: correction?.strong_resistance,
+    state,
+  });
+  const stale = indexQuoteStale(quote.marketTime);
+  const [heldStructure, setHeldStructure] = useState<{
+    published: IndexStructure | null;
+    pendingKey: string | null;
+    votes: number;
+  }>({ published: null, pendingKey: null, votes: 0 });
+  const structureToken = structure ? `${structure.side}:${structure.note}:${structure.level}:${structure.points}` : "";
+  const structureRef = useRef(structure);
+  structureRef.current = structure;
+  useEffect(() => {
+    if (stale) return;
+    setHeldStructure((current) => holdIndexStructure(current.published, current.pendingKey, current.votes, structureRef.current));
+  }, [stale, structureToken]);
+  const shownStructure = stale ? heldStructure.published : holdIndexStructure(heldStructure.published, heldStructure.pendingKey, heldStructure.votes, structure).published;
   const alertLabel = phrase
     ? `${phrase}${
         state === "range" && levelText && highText
@@ -105,12 +129,38 @@ export function TasiIndexBadge() {
         aria-label={`${ar.indexAlertTitle} ${alertLabel}`}
       >
         <CorrectionLed lamp={lamp} />
-        <div className={`flex min-w-0 flex-col items-center justify-center gap-0.5 ${phraseTone}`}>
+        <div className="flex min-w-0 flex-col items-center justify-center gap-0.5">
           <span className="max-w-full text-[10px] font-black leading-none tracking-wide">{ar.indexAlertTitle}</span>
-          <p className="max-w-full text-balance text-[11px] font-bold leading-tight">{phrase ? regime : "—"}</p>
+          <p className={`max-w-full text-balance text-[11px] font-bold leading-tight ${phraseTone}`}>{phrase ? regime : "—"}</p>
+          {shownStructure ? <StructureLine row={shownStructure} /> : null}
         </div>
       </div>
     </>
+  );
+}
+
+function StructureLine({ row }: { row: IndexStructure }) {
+  const title = row.side === "down" ? "نقطة الدعم القوية" : "نقطة المقاومة القوية";
+  const note = row.note === "profit" ? "جني أرباح" : row.note === "correction" ? "تصحيح" : row.note === "breakout" ? "اختراق" : "";
+  const noteTone = row.note === "correction" ? "text-rose-300" : row.note === "room" ? "text-sky-200" : "text-emerald-300";
+  return (
+    <p data-index-structure className="max-w-full text-balance text-[10px] font-bold leading-tight text-zinc-200">
+      {title}{" "}
+      <span dir="ltr" className="font-mono tabular-nums">
+        {formatIndexPoints(row.level)}
+      </span>
+      {" · "}
+      <span dir="ltr" className="font-mono tabular-nums">
+        {formatIndexPoints(row.points)}
+      </span>
+      {" نقطة"}
+      {note ? (
+        <>
+          {" · "}
+          <span className={noteTone}>{note}</span>
+        </>
+      ) : null}
+    </p>
   );
 }
 
