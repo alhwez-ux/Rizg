@@ -5,6 +5,8 @@ import { bosPriceTone, fvgPriceTone } from "./priceTone";
 assert.equal(bosPriceTone({ lastPrice: 12, bosClose: 11, direction: "bullish" }), "entry");
 assert.equal(bosPriceTone({ lastPrice: 11, bosClose: 11, direction: "bullish" }), "entry");
 assert.equal(bosPriceTone({ lastPrice: 10, bosClose: 11, direction: "bullish" }), null);
+assert.equal(bosPriceTone({ lastPrice: 15, bosClose: 11, direction: "bullish", target1: 15 }), "sell");
+assert.equal(bosPriceTone({ lastPrice: 12, bosClose: 11, direction: "bullish", target1: 15 }), "entry");
 
 assert.equal(bosPriceTone({ lastPrice: 8, bosClose: 9, direction: "bearish" }), "sell");
 assert.equal(bosPriceTone({ lastPrice: 9, bosClose: 9, direction: "bearish" }), "sell");

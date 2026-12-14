@@ -8,6 +8,7 @@ import { EntryPriceMark, entryPriceClass } from "@/components/EntryPriceMark";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { ar } from "@/lib/ar";
 import type { BosDirection, BosRow } from "@/lib/bosQuality";
+import { bosTargets } from "@/lib/bosTargets";
 import { nextBosSort, orderBosRows, type BosSort, type BosSortColumn } from "@/lib/bosTableSort";
 import { formatPrice } from "@/lib/liquidity";
 import { priceToneClass } from "@/components/priceToneClass";
@@ -23,10 +24,11 @@ const COLUMNS: { id: BosSortColumn; label: string }[] = [
   { id: "symbol", label: ar.followedColSymbol },
   { id: "price", label: ar.bosLast },
   { id: "entry", label: ar.bosEntry },
-  { id: "inducement", label: ar.bosInducement },
   { id: "sweep", label: ar.bosSweep },
   { id: "level", label: ar.bosLevel },
   { id: "close", label: ar.bosClose },
+  { id: "target1", label: "هدف 1" },
+  { id: "target2", label: "هدف 2" },
   { id: "direction", label: ar.mobileColTrend },
 ];
 
@@ -89,14 +91,15 @@ export function BosQualityCard({
         <div className="hidden w-full min-w-0 max-w-full overflow-x-hidden min-[720px]:block">
           <table data-bos-table className="w-full max-w-full table-fixed border-collapse text-center">
             <colgroup>
-              <col className="w-[16%]" />
+              <col className="w-[13%]" />
+              <col className="w-[8%]" />
               <col className="w-[9%]" />
-              <col className="w-[10%]" />
               <col className="w-[11%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
+              <col className="w-[9%]" />
               <col className="w-[12%]" />
-              <col className="w-[12%]" />
+              <col className="w-[10%]" />
+              <col className="w-[9%]" />
+              <col className="w-[9%]" />
               <col className="w-[10%]" />
             </colgroup>
             <thead>
@@ -149,7 +152,8 @@ function BosRowView({
   const bullish = row.direction === "bullish";
   const tone = bullish ? "followed-up" : "followed-down";
   const name = shortCompanyName(row.name) || row.name;
-  const priceTone = bosPriceTone(row);
+  const targets = bosTargets(row);
+  const priceTone = bosPriceTone({ ...row, target1: targets?.target1 ?? null });
   return (
     <tr data-bos-row={row.symbol} className="bg-zinc-950/40">
       <td data-bos-name className={CELL}>
@@ -177,9 +181,6 @@ function BosRowView({
           {formatPrice(row.bosClose)}
         </span>
       </td>
-      <td className={`${NUM} text-amber-100`} dir="ltr">
-        {formatPrice(row.inducement)}
-      </td>
       <td className={`${NUM} text-sky-100`} dir="ltr">
         {formatPrice(row.sweep)}
       </td>
@@ -188,6 +189,12 @@ function BosRowView({
       </td>
       <td className={`${NUM} font-bold ${tone}`} dir="ltr">
         {formatPrice(row.bosClose)}
+      </td>
+      <td className={`${NUM} font-bold ${tone}`} dir="ltr">
+        {targets ? formatPrice(targets.target1) : "—"}
+      </td>
+      <td className={`${NUM} font-bold ${tone}`} dir="ltr">
+        {targets ? formatPrice(targets.target2) : "—"}
       </td>
       <td className={CELL}>
         <span data-bos-direction={row.direction} className={`text-[10px] font-bold sm:text-xs ${tone}`}>
@@ -206,6 +213,8 @@ function BosCard({
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const bullish = row.direction === "bullish";
+  const cardTargets = bosTargets(row);
+  const targetTone = bullish ? "followed-up" : "followed-down";
   return (
     <article className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4 text-center">
       <div className="flex min-w-0 flex-wrap items-center justify-center gap-2">
@@ -232,10 +241,11 @@ function BosCard({
       </p>
       <EntryPriceMark label={ar.bosEntry} value={formatPrice(row.bosClose)} />
       <dl className="grid min-w-0 grid-cols-2 gap-2">
-        <Level label={ar.bosInducement} value={formatPrice(row.inducement)} tone="text-amber-100" />
         <Level label={ar.bosSweep} value={formatPrice(row.sweep)} tone="text-sky-100" />
         <Level label={ar.bosLevel} value={formatPrice(row.bos)} />
         <Level label={ar.bosClose} value={formatPrice(row.bosClose)} tone={bullish ? "text-emerald-200" : "text-rose-200"} />
+        <Level label="هدف 1" value={cardTargets ? formatPrice(cardTargets.target1) : "—"} tone={targetTone} />
+        <Level label="هدف 2" value={cardTargets ? formatPrice(cardTargets.target2) : "—"} tone={targetTone} />
       </dl>
     </article>
   );

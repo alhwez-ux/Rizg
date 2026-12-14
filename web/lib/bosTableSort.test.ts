@@ -40,6 +40,26 @@ assert.deepEqual(byDirection, ["bullish", "bullish", "bearish"]);
 const bySymbol = orderBosRows(mixed, { column: "symbol", dir: "desc" }).map((item) => item.symbol);
 assert.deepEqual(bySymbol, ["2222", "2010", "1120"]);
 
+const byTarget = orderBosRows(
+  [
+    row({ symbol: "2010", direction: "bullish", sweep: 9, bos: 11, bosClose: 12 }),
+    row({ symbol: "1120", direction: "bullish", sweep: 8, bos: 11, bosClose: 12 }),
+    row({ symbol: "2222", direction: "bearish", sweep: 9, bos: 11, bosClose: 12 }),
+  ],
+  { column: "target1", dir: "asc" },
+).map((item) => item.symbol);
+assert.deepEqual(byTarget, ["2010", "1120", "2222"]);
+
+const byTargetDesc = orderBosRows(
+  [
+    row({ symbol: "2010", direction: "bullish", sweep: 9, bos: 11, bosClose: 12 }),
+    row({ symbol: "1120", direction: "bullish", sweep: 8, bos: 11, bosClose: 12 }),
+    row({ symbol: "2222", direction: "bearish", sweep: 9, bos: 11, bosClose: 12 }),
+  ],
+  { column: "target1", dir: "desc" },
+).map((item) => item.symbol);
+assert.deepEqual(byTargetDesc, ["1120", "2010", "2222"]);
+
 assert.deepEqual(nextBosSort(null, "price"), { column: "price", dir: "asc" });
 assert.deepEqual(nextBosSort({ column: "price", dir: "asc" }, "price"), { column: "price", dir: "desc" });
 assert.deepEqual(nextBosSort({ column: "price", dir: "desc" }, "price"), { column: "price", dir: "asc" });
