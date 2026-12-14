@@ -2,9 +2,11 @@
 
 import { useMemo } from "react";
 
+import { BosQualityMark } from "@/components/BosQualityCard";
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useAmdRadar } from "@/hooks/useAmdRadar";
+import { useBosQuality } from "@/hooks/useBosQuality";
 import { ar } from "@/lib/ar";
 import { amdTargetNotice, type AmdRow, type AmdTargetKind } from "@/lib/amdRadar";
 import { formatCompact, formatPrice } from "@/lib/liquidity";
@@ -20,6 +22,8 @@ export function AmdRadarCard({
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
   const { payload, rows, loading, error } = useAmdRadar(enabled);
+  const { rows: bosRows } = useBosQuality(enabled);
+  const bosSymbols = useMemo(() => new Set(bosRows.map((row) => row.symbol)), [bosRows]);
   const visible = useMemo(() => {
     const next = rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter));
     next.sort((a, b) => {
@@ -47,7 +51,7 @@ export function AmdRadarCard({
       ) : (
         <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
           {visible.map((row) => (
-            <AmdCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
+            <AmdCard key={row.symbol} row={row} bos={bosSymbols.has(row.symbol)} onOpen={onOpenSymbol} />
           ))}
         </div>
       )}
@@ -57,9 +61,11 @@ export function AmdRadarCard({
 
 function AmdCard({
   row,
+  bos,
   onOpen,
 }: {
   row: AmdRow;
+  bos?: boolean;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const ready = row.status === "entry";
@@ -79,6 +85,7 @@ function AmdCard({
         >
           {ready ? ar.amdEntryReady : ar.amdWatch}
         </span>
+        {bos ? <BosQualityMark /> : null}
       </div>
       <p className="text-xs text-zinc-400">
         {ar.amdLast}{" "}

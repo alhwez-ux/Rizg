@@ -2,8 +2,10 @@
 
 import { useMemo } from "react";
 
+import { BosQualityMark } from "@/components/BosQualityCard";
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { useBosQuality } from "@/hooks/useBosQuality";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { ar } from "@/lib/ar";
 import { fvgTargetNotice, type FvgRow, type FvgTargetKind } from "@/lib/fvgRadar";
@@ -20,6 +22,8 @@ export function FvgRadarCard({
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
   const { payload, rows, loading, error } = useFvgRadar(enabled);
+  const { rows: bosRows } = useBosQuality(enabled);
+  const bosSymbols = useMemo(() => new Set(bosRows.map((row) => row.symbol)), [bosRows]);
   const visible = useMemo(() => {
     const next = rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter));
     next.sort((a, b) => {
@@ -47,7 +51,7 @@ export function FvgRadarCard({
       ) : (
         <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
           {visible.map((row) => (
-            <FvgCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
+            <FvgCard key={row.symbol} row={row} bos={bosSymbols.has(row.symbol)} onOpen={onOpenSymbol} />
           ))}
         </div>
       )}
@@ -57,9 +61,11 @@ export function FvgRadarCard({
 
 function FvgCard({
   row,
+  bos,
   onOpen,
 }: {
   row: FvgRow;
+  bos?: boolean;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const ready = row.status === "entry";
@@ -79,6 +85,7 @@ function FvgCard({
         >
           {ready ? ar.fvgEntryReady : ar.fvgWatch}
         </span>
+        {bos ? <BosQualityMark /> : null}
       </div>
       <p className="text-xs text-zinc-400">
         {ar.fvgLast}{" "}
