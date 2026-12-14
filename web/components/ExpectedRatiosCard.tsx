@@ -1,12 +1,22 @@
 "use client";
 
-import { CompanyName } from "@/components/CompanyName";
+import { useMemo, useState, type ReactNode } from "react";
+
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { ar } from "@/lib/ar";
 import type { ExpectedRatioRow, ExpectedRatiosResponse, OpeningSurpriseRow } from "@/lib/expectedRatios";
+import {
+  nextRatioSort,
+  orderExpectedRows,
+  orderSurpriseRows,
+  type RatioSort,
+  type RatioSortColumn,
+  type SurpriseSortColumn,
+} from "@/lib/expectedRatiosTableSort";
 import { formatPrice } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const MONTHS = [
   "يناير",
@@ -21,6 +31,28 @@ const MONTHS = [
   "أكتوبر",
   "نوفمبر",
   "ديسمبر",
+];
+
+const CELL = "overflow-hidden border border-zinc-600 px-0.5 py-1 align-middle text-[9px] leading-tight sm:text-[11px]";
+const NUM = `${CELL} whitespace-nowrap font-mono tabular-nums`;
+
+const RATIO_COLUMNS: { id: RatioSortColumn; label: string; width: string }[] = [
+  { id: "name", label: ar.followedColCompany, width: "14%" },
+  { id: "symbol", label: ar.followedColSymbol, width: "8%" },
+  { id: "close", label: ar.expectedRatiosReference, width: "12%" },
+  { id: "trigger", label: ar.expectedRatiosTrigger, width: "16%" },
+  { id: "confidence", label: ar.expectedRatiosConfidence, width: "12%" },
+  { id: "gain", label: ar.expectedRatiosGain, width: "22%" },
+  { id: "note", label: "الإشارة", width: "16%" },
+];
+
+const SURPRISE_COLUMNS: { id: SurpriseSortColumn; label: string; width: string }[] = [
+  { id: "name", label: ar.followedColCompany, width: "16%" },
+  { id: "symbol", label: ar.followedColSymbol, width: "10%" },
+  { id: "price", label: ar.expectedRatiosLivePrice, width: "14%" },
+  { id: "move", label: ar.expectedRatiosSurge, width: "16%" },
+  { id: "liquidity", label: ar.expectedRatiosLiquidity, width: "14%" },
+  { id: "note", label: "الإشارة", width: "30%" },
 ];
 
 export function ExpectedRatiosCard({
@@ -40,11 +72,23 @@ export function ExpectedRatiosCard({
   const surprises = (payload?.surprises ?? []).filter(
     (row) => passesShariahFilter(row.symbol, shariahFilter) && !rows.some((item) => item.symbol === row.symbol),
   );
+  const [ratioSort, setRatioSort] = useState<RatioSort<RatioSortColumn> | null>(null);
+  const [surpriseSort, setSurpriseSort] = useState<RatioSort<SurpriseSortColumn> | null>(null);
+  const ratioRows = useMemo(() => orderExpectedRows(rows, ratioSort), [rows, ratioSort]);
+  const surpriseRows = useMemo(() => orderSurpriseRows(surprises, surpriseSort), [surprises, surpriseSort]);
   const session = payload?.sessionDate ? arabicSessionDate(payload.sessionDate) : "";
 
   return (
-    <section className="rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
-      <div className="mb-5 border-b border-zinc-800 pb-4">
+    <section
+      data-expected-ratios
+      className="min-w-0 max-w-full touch-pan-y overflow-x-hidden rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-4 text-center text-zinc-100 shadow-glow sm:p-6"
+    >
+      <style>{`
+        [data-expected-table] { width: 100%; max-width: 100%; table-layout: fixed; }
+        [data-expected-table] th, [data-expected-table] td { max-width: 0; overflow: hidden; text-align: center; vertical-align: middle; }
+        [data-expected-table] th button { white-space: normal; }
+      `}</style>
+      <div className="mb-4 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{ar.expectedRatiosTitle}</h2>
         <p className="mx-auto mt-1 max-w-2xl text-xs leading-relaxed text-zinc-400">{ar.expectedRatiosHint}</p>
         <p className="mt-2 min-h-4 text-[11px] text-zinc-500">
@@ -55,33 +99,37 @@ export function ExpectedRatiosCard({
       {error && rows.length === 0 && surprises.length === 0 ? (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
       ) : loading && rows.length === 0 && surprises.length === 0 ? (
-        <DataSkeleton kind="grid" rows={2} />
+        <DataSkeleton kind="table" rows={3} />
       ) : rows.length === 0 && surprises.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">
-          {ar.expectedRatiosEmpty}
-        </p>
+        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.expectedRatiosEmpty}</p>
       ) : (
         <div className="space-y-5">
           {rows.length > 0 ? (
-            <div>
-              {surprises.length > 0 ? (
-                <h3 className="mb-3 text-sm font-bold text-sky-100">{ar.expectedRatiosPriorBadge}</h3>
-              ) : null}
-              <div className="grid grid-cols-1 items-stretch gap-4 text-start lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                {rows.map((row) => (
-                  <RatioCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
+            <div className="w-full min-w-0 max-w-full overflow-x-hidden">
+              {surprises.length > 0 ? <h3 className="mb-3 text-sm font-bold text-sky-100">{ar.expectedRatiosPriorBadge}</h3> : null}
+              <SortableTable
+                columns={RATIO_COLUMNS}
+                sort={ratioSort}
+                onSort={(column) => setRatioSort((current) => nextRatioSort(current, column))}
+              >
+                {ratioRows.map((row) => (
+                  <RatioRowView key={row.symbol} row={row} onOpen={onOpenSymbol} />
                 ))}
-              </div>
+              </SortableTable>
             </div>
           ) : null}
           {surprises.length > 0 ? (
-            <div>
+            <div className="w-full min-w-0 max-w-full overflow-x-hidden">
               <h3 className="mb-3 text-sm font-bold text-amber-100">{ar.expectedRatiosSurpriseTitle}</h3>
-              <div className="grid grid-cols-1 items-stretch gap-4 text-start lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                {surprises.map((row) => (
-                  <SurpriseCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
+              <SortableTable
+                columns={SURPRISE_COLUMNS}
+                sort={surpriseSort}
+                onSort={(column) => setSurpriseSort((current) => nextRatioSort(current, column))}
+              >
+                {surpriseRows.map((row) => (
+                  <SurpriseRowView key={row.symbol} row={row} onOpen={onOpenSymbol} />
                 ))}
-              </div>
+              </SortableTable>
             </div>
           ) : null}
         </div>
@@ -92,93 +140,164 @@ export function ExpectedRatiosCard({
   );
 }
 
-function RatioCard({
+function SortableTable<Column extends string>({
+  columns,
+  sort,
+  onSort,
+  children,
+}: {
+  columns: { id: Column; label: string; width: string }[];
+  sort: RatioSort<Column> | null;
+  onSort: (column: Column) => void;
+  children: ReactNode;
+}) {
+  return (
+    <table data-expected-table className="w-full max-w-full table-fixed border-collapse text-center">
+      <colgroup>
+        {columns.map((column) => (
+          <col key={column.id} style={{ width: column.width }} />
+        ))}
+      </colgroup>
+      <thead>
+        <tr>
+          {columns.map((column) => {
+            const active = sort?.column === column.id ? sort.dir : null;
+            return (
+              <th key={column.id} aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"} className="border border-zinc-600 px-0 py-1 align-middle">
+                <button
+                  type="button"
+                  onClick={() => onSort(column.id)}
+                  className={`mx-auto flex w-full min-w-0 max-w-full flex-col items-center justify-center whitespace-normal break-words text-[8px] font-bold leading-tight sm:text-[10px] ${
+                    active ? "text-sky-200" : "text-zinc-300"
+                  }`}
+                >
+                  <span aria-hidden className="h-2 text-[8px] leading-none text-sky-300">
+                    {active === "asc" ? "▲" : active === "desc" ? "▼" : ""}
+                  </span>
+                  <span>{column.label}</span>
+                </button>
+              </th>
+            );
+          })}
+        </tr>
+      </thead>
+      <tbody>{children}</tbody>
+    </table>
+  );
+}
+
+function RatioRowView({
   row,
   onOpen,
 }: {
   row: ExpectedRatioRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
+  const name = shortCompanyName(row.name) || row.name;
+  const note = row.reboundBadge || row.badge || ar.expectedRatiosPriorBadge;
+  const detail = [row.reason, reboundDetail(row)].filter(Boolean).join(" · ");
   return (
-    <article className="flex h-full min-w-0 flex-col rounded-2xl border border-sky-500/25 bg-zinc-950/50 p-4 text-start">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 text-start">
-          <CompanyName symbol={row.symbol} name={row.name} align="start" />
+    <tr data-expected-row={row.symbol} className="bg-zinc-950/40">
+      <td className={CELL}>
+        <button
+          type="button"
+          title={row.name}
+          onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
+          className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
+        >
+          {name}
         </button>
-        <span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-100">
-          {row.badge || ar.expectedRatiosPriorBadge}
-        </span>
-      </div>
-      <dl className="mt-3 grid grid-cols-2 gap-2">
-        <Metric label={ar.expectedRatiosReference} value={formatPrice(row.closePrice)} />
-        <Metric label={ar.expectedRatiosTrigger} value={formatPrice(Number(row.triggerPrice))} tone="text-sky-100" />
-        <Metric label={ar.expectedRatiosConfidence} value={`${row.confidence}%`} tone="text-emerald-300" />
-        <Metric label={ar.expectedRatiosGain} value={row.expectedLabel} tone="text-sky-200" />
-      </dl>
-      {row.reboundBadge === ar.reboundCloseBadge ? (
-        <div className="mt-3 whitespace-normal break-words" dir="rtl">
-          <p className="whitespace-normal break-words text-sm font-bold leading-7 text-emerald-100">{row.reboundBadge}</p>
-          <p className="mt-1 whitespace-normal break-words text-xs leading-6 text-zinc-200">
-            {ar.reboundClosePrice}{" "}
-            <span dir="ltr" className="font-mono font-bold tabular-nums">
-              {exactPrice(row.closePrice)}
-            </span>
-            {" · "}
-            {ar.reboundPriorClose}{" "}
-            <span dir="ltr" className="font-mono font-bold tabular-nums">
-              {exactPrice(row.previousClose)}
-            </span>
-            {" · "}
-            {ar.reboundChange}{" "}
-            <span dir="ltr" className={`font-mono font-bold tabular-nums ${signedClass(row.changePercent)}`}>
-              {exactChange(row.changePercent)}
-            </span>
+      </td>
+      <td className={NUM} dir="ltr">
+        {row.symbol}
+      </td>
+      <td className={NUM} dir="ltr">
+        {formatPrice(row.closePrice)}
+      </td>
+      <td className={`${NUM} text-sky-100`} dir="ltr">
+        {formatPrice(Number(row.triggerPrice))}
+      </td>
+      <td className={NUM} dir="ltr">
+        {row.confidence}%
+      </td>
+      <td className={CELL}>
+        <GainLabel label={row.expectedLabel} low={row.expectedLow} />
+      </td>
+      <td className={CELL}>
+        <p title={detail} className="whitespace-normal break-words text-[8px] font-bold leading-tight text-sky-100 sm:text-[10px]">
+          {note}
+        </p>
+        {row.reboundBadge && row.changePercent != null ? (
+          <p dir="ltr" className={`mt-0.5 whitespace-nowrap font-mono text-[8px] font-bold tabular-nums sm:text-[10px] ${signedClass(row.changePercent)}`}>
+            {exactChange(row.changePercent)}
           </p>
-        </div>
-      ) : null}
-      {row.reason ? <p className="mt-3 whitespace-normal break-words text-xs leading-5 text-zinc-400">{row.reason}</p> : null}
-    </article>
+        ) : null}
+      </td>
+    </tr>
   );
 }
 
-function SurpriseCard({
+function SurpriseRowView({
   row,
   onOpen,
 }: {
   row: OpeningSurpriseRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const move = `${row.changePercent > 0 ? "+" : ""}${row.changePercent.toFixed(2)}%`;
+  const name = shortCompanyName(row.name) || row.name;
   const liquidity = row.liquidityMultiple == null ? "—" : `${row.liquidityMultiple.toFixed(1)}×`;
   return (
-    <article className="flex h-full min-w-0 flex-col rounded-2xl border border-amber-400/30 bg-amber-500/5 p-4 text-start">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 text-start">
-          <CompanyName symbol={row.symbol} name={row.name} align="start" />
+    <tr data-surprise-row={row.symbol} className="bg-zinc-950/40">
+      <td className={CELL}>
+        <button
+          type="button"
+          title={row.name}
+          onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
+          className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
+        >
+          {name}
         </button>
-        <span className="rounded-full border border-amber-300/40 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-100">
+      </td>
+      <td className={NUM} dir="ltr">
+        {row.symbol}
+      </td>
+      <td className={`${NUM} text-amber-100`} dir="ltr">
+        {formatPrice(row.lastPrice)}
+      </td>
+      <td className={`${NUM} ${signedClass(row.changePercent)}`} dir="ltr">
+        {exactChange(row.changePercent)}
+      </td>
+      <td className={NUM} dir="ltr">
+        {liquidity}
+      </td>
+      <td className={CELL}>
+        <p title={row.reason} className="whitespace-normal break-words text-[8px] font-bold leading-tight text-amber-100 sm:text-[10px]">
           {row.badge || ar.expectedRatiosSurpriseTitle}
-        </span>
-      </div>
-      <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <Metric label={ar.expectedRatiosLivePrice} value={formatPrice(row.lastPrice)} tone="text-amber-100" />
-        <Metric label={ar.expectedRatiosSurge} value={move} tone={signedClass(row.changePercent)} />
-        <Metric label={ar.expectedRatiosLiquidity} value={liquidity} />
-      </dl>
-      {row.reason ? <p className="mt-3 text-xs leading-5 text-zinc-400">{row.reason}</p> : null}
-    </article>
+        </p>
+      </td>
+    </tr>
   );
 }
 
-function Metric({ label, value, tone }: { label: string; value: string; tone?: string }) {
+function GainLabel({ label, low }: { label: string; low: number }) {
+  const parts = label.split(" إلى ");
   return (
-    <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/40 px-3 py-2">
-      <dt className="text-[11px] text-zinc-500">{label}</dt>
-      <dd dir="ltr" className={`mt-1 text-start font-mono text-sm font-bold tabular-nums text-zinc-100 ${tone ?? ""}`}>
-        {value}
-      </dd>
-    </div>
+    <span dir="ltr" className={`font-mono text-[9px] font-bold tabular-nums sm:text-[11px] ${signedClass(low)}`}>
+      {parts.length === 2 ? (
+        <>
+          <span className="whitespace-nowrap">{parts[0]}</span>
+          <span className="whitespace-nowrap"> إلى {parts[1]}</span>
+        </>
+      ) : (
+        <span className="whitespace-nowrap">{label}</span>
+      )}
+    </span>
   );
+}
+
+function reboundDetail(row: ExpectedRatioRow): string {
+  if (row.reboundBadge !== ar.reboundCloseBadge) return "";
+  return `${ar.reboundClosePrice} ${exactPrice(row.closePrice)} · ${ar.reboundPriorClose} ${exactPrice(row.previousClose)} · ${ar.reboundChange} ${exactChange(row.changePercent)}`;
 }
 
 function exactPrice(value: number | null): string {
