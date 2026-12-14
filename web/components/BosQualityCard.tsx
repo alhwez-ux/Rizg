@@ -10,6 +10,7 @@ import { ar } from "@/lib/ar";
 import type { BosDirection, BosRow } from "@/lib/bosQuality";
 import { nextBosSort, orderBosRows, type BosSort, type BosSortColumn } from "@/lib/bosTableSort";
 import { formatPrice } from "@/lib/liquidity";
+import { bosPriceTone, priceToneClass } from "@/lib/priceTone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
@@ -147,6 +148,7 @@ function BosRowView({
   const bullish = row.direction === "bullish";
   const tone = bullish ? "followed-up" : "followed-down";
   const name = shortCompanyName(row.name) || row.name;
+  const priceTone = bosPriceTone(row);
   return (
     <tr data-bos-row={row.symbol} className="bg-zinc-950/40">
       <td data-bos-name className={CELL}>
@@ -162,7 +164,7 @@ function BosRowView({
       <td className={NUM} dir="ltr">
         {row.symbol}
       </td>
-      <td className={NUM} dir="ltr">
+      <td data-price-tone={priceTone ?? "none"} className={`${NUM} ${priceTone ? priceToneClass[priceTone] : ""}`} dir="ltr">
         {formatPrice(row.lastPrice)}
       </td>
       <td className={CELL}>

@@ -11,6 +11,7 @@ import { ar } from "@/lib/ar";
 import { fvgTargetNotice, type FvgRow, type FvgTargetKind } from "@/lib/fvgRadar";
 import { nextFvgSort, orderFvgRows, type FvgSort, type FvgSortColumn } from "@/lib/fvgTableSort";
 import { formatCompact, formatPrice } from "@/lib/liquidity";
+import { fvgPriceTone, priceToneClass } from "@/lib/priceTone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
@@ -145,6 +146,7 @@ function FvgRowView({
   const notice = fvgTargetNotice(row);
   const achieved = notice?.achieved === true;
   const name = shortCompanyName(row.name) || row.name;
+  const tone = fvgPriceTone(row);
   return (
     <tr data-fvg-row={row.symbol} className="bg-zinc-950/40">
       <td className={CELL}>
@@ -161,7 +163,7 @@ function FvgRowView({
       <td className={NUM} dir="ltr">
         {row.symbol}
       </td>
-      <td className={NUM} dir="ltr">
+      <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`} dir="ltr">
         {formatPrice(row.lastPrice)}
       </td>
       <td className={CELL}>
