@@ -458,6 +458,8 @@ class TasiCorrectionResponse(BaseModel):
     level_high: float | None = None
     ema20: float | None = None
     ema50: float | None = None
+    strong_support: float | None = None
+    strong_resistance: float | None = None
 
 
 class RecoveryPlanRequest(BaseModel):

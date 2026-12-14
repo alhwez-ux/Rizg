@@ -9,7 +9,16 @@ import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { ar } from "@/lib/ar";
 import { formatPercent } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
-import { formatIndexPoints, holdIndexStructure, indexQuoteStale, indexStructureReading, type IndexStructure } from "@/lib/indexStructure";
+import {
+  earlyIndexWarning,
+  formatIndexPoints,
+  holdEarlyWarning,
+  holdIndexStructure,
+  indexQuoteStale,
+  indexStructureReading,
+  type EarlyIndexWarning,
+  type IndexStructure,
+} from "@/lib/indexStructure";
 import { anchorIndexLevel, correctionLamp, indexAlertState, type TasiCorrectionState } from "@/lib/tasiCorrection";
 
 const LAMP_LABEL: Record<TasiCorrectionState, string> = {
@@ -29,45 +38,19 @@ export function TasiIndexBadge() {
   const correction = useTasiCorrection(isConnected);
   const rawState = correction?.state ?? null;
   const state = indexAlertState(rawState, correction?.level, quote.value, quote.changePercent ?? quote.change);
-  const lamp = correctionLamp(state);
   const stateLabel = state ? LAMP_LABEL[state] : "";
   const numberTone = signedClass(quote.change ?? quote.changePercent);
-  const phraseTone =
-    lamp === "danger" ? "text-rose-200" : lamp === "warn" ? "text-amber-100" : "text-zinc-100";
   const reasons = correction?.reasons?.filter(Boolean).join(" · ") ?? "";
   const level = anchorIndexLevel(correction?.level, quote.value, quote.value);
   const levelHigh = anchorIndexLevel(correction?.level_high, quote.value, quote.value);
   const levelText = formatIndexLevel(level);
   const highText = formatIndexLevel(levelHigh);
-  const phrase =
-    state === "approach" ? ar.tasiLampApproach : state === "rebound" ? ar.tasiLampReboundAt : stateLabel;
+  const passedLevel =
+    state === "continue_down" && level != null && quote.value != null && level > quote.value * (1 + 0.0015);
   const reading =
     quote.value == null
       ? "—"
       : quote.value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-  const regime =
-    state === "range" && levelText && highText ? (
-      <>
-        {phrase} {ar.tasiLampBetween}{" "}
-        <span dir="ltr" className="font-mono tabular-nums">
-          {levelText}
-        </span>{" "}
-        {ar.tasiLampAnd}{" "}
-        <span dir="ltr" className="font-mono tabular-nums">
-          {highText}
-        </span>
-      </>
-    ) : levelText ? (
-      <>
-        {phrase} {ar.tasiLampAt}{" "}
-        <span dir="ltr" className="font-mono tabular-nums">
-          {levelText}
-        </span>
-      </>
-    ) : (
-      phrase
-    );
 
   const structure = indexStructureReading({
     live: quote.value,
@@ -75,6 +58,14 @@ export function TasiIndexBadge() {
     support: correction?.strong_support,
     resistance: correction?.strong_resistance,
     state,
+  });
+  const early = earlyIndexWarning({
+    live: quote.value,
+    change: quote.change ?? quote.changePercent,
+    support: correction?.strong_support,
+    resistance: correction?.strong_resistance,
+    state,
+    citedLevel: level,
   });
   const stale = indexQuoteStale(quote.marketTime);
   const [heldStructure, setHeldStructure] = useState<{
@@ -90,14 +81,70 @@ export function TasiIndexBadge() {
     setHeldStructure((current) => holdIndexStructure(current.published, current.pendingKey, current.votes, structureRef.current));
   }, [stale, structureToken]);
   const shownStructure = stale ? heldStructure.published : holdIndexStructure(heldStructure.published, heldStructure.pendingKey, heldStructure.votes, structure).published;
+  const [heldEarly, setHeldEarly] = useState<{
+    published: EarlyIndexWarning | null;
+    pendingKey: string | null;
+    votes: number;
+  }>({ published: null, pendingKey: null, votes: 0 });
+  const earlyToken = early ? `${early.kind}:${early.level}:${early.points}` : "";
+  const earlyRef = useRef(early);
+  earlyRef.current = early;
+  useEffect(() => {
+    if (stale) return;
+    setHeldEarly((current) => holdEarlyWarning(current.published, current.pendingKey, current.votes, earlyRef.current));
+  }, [stale, earlyToken]);
+  const shownEarly = stale ? heldEarly.published : holdEarlyWarning(heldEarly.published, heldEarly.pendingKey, heldEarly.votes, early).published;
+  const lamp = shownEarly ? "warn" : correctionLamp(state);
+  const phraseTone = lamp === "danger" ? "text-rose-200" : lamp === "warn" ? "text-amber-100" : "text-zinc-100";
+  const earlyPhrase = shownEarly?.kind === "pre_rebound" ? "ارتداد مبكر" : "هبوط مبكر";
+  const phrase = shownEarly
+    ? earlyPhrase
+    : state === "approach"
+      ? ar.tasiLampApproach
+      : state === "rebound"
+        ? ar.tasiLampReboundAt
+        : stateLabel;
+  const citeLevel = Boolean(levelText) && !shownEarly && !passedLevel;
+  const regime =
+    shownEarly ? (
+      <>
+        {earlyPhrase} {"متبقٍ"}{" "}
+        <span dir="ltr" className="font-mono tabular-nums">
+          {formatIndexPoints(shownEarly.points)}
+        </span>{" "}
+        {"نقطة"}
+      </>
+    ) : state === "range" && levelText && highText ? (
+      <>
+        {phrase} {ar.tasiLampBetween}{" "}
+        <span dir="ltr" className="font-mono tabular-nums">
+          {levelText}
+        </span>{" "}
+        {ar.tasiLampAnd}{" "}
+        <span dir="ltr" className="font-mono tabular-nums">
+          {highText}
+        </span>
+      </>
+    ) : citeLevel ? (
+      <>
+        {phrase} {ar.tasiLampAt}{" "}
+        <span dir="ltr" className="font-mono tabular-nums">
+          {levelText}
+        </span>
+      </>
+    ) : (
+      phrase
+    );
   const alertLabel = phrase
-    ? `${phrase}${
-        state === "range" && levelText && highText
-          ? ` ${ar.tasiLampBetween} ${levelText} ${ar.tasiLampAnd} ${highText}`
-          : levelText
-            ? ` ${ar.tasiLampAt} ${levelText}`
-            : ""
-      }`
+    ? shownEarly
+      ? `${phrase} متبقٍ ${formatIndexPoints(shownEarly.points)} نقطة`
+      : `${phrase}${
+          state === "range" && levelText && highText
+            ? ` ${ar.tasiLampBetween} ${levelText} ${ar.tasiLampAnd} ${highText}`
+            : citeLevel
+              ? ` ${ar.tasiLampAt} ${levelText}`
+              : ""
+        }`
     : ar.indexAlertTitle;
 
   return (
@@ -124,6 +171,7 @@ export function TasiIndexBadge() {
         data-alert-cell
         data-header-frame="alert"
         data-tasi-lamp={lamp}
+        data-early={shownEarly?.kind ?? ""}
         className={headerCellClass({ className: "min-w-0 overflow-hidden px-2" })}
         title={reasons ? `${ar.indexAlertTitle} — ${alertLabel}: ${reasons}` : alertLabel}
         aria-label={`${ar.indexAlertTitle} ${alertLabel}`}

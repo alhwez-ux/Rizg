@@ -3,10 +3,22 @@ import { tasiSessionPhase } from "@/lib/tasiClock";
 
 const CUSHION = 0.0015;
 const STALE_MS = 15 * 60 * 1000;
+/** Still above support, with about two percent of lead before the breakdown. */
+const DROP_LEAD = 0.02;
+/** Closer than the drop lead, and still above the rebound print. */
+const REBOUND_LEAD = 0.008;
+/** Under resistance by this much counts as a rejection while support is still below. */
+const REJECTION = 0.005;
 
 export type IndexStructure = {
   side: "down" | "up";
   note: "profit" | "correction" | "room" | "breakout";
+  level: number;
+  points: number;
+};
+
+export type EarlyIndexWarning = {
+  kind: "pre_drop" | "pre_rebound";
   level: number;
   points: number;
 };
@@ -65,6 +77,62 @@ export function holdIndexStructure(
     return { published: next, pendingKey: null, votes: 0 };
   }
   const key = structureKey(next);
+  const count = pendingKey === key ? votes + 1 : 1;
+  if (count >= 2) return { published: next, pendingKey: null, votes: 0 };
+  return { published, pendingKey: key, votes: count };
+}
+
+const EARLY_LOCKED = new Set<TasiCorrectionState>(["approach", "confirmed", "ending", "rebound"]);
+
+/** Lead warning while the print is still above support. Classification formulas stay as they are. */
+export function earlyIndexWarning(input: {
+  live: number | null | undefined;
+  change: number | null | undefined;
+  support: number | null | undefined;
+  resistance: number | null | undefined;
+  state?: TasiCorrectionState | null;
+  citedLevel?: number | null;
+}): EarlyIndexWarning | null {
+  if (input.state != null && EARLY_LOCKED.has(input.state)) return null;
+  const live = finite(input.live);
+  const support = finite(input.support);
+  if (live == null || support == null || live <= support * (1 + CUSHION)) return null;
+  const gap = (live - support) / live;
+  const change = finite(input.change);
+  const down = change != null && change < 0;
+  const flat = change == null || change === 0;
+  const resistance = finite(input.resistance);
+  const rejected =
+    resistance != null &&
+    live < resistance &&
+    (resistance - live) / resistance <= REJECTION &&
+    (down || flat);
+  const cited = finite(input.citedLevel);
+  const citedLate = input.state === "continue_down" && cited != null && cited > live * (1 + CUSHION);
+  const approaching = down || rejected || citedLate;
+  if (!approaching) return null;
+  const beforeRebound = gap <= REBOUND_LEAD && (down || citedLate);
+  const beforeDrop = (down && gap <= DROP_LEAD) || rejected || citedLate;
+  if (!beforeRebound && !beforeDrop) return null;
+  return {
+    kind: beforeRebound ? "pre_rebound" : "pre_drop",
+    level: support,
+    points: roundPoints(live - support),
+  };
+}
+
+export function holdEarlyWarning(
+  published: EarlyIndexWarning | null,
+  pendingKey: string | null,
+  votes: number,
+  next: EarlyIndexWarning | null,
+): { published: EarlyIndexWarning | null; pendingKey: string | null; votes: number } {
+  if (published == null && next == null) return { published: null, pendingKey: null, votes: 0 };
+  if (published == null && next != null) return { published: next, pendingKey: null, votes: 0 };
+  if (published != null && next != null && next.kind === published.kind) {
+    return { published: next, pendingKey: null, votes: 0 };
+  }
+  const key = next == null ? "clear" : next.kind;
   const count = pendingKey === key ? votes + 1 : 1;
   if (count >= 2) return { published: next, pendingKey: null, votes: 0 };
   return { published, pendingKey: key, votes: count };
