@@ -3,14 +3,13 @@
 import { useMemo, useState } from "react";
 
 import { entryPriceClass } from "@/components/EntryPriceMark";
-import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { ar } from "@/lib/ar";
-import { fvgTargetNotice, type FvgRow, type FvgTargetKind } from "@/lib/fvgRadar";
+import { fvgTargetNotice, type FvgRow } from "@/lib/fvgRadar";
 import { nextFvgSort, orderFvgRows, type FvgSort, type FvgSortColumn } from "@/lib/fvgTableSort";
-import { formatCompact, formatPrice } from "@/lib/liquidity";
+import { formatPrice } from "@/lib/liquidity";
 import { priceToneClass } from "@/components/priceToneClass";
 import { fvgPriceTone } from "@/lib/priceTone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
@@ -53,7 +52,6 @@ export function FvgRadarCard({
     () => rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
     [rows, shariahFilter],
   );
-  const cards = useMemo(() => orderFvgRows(filtered, null), [filtered]);
   const tableRows = useMemo(() => orderFvgRows(filtered, sort), [filtered, sort]);
 
   return (
@@ -77,13 +75,7 @@ export function FvgRadarCard({
       ) : filtered.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.fvgEmpty}</p>
       ) : (
-        <>
-          <div className="grid min-w-0 grid-cols-1 gap-3 min-[720px]:hidden">
-            {cards.map((row) => (
-              <FvgCard key={row.symbol} row={row} bos={bosSymbols.has(row.symbol)} onOpen={onOpenSymbol} />
-            ))}
-          </div>
-          <div className="hidden w-full min-w-0 max-w-full overflow-x-hidden min-[720px]:block">
+          <div className="w-full min-w-0 max-w-full overflow-x-hidden">
             <table data-fvg-table className="w-full max-w-full table-fixed border-collapse text-center">
               <colgroup>
                 <col className="w-[14%]" />
@@ -129,7 +121,6 @@ export function FvgRadarCard({
               </tbody>
             </table>
           </div>
-        </>
       )}
     </section>
   );
@@ -207,68 +198,6 @@ function FvgRowView({
   );
 }
 
-function FvgCard({
-  row,
-  bos,
-  onOpen,
-}: {
-  row: FvgRow;
-  bos?: boolean;
-  onOpen?: (company: { symbol: string; name: string }) => void;
-}) {
-  const ready = row.status === "entry";
-  return (
-    <article className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4 text-center">
-      <div className="flex min-w-0 flex-wrap items-center justify-center gap-2">
-        <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 max-w-full">
-          <CompanyName symbol={row.symbol} name={row.name} />
-        </button>
-        <span
-          data-fvg-status={row.status}
-          className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold ${
-            ready
-              ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-100"
-              : "border-amber-400/50 bg-amber-500/15 text-amber-100"
-          }`}
-        >
-          {ready ? ar.fvgEntryReady : ar.fvgWatch}
-        </span>
-        {bos ? <FvgBosMark /> : null}
-      </div>
-      <p className="text-xs text-zinc-400">
-        {ar.fvgLast}{" "}
-        <span dir="ltr" className="font-mono font-bold text-zinc-100">
-          {formatPrice(row.lastPrice)}
-        </span>
-      </p>
-      <TargetNotice row={row} />
-      <dl className="grid min-w-0 grid-cols-2 gap-2">
-        <Level label={ar.fvgZone} value={`${formatPrice(row.fvgLow)} – ${formatPrice(row.fvgHigh)}`} tone="text-sky-100" />
-        <Level
-          label={ar.bosEntry}
-          value={row.entry == null ? PENDING_ENTRY : formatPrice(row.entry)}
-          accent={row.entry != null}
-          literal={row.entry == null}
-          title={row.entry == null ? PENDING_ENTRY_TITLE : undefined}
-        />
-        <Level
-          label={ar.fvgStop}
-          value={row.stop == null ? PENDING_STOP : formatPrice(row.stop)}
-          tone="text-rose-200"
-          literal={row.stop == null}
-          title={row.stop == null ? PENDING_STOP_TITLE : undefined}
-        />
-        <Level
-          label={ar.fvgTarget}
-          value={row.target == null ? "—" : formatPrice(row.target)}
-          hint={targetLabel(row.targetKind)}
-          tone="text-emerald-200"
-        />
-      </dl>
-    </article>
-  );
-}
-
 function FvgBosMark({ compact = false }: { compact?: boolean }) {
   return (
     <span
@@ -296,86 +225,3 @@ function PendingNote({ kind }: { kind: "entry" | "stop" }) {
   );
 }
 
-function Level({
-  label,
-  value,
-  hint,
-  title,
-  tone = "text-zinc-50",
-  accent = false,
-  literal = false,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  title?: string;
-  tone?: string;
-  accent?: boolean;
-  literal?: boolean;
-}) {
-  return (
-    <div
-      data-entry-price={accent ? "" : undefined}
-      data-fvg-pending={literal ? label : undefined}
-      title={title}
-      className={
-        accent
-          ? `min-w-0 overflow-hidden rounded-xl border px-2 py-2 ${entryPriceClass}`
-          : "min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/80 px-2 py-2"
-      }
-    >
-      <dt className={`text-[11px] leading-snug ${accent ? "font-bold" : "text-zinc-500"}`}>{label}</dt>
-      <dd
-        className={`mt-1 break-words text-sm font-bold ${literal ? "text-[12px] leading-snug text-amber-100" : `font-mono tabular-nums ${accent ? "font-black" : tone}`}`}
-        dir={literal ? undefined : "ltr"}
-      >
-        {value}
-      </dd>
-      {hint ? <p className="mt-0.5 text-[10px] font-bold text-zinc-400">{hint}</p> : null}
-    </div>
-  );
-}
-
-function TargetNotice({ row }: { row: FvgRow }) {
-  const notice = fvgTargetNotice(row);
-  if (!notice || row.target == null) return null;
-  const tone = notice.achieved
-    ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-50"
-    : notice.stopHit
-      ? "border-rose-400/45 bg-rose-500/10 text-rose-50"
-      : "border-amber-400/45 bg-amber-500/10 text-amber-50";
-  return (
-    <div
-      data-fvg-target={notice.achieved ? "hit" : "pending"}
-      data-fvg-stop={notice.stopHit ? "breached" : "clear"}
-      className={`min-w-0 overflow-hidden rounded-xl border px-3 py-2 text-xs leading-5 ${tone}`}
-    >
-      <p className="font-bold">{notice.achieved ? ar.fvgTargetHit : ar.fvgTargetPending}</p>
-      <p className="mt-0.5 break-words text-zinc-100">
-        <span dir="ltr" className="font-mono font-bold tabular-nums">
-          {formatPrice(row.lastPrice)}
-        </span>
-        {` ${ar.fvgTargetAgainst} `}
-        <span dir="ltr" className="font-mono font-bold tabular-nums">
-          {formatPrice(row.target)}
-        </span>
-      </p>
-      {notice.achieved ? null : (
-        <p className="break-words text-zinc-200">
-          {ar.fvgTargetLeft}{" "}
-          <span dir="ltr" className="font-mono font-bold tabular-nums">
-            {formatCompact(notice.remaining)} ({formatCompact(notice.remainingPct)}%)
-          </span>
-        </p>
-      )}
-      {notice.stopHit ? <p className="font-bold text-rose-100">{ar.fvgStopBreached}</p> : null}
-    </div>
-  );
-}
-
-function targetLabel(kind: FvgTargetKind): string {
-  if (kind === "pool") return ar.fvgPool;
-  if (kind === "session") return ar.fvgSession;
-  if (kind === "prior_high") return ar.fvgPriorHigh;
-  return "";
-}

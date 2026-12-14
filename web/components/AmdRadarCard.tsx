@@ -1,17 +1,38 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
-import { BosQualityMark } from "@/components/BosQualityCard";
-import { EntryPriceMark } from "@/components/EntryPriceMark";
-import { CompanyName } from "@/components/CompanyName";
+import { entryPriceClass } from "@/components/EntryPriceMark";
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { priceToneClass } from "@/components/priceToneClass";
 import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
-import { ar } from "@/lib/ar";
 import { amdTargetNotice, type AmdRow, type AmdTargetKind } from "@/lib/amdRadar";
+import { nextAmdSort, orderAmdRows, type AmdSort, type AmdSortColumn } from "@/lib/amdTableSort";
+import { ar } from "@/lib/ar";
 import { formatCompact, formatPrice } from "@/lib/liquidity";
+import { amdPriceTone } from "@/lib/priceTone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { shortCompanyName } from "@/lib/shortCompanyName";
+
+const BOS_LABEL = "BOS (كسر هيكل)";
+
+const CELL = "overflow-hidden border border-zinc-600 px-0 py-1 align-middle text-[9px] leading-tight sm:px-0.5 sm:text-[11px]";
+const NUM = `${CELL} font-mono tabular-nums`;
+
+const COLUMNS: { id: AmdSortColumn; label: string }[] = [
+  { id: "name", label: ar.followedColCompany },
+  { id: "symbol", label: ar.followedColSymbol },
+  { id: "price", label: ar.amdLast },
+  { id: "phase", label: "الحالة" },
+  { id: "range", label: ar.amdRange },
+  { id: "sweep", label: ar.amdSweep },
+  { id: "bms", label: ar.amdBms },
+  { id: "zone", label: ar.amdZone },
+  { id: "stop", label: ar.amdStop },
+  { id: "target", label: ar.amdTarget },
+  { id: "status", label: "حالة الهدف" },
+];
 
 export function AmdRadarCard({
   shariahFilter = "all",
@@ -25,42 +46,89 @@ export function AmdRadarCard({
   const { payload, rows, loading, error } = useAmdRadar(enabled);
   const { rows: bosRows } = useBosQuality(enabled);
   const bosSymbols = useMemo(() => new Set(bosRows.map((row) => row.symbol)), [bosRows]);
-  const visible = useMemo(() => {
-    const next = rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter));
-    next.sort((a, b) => {
-      if (a.status !== b.status) return a.status === "entry" ? -1 : 1;
-      return a.symbol.localeCompare(b.symbol, "en");
-    });
-    return next;
-  }, [rows, shariahFilter]);
+  const [sort, setSort] = useState<AmdSort | null>(null);
+  const filtered = useMemo(
+    () => rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
+    [rows, shariahFilter],
+  );
+  const tableRows = useMemo(() => orderAmdRows(filtered, sort), [filtered, sort]);
 
   return (
     <section
       data-amd-radar
       className="min-w-0 max-w-full touch-pan-y overflow-x-hidden rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-4 text-center text-zinc-100 shadow-glow sm:p-6"
     >
+      <style>{`
+        [data-amd-table] { width: 100%; max-width: 100%; table-layout: fixed; }
+        [data-amd-table] th, [data-amd-table] td { max-width: 0; overflow: hidden; text-align: center; vertical-align: middle; }
+        [data-amd-table] th button { white-space: normal; }
+      `}</style>
       <div className="mb-4 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{ar.amdTitle}</h2>
         <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{payload?.hint || ar.amdHint}</p>
       </div>
-      {error && visible.length === 0 ? (
+      {error && filtered.length === 0 ? (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
-      ) : loading && visible.length === 0 ? (
+      ) : loading && filtered.length === 0 ? (
         <DataSkeleton kind="table" rows={3} />
-      ) : visible.length === 0 ? (
+      ) : filtered.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.amdEmpty}</p>
       ) : (
-        <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
-          {visible.map((row) => (
-            <AmdCard key={row.symbol} row={row} bos={bosSymbols.has(row.symbol)} onOpen={onOpenSymbol} />
-          ))}
+        <div className="w-full min-w-0 max-w-full overflow-x-hidden">
+          <table data-amd-table className="w-full max-w-full table-fixed border-collapse text-center">
+            <colgroup>
+              <col className="w-[12%]" />
+              <col className="w-[7%]" />
+              <col className="w-[8%]" />
+              <col className="w-[7%]" />
+              <col className="w-[11%]" />
+              <col className="w-[8%]" />
+              <col className="w-[9%]" />
+              <col className="w-[12%]" />
+              <col className="w-[8%]" />
+              <col className="w-[8%]" />
+              <col className="w-[10%]" />
+            </colgroup>
+            <thead>
+              <tr>
+                {COLUMNS.map((column) => {
+                  const active = sort?.column === column.id ? sort.dir : null;
+                  return (
+                    <th
+                      key={column.id}
+                      aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"}
+                      className="border border-zinc-600 px-0 py-1 align-middle"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSort((current) => nextAmdSort(current, column.id))}
+                        className={`mx-auto flex w-full min-w-0 max-w-full flex-col items-center justify-center whitespace-normal break-words text-[8px] font-bold leading-tight sm:text-[10px] ${
+                          active ? "text-sky-200" : "text-zinc-300"
+                        }`}
+                      >
+                        <span aria-hidden className="h-2 text-[8px] leading-none text-sky-300">
+                          {active === "asc" ? "▲" : active === "desc" ? "▼" : ""}
+                        </span>
+                        <span>{column.label}</span>
+                      </button>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {tableRows.map((row) => (
+                <AmdRowView key={row.symbol} row={row} bos={bosSymbols.has(row.symbol)} onOpen={onOpenSymbol} />
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </section>
   );
 }
 
-function AmdCard({
+function AmdRowView({
   row,
   bos,
   onOpen,
@@ -69,110 +137,91 @@ function AmdCard({
   bos?: boolean;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
+  const notice = amdTargetNotice(row);
+  const achieved = notice?.achieved === true;
   const ready = row.status === "entry";
+  const name = shortCompanyName(row.name) || row.name;
+  const tone = amdPriceTone(row);
+  const hint = targetHint(row.targetKind, row.rr);
   return (
-    <article className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4 text-center">
-      <div className="flex min-w-0 flex-wrap items-center justify-center gap-2">
-        <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 max-w-full">
-          <CompanyName symbol={row.symbol} name={row.name} />
-        </button>
-        <span
-          data-amd-status={row.status}
-          className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold ${
-            ready
-              ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-100"
-              : "border-amber-400/50 bg-amber-500/15 text-amber-100"
-          }`}
+    <tr data-amd-row={row.symbol} className="bg-zinc-950/40">
+      <td className={CELL}>
+        <button
+          type="button"
+          title={row.name}
+          onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
+          className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
         >
+          {name}
+        </button>
+        {bos ? (
+          <span
+            data-bos-badge
+            title={BOS_LABEL}
+            className="mt-0.5 inline-flex max-w-full whitespace-normal rounded-full border border-sky-400/50 bg-sky-500/15 px-1 text-[8px] font-bold leading-tight text-sky-100"
+          >
+            {BOS_LABEL}
+          </span>
+        ) : null}
+      </td>
+      <td className={NUM} dir="ltr">
+        {row.symbol}
+      </td>
+      <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`} dir="ltr">
+        {formatPrice(row.lastPrice)}
+      </td>
+      <td className={CELL}>
+        <span data-amd-status={row.status} className={`font-bold ${ready ? "followed-up" : "text-amber-100"}`}>
           {ready ? ar.amdEntryReady : ar.amdWatch}
         </span>
-        {bos ? <BosQualityMark /> : null}
-      </div>
-      <p className="text-xs text-zinc-400">
-        {ar.amdLast}{" "}
-        <span dir="ltr" className="font-mono font-bold text-zinc-100">
-          {formatPrice(row.lastPrice)}
-        </span>
-      </p>
-      {row.entry != null ? <EntryPriceMark label={ar.bosEntry} value={formatPrice(row.entry)} /> : null}
-      <TargetNotice row={row} />
-      <dl className="grid min-w-0 grid-cols-2 gap-2">
-        <Level label={ar.amdRange} value={`${formatPrice(row.rangeLow)} – ${formatPrice(row.rangeHigh)}`} tone="text-sky-100" />
-        <Level label={ar.amdSweep} value={formatPrice(row.sweep)} tone="text-amber-100" />
-        <Level label={ar.amdBms} value={formatPrice(row.bms)} />
-        <Level label={ar.amdZone} value={`${formatPrice(row.fvgLow)} – ${formatPrice(row.fvgHigh)}`} tone="text-sky-100" />
-        <Level label={ar.amdStop} value={row.stop == null ? "—" : formatPrice(row.stop)} tone="text-rose-200" />
-        <Level
-          label={ar.amdTarget}
-          value={row.target == null ? "—" : formatPrice(row.target)}
-          hint={targetLabel(row.targetKind, row.rr)}
-          tone="text-emerald-200"
-        />
-      </dl>
-    </article>
-  );
-}
-
-function Level({
-  label,
-  value,
-  hint,
-  tone = "text-zinc-50",
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  tone?: string;
-}) {
-  return (
-    <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/80 px-2 py-2">
-      <dt className="text-[11px] leading-snug text-zinc-500">{label}</dt>
-      <dd className={`mt-1 break-words font-mono text-sm font-bold tabular-nums ${tone}`} dir="ltr">
-        {value}
-      </dd>
-      {hint ? <p className="mt-0.5 break-words text-[10px] font-bold text-zinc-400">{hint}</p> : null}
-    </div>
-  );
-}
-
-function TargetNotice({ row }: { row: AmdRow }) {
-  const notice = amdTargetNotice(row);
-  if (!notice || row.target == null) return null;
-  const tone = notice.achieved
-    ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-50"
-    : notice.stopHit
-      ? "border-rose-400/45 bg-rose-500/10 text-rose-50"
-      : "border-amber-400/45 bg-amber-500/10 text-amber-50";
-  return (
-    <div
-      data-amd-target={notice.achieved ? "hit" : "pending"}
-      data-amd-stop={notice.stopHit ? "breached" : "clear"}
-      className={`min-w-0 overflow-hidden rounded-xl border px-3 py-2 text-xs leading-5 ${tone}`}
-    >
-      <p className="font-bold">{notice.achieved ? ar.fvgTargetHit : ar.fvgTargetPending}</p>
-      <p className="mt-0.5 break-words text-zinc-100">
-        <span dir="ltr" className="font-mono font-bold tabular-nums">
-          {formatPrice(row.lastPrice)}
-        </span>
-        {` ${ar.fvgTargetAgainst} `}
-        <span dir="ltr" className="font-mono font-bold tabular-nums">
-          {formatPrice(row.target)}
-        </span>
-      </p>
-      {notice.achieved ? null : (
-        <p className="break-words text-zinc-200">
-          {ar.fvgTargetLeft}{" "}
-          <span dir="ltr" className="font-mono font-bold tabular-nums">
-            {formatCompact(notice.remaining)} ({formatCompact(notice.remainingPct)}%)
+      </td>
+      <td className={`${CELL} whitespace-normal text-sky-100`} dir="ltr">
+        <span className="font-mono tabular-nums">{formatPrice(row.rangeLow)}</span>
+        <span className="px-0.5">–</span>
+        <span className="font-mono tabular-nums">{formatPrice(row.rangeHigh)}</span>
+      </td>
+      <td className={`${NUM} text-amber-100`} dir="ltr">
+        {formatPrice(row.sweep)}
+      </td>
+      <td className={NUM} dir="ltr">
+        {formatPrice(row.bms)}
+      </td>
+      <td className={`${CELL} whitespace-normal text-sky-100`} dir="ltr">
+        {row.entry != null ? (
+          <span
+            data-entry-price
+            className={`mb-0.5 inline-block max-w-full rounded border px-0.5 font-mono text-[8px] font-black tabular-nums leading-tight sm:text-[10px] ${entryPriceClass}`}
+          >
+            {formatPrice(row.entry)}
           </span>
+        ) : null}
+        <span className="block font-mono tabular-nums">{formatPrice(row.fvgLow)}</span>
+        <span className="block font-mono tabular-nums">{formatPrice(row.fvgHigh)}</span>
+      </td>
+      <td className={row.stop == null ? CELL : `${NUM} followed-down`} dir={row.stop == null ? undefined : "ltr"}>
+        {row.stop == null ? "—" : formatPrice(row.stop)}
+      </td>
+      <td className={`${NUM} followed-up`} dir="ltr">
+        {row.target == null ? "—" : formatPrice(row.target)}
+        {hint ? <span className="mt-0.5 block whitespace-normal text-[8px] font-bold leading-tight text-zinc-400">{hint}</span> : null}
+      </td>
+      <td className={CELL}>
+        <p
+          data-amd-target={notice == null ? "none" : achieved ? "hit" : "pending"}
+          data-amd-stop={notice?.stopHit ? "breached" : "clear"}
+          className={`whitespace-normal break-words font-bold leading-tight ${
+            achieved ? "followed-up" : notice?.stopHit ? "followed-down" : "text-amber-100"
+          }`}
+        >
+          {notice == null ? "—" : achieved ? ar.fvgTargetHit : ar.fvgTargetPending}
         </p>
-      )}
-      {notice.stopHit ? <p className="font-bold text-rose-100">{ar.fvgStopBreached}</p> : null}
-    </div>
+        {notice?.stopHit ? <p className="mt-0.5 whitespace-normal break-words text-[8px] font-bold followed-down">{ar.fvgStopBreached}</p> : null}
+      </td>
+    </tr>
   );
 }
 
-function targetLabel(kind: AmdTargetKind, rr: number | null): string {
+function targetHint(kind: AmdTargetKind, rr: number | null): string {
   const name = kind === "range" ? ar.amdRangeEdge : kind === "liquidity" ? ar.amdLiquidity : kind === "rr" ? ar.amdRrKind : "";
   const ratio = rr == null ? "" : `${formatCompact(rr)} : 1`;
   return [name, ratio].filter(Boolean).join(" · ");

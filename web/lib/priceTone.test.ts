@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { bosPriceTone, fvgPriceTone } from "./priceTone";
+import { amdPriceTone, bosPriceTone, fvgPriceTone } from "./priceTone";
 
 assert.equal(bosPriceTone({ lastPrice: 12, bosClose: 11, direction: "bullish" }), "entry");
 assert.equal(bosPriceTone({ lastPrice: 11, bosClose: 11, direction: "bullish" }), "entry");
@@ -17,5 +17,9 @@ assert.equal(fvgPriceTone({ lastPrice: 15, entry: 11, target: 15, stop: 10 }), "
 assert.equal(fvgPriceTone({ lastPrice: 16, entry: 11, target: 15, stop: 10 }), "sell");
 assert.equal(fvgPriceTone({ lastPrice: 10, entry: 11, target: 15, stop: 10 }), null);
 assert.equal(fvgPriceTone({ lastPrice: 10, entry: null, target: 15, stop: null }), null);
+
+assert.equal(amdPriceTone({ lastPrice: 12, entry: 11, target: 15, stop: 10 }), "entry");
+assert.equal(amdPriceTone({ lastPrice: 15, entry: 11, target: 15, stop: 10 }), "sell");
+assert.equal(amdPriceTone({ lastPrice: 10, entry: null, target: 15, stop: null }), null);
 
 console.log("price tone ok");

@@ -1,3 +1,4 @@
+import { amdTargetNotice } from "@/lib/amdRadar";
 import type { BosDirection } from "@/lib/bosQuality";
 import { fvgTargetNotice } from "@/lib/fvgRadar";
 
@@ -29,6 +30,15 @@ export function fvgPriceTone(row: { lastPrice: number; entry: number | null; tar
   const price = row.lastPrice;
   if (!(price > 0)) return null;
   if (fvgTargetNotice(row)?.achieved) return "sell";
+  if (row.entry != null && row.entry > 0 && price >= row.entry) return "entry";
+  return null;
+}
+
+/** Display reading. The AMD sell side uses the existing target notice, and it covers the entry color. */
+export function amdPriceTone(row: { lastPrice: number; entry: number | null; target: number | null; stop: number | null }): PriceTone | null {
+  const price = row.lastPrice;
+  if (!(price > 0)) return null;
+  if (amdTargetNotice(row)?.achieved) return "sell";
   if (row.entry != null && row.entry > 0 && price >= row.entry) return "entry";
   return null;
 }
