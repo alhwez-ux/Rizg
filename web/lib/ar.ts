@@ -392,6 +392,7 @@ export const ar = {
   bosSweep: "السحب",
   bosLevel: "الهيكل المكسور",
   bosClose: "إغلاق الكسر",
+  bosEntry: "سعر الدخول",
   bosBull: "صاعد",
   bosBear: "هابط",
   bosLast: "السعر",
