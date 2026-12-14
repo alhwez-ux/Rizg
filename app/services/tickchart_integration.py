@@ -2499,10 +2499,18 @@ class TickChartFeed:
                 continue
             quote = self._surge_quote(ticker)
             decision = classify_intraday_surge(quote) if quote is not None else None
+            shown = _json_number(quote.get("last_price")) if isinstance(quote, dict) else None
+            if shown is None:
+                shown = self._shown_price(ticker)
             if decision is None:
-                self._surge_gate.release(ticker)
+                note = self._surge_gate.retrace(ticker, shown, now)
+                if note is not None:
+                    notices.append(note)
+                else:
+                    self._surge_gate.release(ticker)
+                    self._surge_gate.disarm(ticker)
                 continue
-            notice = self._surge_gate.admit(decision, now)
+            notice = self._surge_gate.consider(decision, now)
             if notice is not None:
                 notices.append(notice)
         notices.sort(key=lambda row: (-float(row.get("change_percent") or 0), str(row.get("symbol") or "")))

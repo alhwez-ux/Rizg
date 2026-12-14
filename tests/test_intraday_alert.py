@@ -52,7 +52,7 @@ def test_a_gap_in_the_day_change_does_not_block_the_first_push_through_the_open(
             "session_open": 10.0,
             "session_high": 10.12,
             "change_percent": 2.4,
-            "volume_ratio": 1.05,
+            "volume_ratio": 1.8,
         }
     )
     assert notice is not None
@@ -141,7 +141,19 @@ def test_a_held_lift_does_not_need_volume_or_a_fixed_percent_wall() -> None:
 
 
 def test_flow_fallback_uses_a_directional_reading_only_when_the_tape_omitted_the_fields() -> None:
-    notice = classify_intraday_surge(
+    omitted = classify_intraday_surge(
+        {
+            "symbol": "7010",
+            "last_price": 41.20,
+            "session_open": 40.90,
+            "session_high": 41.20,
+            "change_percent": 0.73,
+        }
+    )
+    assert omitted is not None
+    assert omitted["liquidity_kind"] == "momentum"
+    assert omitted["liquidity_state"] == "absent"
+    thin = classify_intraday_surge(
         {
             "symbol": "7010",
             "last_price": 41.20,
@@ -152,11 +164,24 @@ def test_flow_fallback_uses_a_directional_reading_only_when_the_tape_omitted_the
             "avg_volume": 100_000,
         }
     )
-    assert notice is not None
-    assert notice["liquidity_kind"] == "momentum"
+    assert thin is None
 
 
 def test_maharah_style_push_above_the_open_is_not_blocked_by_quiet_volume() -> None:
+    assert (
+        classify_intraday_surge(
+            {
+                "symbol": "1831",
+                "name": "مهارة",
+                "last_price": 3.14,
+                "session_open": 3.10,
+                "session_high": 3.14,
+                "change_percent": 1.29,
+                "volume_ratio": 0.4,
+            }
+        )
+        is None
+    )
     notice = classify_intraday_surge(
         {
             "symbol": "1831",
@@ -165,7 +190,7 @@ def test_maharah_style_push_above_the_open_is_not_blocked_by_quiet_volume() -> N
             "session_open": 3.10,
             "session_high": 3.14,
             "change_percent": 1.29,
-            "volume_ratio": 0.4,
+            "volume_ratio": 1.8,
         }
     )
     assert notice is not None
@@ -206,7 +231,6 @@ def test_maharah_style_push_above_the_open_is_not_blocked_by_quiet_volume() -> N
                 "last_price": 3.12,
                 "session_open": 3.10,
                 "session_high": 3.12,
-                "volume_ratio": 0.4,
             }
         )
         is not None
@@ -238,7 +262,6 @@ def test_a_wick_or_distribution_is_not_an_intraday_launch() -> None:
             "last_price": 3.14,
             "session_open": 3.10,
             "session_high": 3.15,
-            "volume_ratio": 0.4,
         }
     )
     assert held is not None
@@ -354,6 +377,100 @@ def test_prohibited_funds_and_debt_names_never_alert() -> None:
         )
         is None
     )
+
+
+def test_a_qualifying_print_names_the_nearest_target_and_liquidity_state() -> None:
+    held = classify_intraday_surge(_row())
+    assert held is not None
+    assert held["alert_price"] == 60.90
+    assert held["target_price"] == 61.80
+    assert held["liquidity_state"] == "absent"
+    assert "الهدف 61.80" in held["message"]
+    assert "السيولة غير متوفرة" in held["message"]
+    aimed = classify_intraday_surge(
+        {
+            "symbol": "1120",
+            "last_price": 60.90,
+            "session_open": 60.00,
+            "session_high": 60.90,
+            "resistance": 63.00,
+            "liquidity_target": 62.40,
+            "volume_ratio": 1.8,
+            "inflow": 70,
+            "outflow": 30,
+        }
+    )
+    assert aimed is not None
+    assert aimed["target_price"] == 62.40
+    assert aimed["liquidity_state"] == "strong"
+    assert aimed["liquidity_multiple"] == 1.8
+    assert "سيولة قوية" in aimed["message"]
+    assert (
+        classify_intraday_surge(
+            {
+                "symbol": "1120",
+                "last_price": 60.90,
+                "session_open": 60.00,
+                "session_high": 60.90,
+                "target_price": 60.50,
+            }
+        )
+        is None
+    )
+    assert (
+        classify_intraday_surge(
+            {
+                "symbol": "1120",
+                "last_price": 60.90,
+                "session_open": 60.00,
+                "session_high": 60.90,
+                "inflow": 55,
+                "outflow": 45,
+            }
+        )
+        is None
+    )
+
+
+def test_a_fade_under_the_fired_price_keeps_one_id_and_the_retrace_note() -> None:
+    from app.services.intraday_alert import RETRACE_NOTE
+
+    gate = SurgeCooldown()
+    start = datetime(2026, 12, 14, 8, 28, tzinfo=timezone.utc)
+    first = classify_intraday_surge(
+        {
+            "symbol": "2200",
+            "last_price": 5.10,
+            "session_open": 5.00,
+            "session_high": 5.10,
+            "volume_ratio": 2.0,
+        }
+    )
+    assert first is not None
+    assert gate.consider(first, start) is None
+    opened = gate.consider(first, start + timedelta(seconds=30))
+    assert opened is not None
+    assert (
+        classify_intraday_surge(
+            {
+                "symbol": "2200",
+                "last_price": 5.05,
+                "session_open": 5.00,
+                "session_high": 5.10,
+                "volume_ratio": 2.0,
+            }
+        )
+        is None
+    )
+    assert gate.retrace("2200", 5.095, start + timedelta(minutes=1)) is None
+    note = gate.retrace("2200", 5.00, start + timedelta(minutes=32))
+    assert note is not None
+    assert note["id"] == opened["id"]
+    assert note["alert_price"] == 5.10
+    assert note["target_price"] == opened["target_price"]
+    assert note["retrace"] is True
+    assert note["message"].startswith(RETRACE_NOTE)
+    assert gate.admit(first, start + timedelta(minutes=40)) is None
 
 
 def test_a_pullback_does_not_reopen_the_surge_in_the_same_session() -> None:

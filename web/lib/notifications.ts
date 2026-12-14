@@ -19,6 +19,11 @@ export interface MarketAlert {
   at: string;
   time: string;
   rank?: number;
+  alertPrice?: number;
+  targetPrice?: number;
+  liquidityState?: "strong" | "absent";
+  liquidityMultiple?: number;
+  retrace?: boolean;
 }
 
 const KIND_ORDER: Record<AlertKind, number> = { surge: 0, trap: 1, inflow: 2, opportunity: 3 };
@@ -105,6 +110,11 @@ export interface LiveAlertRow {
   at?: string;
   rank?: number;
   last_price?: number | string | null;
+  alert_price?: number | string | null;
+  target_price?: number | string | null;
+  liquidity_multiple?: number | string | null;
+  liquidity_state?: string | null;
+  retrace?: boolean;
 }
 
 export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Date()): MarketAlert | null {
@@ -120,7 +130,7 @@ export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Da
   const rank = Number(row.rank);
   const id = String(row.id || `${kind}-${symbol}`);
   const at = rememberAlertAt(id, row.at, now);
-  return alertBase(
+  const alert = alertBase(
     id,
     kind,
     symbol,
@@ -130,6 +140,25 @@ export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Da
     at,
     Number.isFinite(rank) ? rank : undefined,
   );
+  if (kind !== "surge") return alert;
+  const alertPrice = finitePrice(row.alert_price ?? row.last_price);
+  const targetPrice = finitePrice(row.target_price);
+  const multiple = finitePrice(row.liquidity_multiple);
+  const state = row.liquidity_state === "strong" || row.liquidity_state === "absent" ? row.liquidity_state : undefined;
+  return {
+    ...alert,
+    ...(alertPrice != null ? { alertPrice } : {}),
+    ...(targetPrice != null ? { targetPrice } : {}),
+    ...(multiple != null ? { liquidityMultiple: multiple } : {}),
+    ...(state ? { liquidityState: state } : {}),
+    ...(row.retrace === true || alert.message.includes("تراجع دون سعر الإشارة") ? { retrace: true } : {}),
+  };
+}
+
+function finitePrice(value: unknown): number | null {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return null;
+  return number;
 }
 
 export function parseLiveAlerts(rows: LiveAlertRow[] | null | undefined, now: () => Date = () => new Date()): MarketAlert[] {

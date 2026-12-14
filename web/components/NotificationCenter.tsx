@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { CompanyName } from "@/components/CompanyName";
+import { SurgeAlertFacts } from "@/components/SurgeAlertFacts";
 import { ar } from "@/lib/ar";
 import {
   alertCompanyTarget,
@@ -346,6 +347,7 @@ function AlertNotice({
       <p dir="ltr" className="mt-1 text-right font-mono text-[11px] text-zinc-400">
         {item.time}
       </p>
+      <SurgeAlertFacts alert={item} />
       <p className="mt-1 text-xs leading-relaxed text-zinc-200">{alertMessageLine(item.time, item.message)}</p>
     </>
   ) : (
@@ -371,6 +373,7 @@ function AlertNotice({
         </span>
       </div>
       <p className={`text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
+      <SurgeAlertFacts alert={item} />
       <p className="text-xs leading-relaxed text-zinc-300">{alertMessageLine(item.time, item.message)}</p>
     </>
   );

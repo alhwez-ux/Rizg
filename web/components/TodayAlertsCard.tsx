@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
+import { SurgeAlertFacts } from "@/components/SurgeAlertFacts";
 import { ar } from "@/lib/ar";
 import { readAlertLog, readTodayAlerts, rememberTodayAlerts, TODAY_ALERTS_EVENT } from "@/lib/alertLog";
 import { alertCompanyTarget, type MarketAlert } from "@/lib/notifications";
@@ -56,6 +57,7 @@ export function TodayAlertsCard({
                     </span>
                   </div>
                   <p className="mt-1 text-xs font-bold text-sky-200">{item.title}</p>
+                  <SurgeAlertFacts alert={item} />
                   <p className="mt-1 text-xs leading-relaxed text-zinc-300">{item.message}</p>
                 </button>
               </li>
