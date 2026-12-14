@@ -334,6 +334,19 @@ body {
   width: min(22rem, calc(100vw - 1rem));
   max-width: calc(100vw - 1rem);
 }
+@media (max-width: 719px) {
+  .rizg-notify-anchor.rizg-notify-embedded .rizg-notify-panel {
+    position: fixed;
+    top: auto;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    left: 0.5rem;
+    width: auto;
+    max-width: none;
+    max-height: min(70dvh, 24rem);
+    overflow: auto;
+  }
+}
 
 /* Phone stacks. From 720px up (a 1440px screen at 150% scaling is 960 CSS px,
    under Tailwind's 1024px lg cutoff) row 1 is three equal frames, row 2 stays
