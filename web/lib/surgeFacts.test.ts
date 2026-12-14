@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { parseLiveAlert } from "./notifications";
-import { formatSurgePrice, surgeUpsideRoom } from "./surgeFacts";
+import { formatSurgePrice, surgeFactView, surgeUpsideRoom } from "./surgeFacts";
 
 assert.equal(surgeUpsideRoom(5.1, 5.2), "+1.96%");
 assert.equal(surgeUpsideRoom(5.1, 5.1), null);
@@ -46,3 +46,25 @@ assert.ok(quiet);
 assert.equal(quiet.liquidityState, "absent");
 assert.equal(quiet.liquidityMultiple, undefined);
 assert.equal(quiet.retrace, undefined);
+
+const stored = surgeFactView({
+  message: "المواساة (4002) — السعر 57.65 · +1.05% · زخم فوق الافتتاح",
+});
+assert.equal(stored.price, "57.65");
+assert.equal(stored.target, null);
+assert.equal(stored.liquidity, null);
+assert.equal(stored.retrace, false);
+
+const carried = surgeFactView({
+  message: "أنابيب (2200) — السعر 5.10 · +2.00% · زخم فوق الافتتاح · الهدف 5.20 · السيولة غير متوفرة",
+});
+assert.equal(carried.price, "5.10");
+assert.equal(carried.target, "5.20");
+assert.equal(carried.room, "+1.96%");
+assert.equal(carried.liquidity, "غير متوفرة");
+
+const pulled = surgeFactView({
+  message: "تراجع دون سعر الإشارة 5.10 — أنابيب (2200) — السعر 5.00",
+});
+assert.equal(pulled.price, "5.10");
+assert.equal(pulled.retrace, true);
