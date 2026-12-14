@@ -5,6 +5,7 @@ import {
   admitDiscover,
   DISCOVER_SLOT_MARKS,
   discoverActiveSlot,
+  discoverCloseCapture,
   discoverCompanyLabel,
   discoverScanMatchesDay,
   discoverSessionDay,
@@ -195,6 +196,24 @@ const movers = pinsFromScreener(
 );
 assert.deepEqual(movers.buys.map((row) => row.symbol), ["2222", "1120"]);
 assert.deepEqual(movers.sells.map((row) => row.symbol), ["1211"]);
+const sessionBook = pinsFromScreener(
+  [
+    screener({ symbol: "1325", name: "1325", inflow: 4_548_698, outflow: 0, net_flow: 4_548_698, value: 9_000_000, change_percent: 9.9, price: 3.2 }),
+    screener({ symbol: "2222", name: "أرامكو السعودية", value: 103_000_000, change_percent: -0.9, price: 25 }),
+    screener({ symbol: "7010", name: "اس تي سي", value: 40_000_000, change_percent: 0.4, price: 40 }),
+    screener({ symbol: "1120", name: "الراجحي", value: 80_000_000, change_percent: -0.2, price: 90 }),
+    screener({ symbol: "2280", name: "المراعي", value: 12_000_000, change_percent: 0, price: 50 }),
+    screener({ symbol: "4701", name: "صندوق الخبير للنمو والدخل المتداول", value: 50_000_000, change_percent: 1.2, price: 10 }),
+    screener({ symbol: "1113", name: "صكوك الراجحي", value: 30_000_000, change_percent: -1, price: 100 }),
+  ],
+  "all",
+);
+assert.deepEqual(sessionBook.buys.map((row) => row.symbol), ["7010", "1325"]);
+assert.deepEqual(sessionBook.sells.map((row) => row.symbol), ["2222", "1120"]);
+assert.equal(sessionBook.buys[1]?.strength, 4_548_698);
+assert.equal(discoverCloseCapture(null), false);
+assert.equal(discoverCloseCapture(JSON.stringify({ capture: "session" })), true);
+assert.equal(discoverCloseCapture(JSON.stringify({ settled: true })), false);
 assert.equal(/^\d{4}$/.test(movers.buys[0]?.name ?? ""), false);
 assert.ok(movers.buys[0]?.guidance);
 assert.ok(movers.sells[0]?.guidance);

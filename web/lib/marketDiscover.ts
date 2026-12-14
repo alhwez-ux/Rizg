@@ -188,7 +188,22 @@ function flowAmounts(row: ScreenerRow): { inflow: number; outflow: number } {
   const net = Number.isFinite(row.net_flow) ? row.net_flow : 0;
   const inflow = row.inflow > 0 ? row.inflow : net > 0 ? Math.max(row.buy_volume, net) : Math.max(row.buy_volume, 0);
   const outflow = row.outflow > 0 ? row.outflow : net < 0 ? Math.max(row.sell_volume, Math.abs(net)) : Math.max(row.sell_volume, 0);
-  return { inflow, outflow };
+  if (inflow > 0 || outflow > 0) return { inflow, outflow };
+  const traded = row.value > 0 ? row.value : 0;
+  if (!(traded > 0) || !Number.isFinite(row.change_percent) || row.change_percent === 0) return { inflow: 0, outflow: 0 };
+  if (row.change_percent > 0) return { inflow: traded, outflow: 0 };
+  return { inflow: 0, outflow: traded };
+}
+
+/** A post-close pin is complete only after the full session book has been ranked. */
+export function discoverCloseCapture(raw: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw) as { capture?: unknown };
+    return parsed.capture === "session";
+  } catch {
+    return false;
+  }
 }
 
 export function pinsFromScreener(rows: ScreenerRow[], filter: ShariahFilter): { buys: DiscoverPin[]; sells: DiscoverPin[] } {

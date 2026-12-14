@@ -8,6 +8,7 @@ import {
   DISCOVER_STORAGE_KEY,
   discoverActiveSlot,
   discoverScanMatchesDay,
+  discoverCloseCapture,
   discoverSessionDay,
   discoverSessionLive,
   discoverSlotIndicator,
@@ -35,6 +36,7 @@ function marketRow(raw: Record<string, unknown>): ScreenerRow {
     name: raw.name,
     price: raw.last_price ?? raw.price,
     change_percent: raw.price_change_pct ?? raw.change_percent,
+    value: raw.value_traded ?? raw.value,
     inflow: raw.inflow,
     outflow: raw.outflow,
     net_flow: raw.net_flow,
@@ -105,10 +107,12 @@ function readSlot(day: string, slot: string, live: boolean): DiscoverBook {
   return readDiscoverBook(slotRaw(day, slot), day, live);
 }
 
-function slotSettled(day: string, slot: string, filter: ShariahFilter, live: boolean): boolean {
-  const book = readSlot(day, slot, live);
+function slotSettled(day: string, slot: string, filter: ShariahFilter, live: boolean, pinned: boolean): boolean {
+  const raw = slotRaw(day, slot);
+  const book = readDiscoverBook(raw, day, live);
   if (!hasPins(book)) return false;
-  const saved = storedFilter(slotRaw(day, slot));
+  if (pinned && !discoverCloseCapture(raw)) return false;
+  const saved = storedFilter(raw);
   return saved == null || saved === filter;
 }
 
@@ -129,11 +133,11 @@ function slotKeys(day: string): string[] {
   return slots.sort();
 }
 
-function readDisplayed(day: string, slot: string | null, filter: ShariahFilter, live: boolean): DiscoverBook {
+function readDisplayed(day: string, slot: string | null, filter: ShariahFilter, live: boolean, pinned: boolean): DiscoverBook {
   if (!live || typeof window === "undefined") return emptyDiscoverBook(day);
   try {
     clearStaleDiscoverKeys(day);
-    if (slot && slotSettled(day, slot, filter, live)) return readSlot(day, slot, live);
+    if (slot && slotSettled(day, slot, filter, live, pinned)) return readSlot(day, slot, live);
     const prior = slotKeys(day).filter((item) => !slot || item < slot);
     const latest = prior[prior.length - 1];
     return latest ? readSlot(day, latest, live) : emptyDiscoverBook(day);
@@ -142,7 +146,7 @@ function readDisplayed(day: string, slot: string | null, filter: ShariahFilter, 
   }
 }
 
-function writeSlot(book: DiscoverBook, slot: string, filter: ShariahFilter, live: boolean) {
+function writeSlot(book: DiscoverBook, slot: string, filter: ShariahFilter, live: boolean, pinned: boolean) {
   if (typeof window === "undefined") return;
   try {
     clearStaleDiscoverKeys(book.day);
@@ -152,7 +156,10 @@ function writeSlot(book: DiscoverBook, slot: string, filter: ShariahFilter, live
       window.sessionStorage.removeItem(key);
       return;
     }
-    window.localStorage.setItem(key, JSON.stringify({ ...book, filter, settled: true }));
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ ...book, filter, settled: true, ...(pinned ? { capture: "session" } : {}) }),
+    );
     window.sessionStorage.removeItem(key);
   } catch {
     /* private mode keeps the in-memory pins for this view */
@@ -173,8 +180,9 @@ export function useMarketDiscover(
   const day = discoverSessionDay(moment);
   const live = discoverSessionLive(moment);
   const slot = fillSlot(moment);
+  const pinned = discoverSlotIndicator(moment).pinned;
   const preopen = tasiSessionPhase(moment) === "preopen";
-  const [book, setBook] = useState<DiscoverBook>(() => readDisplayed(day, slot, filter, live));
+  const [book, setBook] = useState<DiscoverBook>(() => readDisplayed(day, slot, filter, live, pinned));
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 15_000);
@@ -183,13 +191,13 @@ export function useMarketDiscover(
 
   useEffect(() => {
     if (!isConnected || !slot) return;
-    if (slotSettled(day, slot, filter, live)) return;
+    if (slotSettled(day, slot, filter, live, pinned)) return;
     let alive = true;
     const load = async () => {
-      if (!alive || slotSettled(day, slot, filter, live)) return;
+      if (!alive || slotSettled(day, slot, filter, live, pinned)) return;
       try {
         const rows = await loadDiscoverRows();
-        if (!alive || !rows.length || slotSettled(day, slot, filter, live)) return;
+        if (!alive || !rows.length || slotSettled(day, slot, filter, live, pinned)) return;
         setScreenerSlot(slot);
         setScreener(rows);
       } catch {
@@ -198,7 +206,7 @@ export function useMarketDiscover(
     };
     void load();
     const timer = window.setInterval(() => {
-      if (!alive || slotSettled(day, slot, filter, live)) {
+      if (!alive || slotSettled(day, slot, filter, live, pinned)) {
         window.clearInterval(timer);
         return;
       }
@@ -208,15 +216,15 @@ export function useMarketDiscover(
       alive = false;
       window.clearInterval(timer);
     };
-  }, [day, filter, isConnected, live, slot]);
+  }, [day, filter, isConnected, live, pinned, slot]);
 
   useEffect(() => {
-    const displayed = readDisplayed(day, slot, filter, live);
+    const displayed = readDisplayed(day, slot, filter, live, pinned);
     if (!live) {
       setBook(emptyDiscoverBook(day));
       return;
     }
-    if (!isConnected || !slot || slotSettled(day, slot, filter, live)) {
+    if (!isConnected || !slot || slotSettled(day, slot, filter, live, pinned)) {
       setBook(displayed);
       return;
     }
@@ -230,9 +238,9 @@ export function useMarketDiscover(
       return;
     }
     const next = pinDiscover(emptyDiscoverBook(day), day, incoming, true, true);
-    writeSlot(next, slot, filter, true);
+    writeSlot(next, slot, filter, true, pinned);
     setBook(next);
-  }, [day, filter, isConnected, live, preopen, reading, rows, scannedAt, screener, screenerSlot, slot]);
+  }, [day, filter, isConnected, live, pinned, preopen, reading, rows, scannedAt, screener, screenerSlot, slot]);
 
   return { ...book, ...discoverSlotIndicator(moment) };
 }
