@@ -42,6 +42,7 @@ import { ReversalRadarCard } from "@/components/ReversalRadarCard";
 import { FvgRadarCard } from "@/components/FvgRadarCard";
 import { AmdRadarCard } from "@/components/AmdRadarCard";
 import { BosQualityCard } from "@/components/BosQualityCard";
+import { RizgStrategyCard } from "@/components/RizgStrategyCard";
 import { DigitalDesk } from "@/components/DigitalDesk";
 import NotificationCenter from "./NotificationCenter";
 import { useAnalystConsensus } from "@/hooks/useAnalystConsensus";
@@ -97,7 +98,8 @@ type RailId =
   | "purify"
   | "todayAlerts"
   | "portfolio"
-  | "discover";
+  | "discover"
+  | "strategy";
 type Focus = "home" | "daily" | "flow" | RailId | ToolId;
 
 function parseTool(value: string | null): ToolId | null {
@@ -128,6 +130,7 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "fvg", icon: "◇" },
   { id: "amd", icon: "▣" },
   { id: "bos", icon: "⚑" },
+  { id: "strategy", icon: "◈" },
   { id: "correction", icon: "🔔" },
   { id: "analysts", icon: "👁" },
   { id: "consensus", icon: "⭐" },
@@ -168,6 +171,8 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
       return visible.toolAmd;
     case "bos":
       return visible.toolBos;
+    case "strategy":
+      return visible.toolStrategy;
     case "correction":
       return visible.toolCorrection;
     case "analysts":
@@ -219,6 +224,8 @@ function railLabel(id: RailId, recoLabel: string): string {
       return ar.railAmd;
     case "bos":
       return ar.railBos;
+    case "strategy":
+      return "استراتيجية رزق";
     case "correction":
       return ar.railCorrection;
     case "analysts":
@@ -261,6 +268,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "fvg") return "fvg";
   if (section === "amd") return "amd";
   if (section === "bos") return "bos";
+  if (section === "strategy") return "strategy";
   if (section === "radar" || tab === "radar") return "radar";
   if (section === "flow") return "flow";
   if (tab === "daily") return "daily";
@@ -424,7 +432,7 @@ function DashboardShell() {
   const selectedSector = searchParams.get("sector");
   const radarSymbol = searchParams.get("symbol");
   const radarName = searchParams.get("name");
-  const { companies: radarCards, addCompany, removeCompany, ready: radarReady } = useMarketRadarList();
+  const { companies: radarCards, addCompany, removeCompany, removeAllCompanies, ready: radarReady } = useMarketRadarList();
   const { rows: underWatchRows } = useUnderWatch();
   const heldWatchRef = useRef<HeldRow<UnderWatchRow>[]>([]);
   const [watchHoldTick, setWatchHoldTick] = useState(0);
@@ -642,6 +650,10 @@ function DashboardShell() {
     [radarSymbol, removeCompany, replaceQuery],
   );
 
+  const removeAllRadarCompanies = useCallback(() => {
+    removeAllCompanies();
+    if (radarSymbol) replaceQuery({ symbol: null, name: null });
+  }, [radarSymbol, removeAllCompanies, replaceQuery]);
 
   const openWatchedCompany = useCallback(
     (company: { symbol: string; name: string }) => {
@@ -1043,6 +1055,11 @@ function DashboardShell() {
             <BosQualityCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
         ) : null}
+        {!watchOpen && focus === "strategy" && visible.toolStrategy ? (
+          <PanelBoundary>
+            <RizgStrategyCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
+          </PanelBoundary>
+        ) : null}
 
         {!watchOpen && focus === "catalogue" && visible.toolCatalogue ? (
           <div data-catalogue className="min-w-0 max-w-full overflow-x-hidden">
@@ -1055,6 +1072,7 @@ function DashboardShell() {
               onAdd={addFollowedFromRow}
               mobileColumns="catalogue"
               pace
+              sectorSort
             />
           </div>
         ) : null}
@@ -1075,6 +1093,7 @@ function DashboardShell() {
                   emptyLabel={ar.marketRadarEmpty}
                   onOpen={openWatchedCompany}
                   onRemove={removeRadarCompany}
+                  onRemoveAll={removeAllRadarCompanies}
                   onAdd={addFollowedFromRow}
                   addPlacement="mobile"
                 />

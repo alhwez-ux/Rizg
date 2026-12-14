@@ -1,0 +1,373 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+
+import { entryPriceClass } from "@/components/EntryPriceMark";
+import { DataSkeleton } from "@/components/DataSkeleton";
+import { priceToneClass } from "@/components/priceToneClass";
+import { useAmdRadar } from "@/hooks/useAmdRadar";
+import { useBosQuality } from "@/hooks/useBosQuality";
+import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useFvgRadar } from "@/hooks/useFvgRadar";
+import { apiFetch } from "@/lib/api";
+import {
+  buildEarningsDiscovery,
+  matchesEntryFilter,
+  mergeEarningsPrints,
+  type EarningsFilter,
+} from "@/lib/earningsDiscovery";
+import { formatPrice } from "@/lib/liquidity";
+import { fetchRankingMatrix, type RankingRow } from "@/lib/rankingMatrix";
+import {
+  RIZG_SWING_REFERENCE,
+  buildStrategyRows,
+  parseLiquidityBook,
+  strategyPriceTone,
+  type LiquidityPrint,
+  type StrategyRow,
+} from "@/lib/rizgStrategy";
+import { nextStrategySort, orderStrategyRows, type StrategySort, type StrategySortColumn } from "@/lib/rizgStrategyTableSort";
+import { sessionPollMs } from "@/lib/sessionPoll";
+import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { shortCompanyName } from "@/lib/shortCompanyName";
+
+const CELL = "overflow-hidden border border-zinc-600 px-0.5 py-1 align-middle text-[10px] leading-tight sm:px-1 sm:text-xs";
+const NUM = `${CELL} whitespace-nowrap font-mono tabular-nums`;
+
+const COLUMNS: { id: StrategySortColumn; label: string }[] = [
+  { id: "name", label: "الشركة" },
+  { id: "symbol", label: "الرمز" },
+  { id: "price", label: "السعر" },
+  { id: "entry", label: "سعر الدخول" },
+  { id: "stop", label: "وقف الخسارة" },
+  { id: "target1", label: "هدف 1" },
+  { id: "target2", label: "هدف 2" },
+  { id: "note", label: "الحالة" },
+];
+
+const REFERENCE = `تأرجح 52 أسبوعاً ${RIZG_SWING_REFERENCE.low.toFixed(2)} → ${RIZG_SWING_REFERENCE.high.toFixed(2)} (+${RIZG_SWING_REFERENCE.movePct.toFixed(2)}%). تصحيح ${RIZG_SWING_REFERENCE.fib382.toFixed(2)} · ${RIZG_SWING_REFERENCE.fib500.toFixed(2)} · ${RIZG_SWING_REFERENCE.fib618.toFixed(2)}. امتداد ${RIZG_SWING_REFERENCE.ext1272.toFixed(2)} و ${RIZG_SWING_REFERENCE.ext1618.toFixed(2)}.`;
+
+export function RizgStrategyCard({
+  shariahFilter = "all",
+  enabled = true,
+  onOpenSymbol,
+}: {
+  shariahFilter?: ShariahFilter;
+  enabled?: boolean;
+  onOpenSymbol?: (company: { symbol: string; name: string }) => void;
+}) {
+  const { isConnected } = useConnectionGuard();
+  const bos = useBosQuality(enabled);
+  const fvg = useFvgRadar(enabled);
+  const amd = useAmdRadar(enabled);
+  const [liquidity, setLiquidity] = useState<Map<string, LiquidityPrint>>(new Map());
+  const [ranks, setRanks] = useState<RankingRow[]>([]);
+  const [sort, setSort] = useState<StrategySort | null>(null);
+  const [earningsSort, setEarningsSort] = useState<StrategySort | null>(null);
+  const [earningsFilter, setEarningsFilter] = useState<EarningsFilter>("all");
+  const live = enabled && isConnected;
+  const rows = useMemo(
+    () =>
+      buildStrategyRows({
+        bos: bos.rows,
+        fvg: fvg.rows,
+        amd: amd.rows,
+        liquidity,
+      }).filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
+    [amd.rows, bos.rows, fvg.rows, liquidity, shariahFilter],
+  );
+  const tableRows = useMemo(() => orderStrategyRows(rows, sort), [rows, sort]);
+  const earningsRows = useMemo(
+    () => buildEarningsDiscovery(rows, mergeEarningsPrints(ranks), liquidity).filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
+    [liquidity, ranks, rows, shariahFilter],
+  );
+  const filteredEarnings = useMemo(
+    () => earningsRows.filter((row) => matchesEntryFilter(row.phase, earningsFilter)),
+    [earningsFilter, earningsRows],
+  );
+  const earningsTable = useMemo(() => orderStrategyRows(filteredEarnings, earningsSort), [earningsSort, filteredEarnings]);
+  const loading = (bos.loading || fvg.loading || amd.loading) && rows.length === 0;
+  const error = rows.length === 0 ? bos.error || fvg.error || amd.error : null;
+
+  useEffect(() => {
+    if (!live) return;
+    let alive = true;
+    let timer = 0;
+    const pull = async () => {
+      try {
+        const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
+        if (!response.ok) return;
+        const payload = await response.json().catch(() => null);
+        if (!alive || !payload) return;
+        setLiquidity(parseLiquidityBook(payload));
+      } catch {
+        /* a missing tape must not clear a plan already built from structure */
+      } finally {
+        if (alive) timer = window.setTimeout(pull, sessionPollMs(60_000));
+      }
+    };
+    void pull();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [live]);
+
+  useEffect(() => {
+    if (!live) return;
+    let alive = true;
+    void fetchRankingMatrix()
+      .then((payload) => {
+        if (alive) setRanks(payload.data ?? []);
+      })
+      .catch(() => {
+        /* the published earnings snapshot still fills gaps */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [live]);
+
+  return (
+    <section
+      data-rizg-strategy
+      className="min-w-0 max-w-full touch-pan-y overflow-x-hidden rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-4 text-center text-zinc-100 shadow-glow sm:p-6"
+    >
+      <div className="mb-4 border-b border-zinc-800 pb-4">
+        <h2 className="text-xl font-bold text-zinc-50">استراتيجية رزق</h2>
+        <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{REFERENCE}</p>
+      </div>
+      <style>{`
+        [data-strategy-table], [data-earnings-table] { width: 100%; max-width: 100%; table-layout: fixed; }
+        [data-strategy-table] th, [data-strategy-table] td,
+        [data-earnings-table] th, [data-earnings-table] td { max-width: 0; overflow: hidden; text-align: center; vertical-align: middle; }
+        [data-strategy-table] th button, [data-earnings-table] th button { white-space: normal; }
+      `}</style>
+      {error ? (
+        <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
+      ) : loading ? (
+        <DataSkeleton kind="table" rows={3} />
+      ) : rows.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">
+          لا توجد أسماء مكتملة على إطار التأرجح الآن.
+        </p>
+      ) : (
+        <div className="w-full min-w-0 max-w-full overflow-x-hidden">
+          <table data-strategy-table className="w-full max-w-full table-fixed border-collapse text-center">
+            <colgroup>
+              <col className="w-[14%]" />
+              <col className="w-[8%]" />
+              <col className="w-[10%]" />
+              <col className="w-[12%]" />
+              <col className="w-[12%]" />
+              <col className="w-[11%]" />
+              <col className="w-[11%]" />
+              <col className="w-[22%]" />
+            </colgroup>
+            <thead>
+              <tr>
+                {COLUMNS.map((column) => {
+                  const active = sort?.column === column.id ? sort.dir : null;
+                  return (
+                    <th
+                      key={column.id}
+                      aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"}
+                      className="border border-zinc-600 px-0 py-1 align-middle"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSort((current) => nextStrategySort(current, column.id))}
+                        className={`mx-auto flex w-full min-w-0 max-w-full flex-col items-center justify-center whitespace-normal break-words text-[9px] font-bold leading-tight sm:text-[11px] ${
+                          active ? "text-sky-200" : "text-zinc-300"
+                        }`}
+                      >
+                        <span aria-hidden className="h-2 text-[8px] leading-none text-sky-300">
+                          {active === "asc" ? "▲" : active === "desc" ? "▼" : ""}
+                        </span>
+                        <span>{column.label}</span>
+                      </button>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {tableRows.map((row) => (
+                <StrategyRowView key={row.symbol} row={row} onOpen={onOpenSymbol} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <EarningsBoard
+        rows={earningsTable}
+        total={earningsRows.length}
+        filter={earningsFilter}
+        sort={earningsSort}
+        onFilter={setEarningsFilter}
+        onSort={setEarningsSort}
+        onOpen={onOpenSymbol}
+      />
+    </section>
+  );
+}
+
+const EARNINGS_FILTERS: { id: EarningsFilter; label: string }[] = [
+  { id: "all", label: "الكل" },
+  { id: "ready", label: "جاهزة للدخول" },
+  { id: "near", label: "قريبة من الدخول" },
+];
+
+function EarningsBoard({
+  rows,
+  total,
+  filter,
+  sort,
+  onFilter,
+  onSort,
+  onOpen,
+}: {
+  rows: StrategyRow[];
+  total: number;
+  filter: EarningsFilter;
+  sort: StrategySort | null;
+  onFilter: (filter: EarningsFilter) => void;
+  onSort: (sort: StrategySort) => void;
+  onOpen?: (company: { symbol: string; name: string }) => void;
+}) {
+  return (
+    <div data-earnings-discovery className="mt-6 min-w-0 max-w-full overflow-x-hidden border-t border-zinc-800 pt-4">
+      <h3 className="text-base font-bold text-zinc-50">اكتشاف أسهم الأرباح المميزة</h3>
+      <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">
+        أسماء مباحة بأرباح أو عطاء واضح، مع دخول ووقف وهدفين من إطار التأرجح نفسه.
+      </p>
+      <div className="mx-auto mt-3 flex max-w-full flex-wrap items-center justify-center gap-1.5">
+        {EARNINGS_FILTERS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            data-earnings-filter={item.id}
+            aria-pressed={filter === item.id}
+            onClick={() => onFilter(item.id)}
+            className={`max-w-full rounded-full border px-2.5 py-1 text-[11px] font-bold leading-none sm:text-xs ${
+              filter === item.id ? "border-sky-300/60 bg-sky-400/20 text-sky-50" : "border-zinc-700 bg-zinc-950/40 text-zinc-300"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {total === 0 ? (
+        <p className="mt-4 rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-sm text-zinc-500">لا توجد أرباح مميزة مكتملة الآن.</p>
+      ) : rows.length === 0 ? (
+        <p className="mt-4 rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-sm text-zinc-500">لا توجد أسماء في هذا المرشح.</p>
+      ) : (
+        <div className="mt-3 w-full min-w-0 max-w-full overflow-x-hidden">
+          <table data-earnings-table className="w-full max-w-full table-fixed border-collapse text-center">
+            <colgroup>
+              <col className="w-[14%]" />
+              <col className="w-[8%]" />
+              <col className="w-[10%]" />
+              <col className="w-[12%]" />
+              <col className="w-[12%]" />
+              <col className="w-[11%]" />
+              <col className="w-[11%]" />
+              <col className="w-[22%]" />
+            </colgroup>
+            <thead>
+              <tr>
+                {COLUMNS.map((column) => {
+                  const active = sort?.column === column.id ? sort.dir : null;
+                  const label = column.id === "note" ? "الأرباح" : column.label;
+                  return (
+                    <th
+                      key={column.id}
+                      aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"}
+                      className="border border-zinc-600 px-0 py-1 align-middle"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSort(nextStrategySort(sort, column.id))}
+                        className={`mx-auto flex w-full min-w-0 max-w-full flex-col items-center justify-center whitespace-normal break-words text-[9px] font-bold leading-tight sm:text-[11px] ${
+                          active ? "text-sky-200" : "text-zinc-300"
+                        }`}
+                      >
+                        <span aria-hidden className="h-2 text-[8px] leading-none text-sky-300">
+                          {active === "asc" ? "▲" : active === "desc" ? "▼" : ""}
+                        </span>
+                        <span>{label}</span>
+                      </button>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <StrategyRowView key={row.symbol} row={row} mark="earnings" onOpen={onOpen} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StrategyRowView({
+  row,
+  mark = "strategy",
+  onOpen,
+}: {
+  row: StrategyRow;
+  mark?: "strategy" | "earnings";
+  onOpen?: (company: { symbol: string; name: string }) => void;
+}) {
+  const tone = strategyPriceTone(row);
+  const name = shortCompanyName(row.name) || row.name;
+  return (
+    <tr
+      data-strategy-row={mark === "strategy" ? row.symbol : undefined}
+      data-earnings-row={mark === "earnings" ? row.symbol : undefined}
+      className="bg-zinc-950/40"
+    >
+      <td className={CELL}>
+        <button
+          type="button"
+          title={row.name}
+          onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
+          className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
+        >
+          {name}
+        </button>
+      </td>
+      <td className={NUM} dir="ltr">
+        {row.symbol}
+      </td>
+      <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`} dir="ltr">
+        {formatPrice(row.price)}
+      </td>
+      <td className={CELL}>
+        <span
+          data-entry-price
+          dir="ltr"
+          className={`inline-block max-w-full rounded border px-0.5 font-mono text-[9px] font-black tabular-nums leading-tight sm:text-xs ${entryPriceClass}`}
+        >
+          {formatPrice(row.entry)}
+        </span>
+      </td>
+      <td className={`${NUM} followed-down`} dir="ltr">
+        {formatPrice(row.stop)}
+      </td>
+      <td className={`${NUM} followed-up`} dir="ltr">
+        {formatPrice(row.target1)}
+      </td>
+      <td className={`${NUM} followed-up`} dir="ltr">
+        {formatPrice(row.target2)}
+      </td>
+      <td className={CELL}>
+        <p className="whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-200 sm:text-xs">{row.note}</p>
+      </td>
+    </tr>
+  );
+}
