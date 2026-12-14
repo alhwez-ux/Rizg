@@ -3,12 +3,6 @@ import { fvgTargetNotice } from "@/lib/fvgRadar";
 
 export type PriceTone = "entry" | "sell";
 
-/** Cell fill. Hex colors stay readable on the night theme and the day theme. */
-export const priceToneClass: Record<PriceTone, string> = {
-  entry: "bg-[#15803d] font-black text-[#f0fdf4]",
-  sell: "bg-[#fca5a5] font-black text-[#7f1d1d]",
-};
-
 /**
  * Display reading of prices already on the row.
  * A bullish entry is met when the live price is at or above that entry.

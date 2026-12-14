@@ -10,7 +10,8 @@ import { ar } from "@/lib/ar";
 import type { BosDirection, BosRow } from "@/lib/bosQuality";
 import { nextBosSort, orderBosRows, type BosSort, type BosSortColumn } from "@/lib/bosTableSort";
 import { formatPrice } from "@/lib/liquidity";
-import { bosPriceTone, priceToneClass } from "@/lib/priceTone";
+import { priceToneClass } from "@/components/priceToneClass";
+import { bosPriceTone } from "@/lib/priceTone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 

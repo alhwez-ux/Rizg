@@ -11,7 +11,8 @@ import { ar } from "@/lib/ar";
 import { fvgTargetNotice, type FvgRow, type FvgTargetKind } from "@/lib/fvgRadar";
 import { nextFvgSort, orderFvgRows, type FvgSort, type FvgSortColumn } from "@/lib/fvgTableSort";
 import { formatCompact, formatPrice } from "@/lib/liquidity";
-import { fvgPriceTone, priceToneClass } from "@/lib/priceTone";
+import { priceToneClass } from "@/components/priceToneClass";
+import { fvgPriceTone } from "@/lib/priceTone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
