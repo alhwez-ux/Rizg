@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 
-import { BosQualityMark } from "@/components/BosQualityCard";
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
@@ -14,6 +13,12 @@ import { nextFvgSort, orderFvgRows, type FvgSort, type FvgSortColumn } from "@/l
 import { formatCompact, formatPrice } from "@/lib/liquidity";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
+
+const PENDING_ENTRY = "بانتظار الابتلاع";
+const PENDING_STOP = "تحت ذيل الابتلاع";
+const BOS_LABEL = "BOS (كسر هيكل)";
+const PENDING_ENTRY_TITLE = "بانتظار شمعة ابتلاع صاعدة داخل منطقة FVG";
+const PENDING_STOP_TITLE = "يظهر وقف الخسارة تحت ذيل شمعة الابتلاع بعد تأكيدها";
 
 const CELL = "overflow-hidden border border-zinc-600 px-0.5 py-1 align-middle text-[10px] leading-tight sm:px-1 sm:text-xs";
 const NUM = `${CELL} whitespace-nowrap font-mono tabular-nums`;
@@ -151,11 +156,7 @@ function FvgRowView({
         >
           {name}
         </button>
-        {bos ? (
-          <span data-bos-badge className="mt-0.5 inline-flex max-w-full rounded-full border border-sky-400/50 bg-sky-500/15 px-1 text-[8px] font-bold leading-tight text-sky-100">
-            BOS
-          </span>
-        ) : null}
+        {bos ? <FvgBosMark compact /> : null}
       </td>
       <td className={NUM} dir="ltr">
         {row.symbol}
@@ -165,7 +166,7 @@ function FvgRowView({
       </td>
       <td className={CELL}>
         {row.entry == null ? (
-          "—"
+          <PendingNote kind="entry" />
         ) : (
           <span
             data-entry-price
@@ -181,8 +182,8 @@ function FvgRowView({
         <span className="px-0.5">–</span>
         <span className="font-mono tabular-nums">{formatPrice(row.fvgHigh)}</span>
       </td>
-      <td className={`${NUM} followed-down`} dir="ltr">
-        {row.stop == null ? "—" : formatPrice(row.stop)}
+      <td className={row.stop == null ? CELL : `${NUM} followed-down`} dir={row.stop == null ? undefined : "ltr"}>
+        {row.stop == null ? <PendingNote kind="stop" /> : formatPrice(row.stop)}
       </td>
       <td className={`${NUM} followed-up`} dir="ltr">
         {row.target == null ? "—" : formatPrice(row.target)}
@@ -229,7 +230,7 @@ function FvgCard({
         >
           {ready ? ar.fvgEntryReady : ar.fvgWatch}
         </span>
-        {bos ? <BosQualityMark /> : null}
+        {bos ? <FvgBosMark /> : null}
       </div>
       <p className="text-xs text-zinc-400">
         {ar.fvgLast}{" "}
@@ -241,11 +242,19 @@ function FvgCard({
       <dl className="grid min-w-0 grid-cols-2 gap-2">
         <Level label={ar.fvgZone} value={`${formatPrice(row.fvgLow)} – ${formatPrice(row.fvgHigh)}`} tone="text-sky-100" />
         <Level
-          label={row.entry == null ? ar.fvgEntry : ar.bosEntry}
-          value={row.entry == null ? "—" : formatPrice(row.entry)}
+          label={ar.bosEntry}
+          value={row.entry == null ? PENDING_ENTRY : formatPrice(row.entry)}
           accent={row.entry != null}
+          literal={row.entry == null}
+          title={row.entry == null ? PENDING_ENTRY_TITLE : undefined}
         />
-        <Level label={ar.fvgStop} value={row.stop == null ? "—" : formatPrice(row.stop)} tone="text-rose-200" />
+        <Level
+          label={ar.fvgStop}
+          value={row.stop == null ? PENDING_STOP : formatPrice(row.stop)}
+          tone="text-rose-200"
+          literal={row.stop == null}
+          title={row.stop == null ? PENDING_STOP_TITLE : undefined}
+        />
         <Level
           label={ar.fvgTarget}
           value={row.target == null ? "—" : formatPrice(row.target)}
@@ -257,22 +266,55 @@ function FvgCard({
   );
 }
 
+function FvgBosMark({ compact = false }: { compact?: boolean }) {
+  return (
+    <span
+      data-bos-badge
+      title={BOS_LABEL}
+      className={`inline-flex max-w-full whitespace-normal rounded-full border border-sky-400/50 bg-sky-500/15 font-bold leading-tight text-sky-100 ${
+        compact ? "mt-0.5 px-1 text-[8px]" : "px-2 py-1 text-[11px]"
+      }`}
+    >
+      {BOS_LABEL}
+    </span>
+  );
+}
+
+function PendingNote({ kind }: { kind: "entry" | "stop" }) {
+  const entry = kind === "entry";
+  return (
+    <span
+      data-fvg-pending={kind}
+      title={entry ? PENDING_ENTRY_TITLE : PENDING_STOP_TITLE}
+      className="inline-block max-w-full whitespace-normal break-words text-[9px] font-bold leading-tight text-amber-100 sm:text-[10px]"
+    >
+      {entry ? PENDING_ENTRY : PENDING_STOP}
+    </span>
+  );
+}
+
 function Level({
   label,
   value,
   hint,
+  title,
   tone = "text-zinc-50",
   accent = false,
+  literal = false,
 }: {
   label: string;
   value: string;
   hint?: string;
+  title?: string;
   tone?: string;
   accent?: boolean;
+  literal?: boolean;
 }) {
   return (
     <div
       data-entry-price={accent ? "" : undefined}
+      data-fvg-pending={literal ? label : undefined}
+      title={title}
       className={
         accent
           ? `min-w-0 overflow-hidden rounded-xl border px-2 py-2 ${entryPriceClass}`
@@ -280,7 +322,10 @@ function Level({
       }
     >
       <dt className={`text-[11px] leading-snug ${accent ? "font-bold" : "text-zinc-500"}`}>{label}</dt>
-      <dd className={`mt-1 break-words font-mono text-sm tabular-nums ${accent ? "font-black" : `font-bold ${tone}`}`} dir="ltr">
+      <dd
+        className={`mt-1 break-words text-sm font-bold ${literal ? "text-[12px] leading-snug text-amber-100" : `font-mono tabular-nums ${accent ? "font-black" : tone}`}`}
+        dir={literal ? undefined : "ltr"}
+      >
         {value}
       </dd>
       {hint ? <p className="mt-0.5 text-[10px] font-bold text-zinc-400">{hint}</p> : null}
