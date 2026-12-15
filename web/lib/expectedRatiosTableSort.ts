@@ -1,6 +1,6 @@
 import type { ExpectedRatioRow, OpeningSurpriseRow } from "@/lib/expectedRatios";
 
-export type RatioSortColumn = "name" | "symbol" | "close" | "trigger" | "confidence" | "gain" | "note";
+export type RatioSortColumn = "name" | "symbol" | "close" | "trigger" | "confidence" | "gain" | "note" | "verified";
 export type SurpriseSortColumn = "name" | "symbol" | "price" | "move" | "liquidity" | "note";
 export type RatioSortDir = "asc" | "desc";
 
@@ -15,12 +15,13 @@ export function nextRatioSort<Column extends string>(current: RatioSort<Column> 
   return { column, dir: "desc" };
 }
 
-function ratioNumber(column: RatioSortColumn, row: ExpectedRatioRow): number | null {
+function ratioNumber(column: RatioSortColumn, row: ExpectedRatioRow, verified: ReadonlySet<string>): number | null {
   if (column === "symbol") return Number(row.symbol);
   if (column === "close") return row.closePrice;
   if (column === "trigger") return Number(row.triggerPrice);
   if (column === "confidence") return row.confidence;
   if (column === "gain") return row.expectedLow;
+  if (column === "verified") return verified.has(row.symbol) ? 1 : 0;
   return null;
 }
 
@@ -54,17 +55,23 @@ function compareNumbers(left: number | null, right: number | null): number {
 /**
  * Display order only. With no header chosen, the published list stays as it arrived.
  */
-export function orderExpectedRows(rows: ExpectedRatioRow[], sort: RatioSort<RatioSortColumn> | null): ExpectedRatioRow[] {
+export function orderExpectedRows(
+  rows: ExpectedRatioRow[],
+  sort: RatioSort<RatioSortColumn> | null,
+  verified: ReadonlySet<string> = new Set(),
+): ExpectedRatioRow[] {
   const indexed = rows.map((row, index) => ({ row, index }));
   indexed.sort((left, right) => {
     if (!sort) return left.index - right.index;
     const text = sort.column === "name" || sort.column === "note";
+    const leftNumber = ratioNumber(sort.column, left.row, verified);
+    const rightNumber = ratioNumber(sort.column, right.row, verified);
     const delta = text
       ? ratioText(sort.column, left.row).localeCompare(ratioText(sort.column, right.row), "ar")
-      : compareNumbers(ratioNumber(sort.column, left.row), ratioNumber(sort.column, right.row));
+      : compareNumbers(leftNumber, rightNumber);
     if (delta === 0) return left.index - right.index;
-    const leftMissing = !text && ratioNumber(sort.column, left.row) == null;
-    const rightMissing = !text && ratioNumber(sort.column, right.row) == null;
+    const leftMissing = !text && leftNumber == null;
+    const rightMissing = !text && rightNumber == null;
     if (leftMissing || rightMissing) return delta;
     return sort.dir === "asc" ? delta : -delta;
   });

@@ -1,9 +1,20 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
+import {
+  adoptExpectedPin,
+  readExpectedPin,
+  verificationPrices,
+  verificationWindowOpen,
+  withVerification,
+  writeExpectedPin,
+  type ExpectedRatioPin,
+} from "@/lib/expectedRatioPin";
 import type { ExpectedRatioRow, ExpectedRatiosResponse, OpeningSurpriseRow } from "@/lib/expectedRatios";
 import {
   nextRatioSort,
@@ -15,7 +26,8 @@ import {
 } from "@/lib/expectedRatiosTableSort";
 import { formatPrice } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
-import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { sessionPollMs } from "@/lib/sessionPoll";
+import { isBlockedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const MONTHS = [
@@ -37,13 +49,14 @@ const CELL = "overflow-hidden border border-zinc-600 px-0.5 py-1 align-middle te
 const NUM = `${CELL} whitespace-nowrap font-mono tabular-nums`;
 
 const RATIO_COLUMNS: { id: RatioSortColumn; label: string; width: string }[] = [
-  { id: "name", label: ar.followedColCompany, width: "14%" },
-  { id: "symbol", label: ar.followedColSymbol, width: "8%" },
-  { id: "close", label: ar.expectedRatiosReference, width: "12%" },
-  { id: "trigger", label: ar.expectedRatiosTrigger, width: "16%" },
-  { id: "confidence", label: ar.expectedRatiosConfidence, width: "12%" },
-  { id: "gain", label: ar.expectedRatiosGain, width: "22%" },
-  { id: "note", label: "الإشارة", width: "16%" },
+  { id: "name", label: ar.followedColCompany, width: "13%" },
+  { id: "symbol", label: ar.followedColSymbol, width: "7%" },
+  { id: "close", label: ar.expectedRatiosReference, width: "11%" },
+  { id: "trigger", label: ar.expectedRatiosTrigger, width: "13%" },
+  { id: "confidence", label: ar.expectedRatiosConfidence, width: "9%" },
+  { id: "gain", label: ar.expectedRatiosGain, width: "17%" },
+  { id: "note", label: "الإشارة", width: "14%" },
+  { id: "verified", label: "مدى التحقق", width: "16%" },
 ];
 
 const SURPRISE_COLUMNS: { id: SurpriseSortColumn; label: string; width: string }[] = [
@@ -68,15 +81,69 @@ export function ExpectedRatiosCard({
   shariahFilter?: ShariahFilter;
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
-  const rows = (payload?.data ?? []).filter((row) => passesShariahFilter(row.symbol, shariahFilter));
+  const { isConnected } = useConnectionGuard();
+  const [pin, setPin] = useState<ExpectedRatioPin | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
+  const [ratioSort, setRatioSort] = useState<RatioSort<RatioSortColumn> | null>(null);
+  const [surpriseSort, setSurpriseSort] = useState<RatioSort<SurpriseSortColumn> | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const now = new Date(clock);
+    setPin((current) => {
+      const base = current ?? readExpectedPin();
+      const incoming = payload?.sessionDate ? { sessionDate: payload.sessionDate, rows: payload.data } : null;
+      const next = adoptExpectedPin(base, incoming, now);
+      if (next !== base) writeExpectedPin(next);
+      return next === current ? current : next;
+    });
+  }, [clock, payload]);
+
+  const watching = Boolean(pin && verificationWindowOpen(pin.sessionDate, new Date(clock)));
+
+  useEffect(() => {
+    if (!isConnected || !watching) return;
+    let alive = true;
+    let timer = 0;
+    const pull = async () => {
+      try {
+        const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
+        if (!response.ok) return;
+        const body = await response.json().catch(() => null);
+        if (!alive || !body) return;
+        const prices = verificationPrices(body);
+        setPin((current) => {
+          if (!current) return current;
+          const next = withVerification(current, prices, new Date());
+          if (next !== current) writeExpectedPin(next);
+          return next;
+        });
+      } catch {
+        /* the next print can still confirm the move */
+      } finally {
+        if (alive) timer = window.setTimeout(pull, sessionPollMs(60_000));
+      }
+    };
+    void pull();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [isConnected, watching]);
+
+  const source = pin?.rows.length ? pin.rows : (payload?.data ?? []);
+  const rows = source.filter((row) => passesShariahFilter(row.symbol, shariahFilter) && !isBlockedSymbol(row.symbol, row.shariahStatus, row.name));
   const surprises = (payload?.surprises ?? []).filter(
     (row) => passesShariahFilter(row.symbol, shariahFilter) && !rows.some((item) => item.symbol === row.symbol),
   );
-  const [ratioSort, setRatioSort] = useState<RatioSort<RatioSortColumn> | null>(null);
-  const [surpriseSort, setSurpriseSort] = useState<RatioSort<SurpriseSortColumn> | null>(null);
-  const ratioRows = useMemo(() => orderExpectedRows(rows, ratioSort), [rows, ratioSort]);
+  const verified = useMemo(() => new Set(pin?.verified ?? []), [pin]);
+  const ratioRows = useMemo(() => orderExpectedRows(rows, ratioSort, verified), [ratioSort, rows, verified]);
   const surpriseRows = useMemo(() => orderSurpriseRows(surprises, surpriseSort), [surprises, surpriseSort]);
-  const session = payload?.sessionDate ? arabicSessionDate(payload.sessionDate) : "";
+  const session = (pin?.sessionDate || payload?.sessionDate) ? arabicSessionDate(pin?.sessionDate || payload?.sessionDate || "") : "";
 
   return (
     <section
@@ -107,13 +174,14 @@ export function ExpectedRatiosCard({
           {rows.length > 0 ? (
             <div className="w-full min-w-0 max-w-full overflow-x-hidden">
               {surprises.length > 0 ? <h3 className="mb-3 text-sm font-bold text-sky-100">{ar.expectedRatiosPriorBadge}</h3> : null}
+              <VerificationSummary rows={rows} verified={verified} />
               <SortableTable
                 columns={RATIO_COLUMNS}
                 sort={ratioSort}
                 onSort={(column) => setRatioSort((current) => nextRatioSort(current, column))}
               >
                 {ratioRows.map((row) => (
-                  <RatioRowView key={row.symbol} row={row} onOpen={onOpenSymbol} />
+                  <RatioRowView key={row.symbol} row={row} verified={verified.has(row.symbol)} onOpen={onOpenSymbol} />
                 ))}
               </SortableTable>
             </div>
@@ -186,11 +254,30 @@ function SortableTable<Column extends string>({
   );
 }
 
+function VerificationSummary({ rows, verified }: { rows: ExpectedRatioRow[]; verified: ReadonlySet<string> }) {
+  if (!rows.length) return null;
+  const yes = rows.filter((row) => verified.has(row.symbol)).length;
+  const no = rows.length - yes;
+  return (
+    <p data-verification-summary className="mb-2 flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-bold leading-tight sm:text-xs">
+      <span className="followed-up">نعم {yes}</span>
+      <span className="text-zinc-500">·</span>
+      <span className="followed-down">لا {no}</span>
+      <span className="text-zinc-500">·</span>
+      <span dir="ltr" className="whitespace-nowrap text-zinc-200">
+        {yes}/{rows.length}
+      </span>
+    </p>
+  );
+}
+
 function RatioRowView({
   row,
+  verified,
   onOpen,
 }: {
   row: ExpectedRatioRow;
+  verified: boolean;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const name = shortCompanyName(row.name) || row.name;
@@ -232,6 +319,9 @@ function RatioRowView({
             {exactChange(row.changePercent)}
           </p>
         ) : null}
+      </td>
+      <td data-verified={verified ? "yes" : "no"} className={`${NUM} font-bold ${verified ? "followed-up" : "followed-down"}`}>
+        {verified ? "نعم" : "لا"}
       </td>
     </tr>
   );

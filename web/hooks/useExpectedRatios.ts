@@ -9,7 +9,7 @@ import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 const REFRESH_MS = 5 * 60_000;
 const FIRST_HOUR_MS = 60_000;
 
-export function useExpectedRatios(pureOnly: boolean, enabled: boolean) {
+export function useExpectedRatios(_pureOnly: boolean, enabled: boolean) {
   const [payload, setPayload] = useState<ExpectedRatiosResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -20,7 +20,7 @@ export function useExpectedRatios(pureOnly: boolean, enabled: boolean) {
 
   const refresh = useCallback(async () => {
     try {
-      const next = await fetchExpectedRatios(pureOnly);
+      const next = await fetchExpectedRatios(false);
       if (!alive.current || !next) return;
       setPayload(next);
       setError(null);
@@ -31,7 +31,7 @@ export function useExpectedRatios(pureOnly: boolean, enabled: boolean) {
     } finally {
       if (alive.current) setLoading(false);
     }
-  }, [pureOnly]);
+  }, []);
 
   useEffect(() => {
     alive.current = true;

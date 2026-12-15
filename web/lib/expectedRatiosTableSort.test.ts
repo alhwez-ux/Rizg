@@ -51,6 +51,15 @@ assert.deepEqual(
   ["4147", "2222", "1120"],
 );
 
+assert.deepEqual(
+  orderExpectedRows(mixed, { column: "verified", dir: "desc" }, new Set(["4147"])).map((item) => item.symbol),
+  ["4147", "2222", "1120"],
+);
+assert.deepEqual(
+  orderExpectedRows(mixed, { column: "verified", dir: "asc" }, new Set(["1120"])).map((item) => item.symbol),
+  ["2222", "4147", "1120"],
+);
+
 assert.deepEqual(nextRatioSort(null, "gain"), { column: "gain", dir: "asc" });
 assert.deepEqual(nextRatioSort({ column: "gain", dir: "asc" }, "gain"), { column: "gain", dir: "desc" });
 assert.deepEqual(nextRatioSort({ column: "gain", dir: "desc" }, "name"), { column: "name", dir: "asc" });
