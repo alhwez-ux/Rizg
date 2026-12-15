@@ -96,21 +96,12 @@ export function TasiIndexBadge() {
     setHeldEarly((current) => holdEarlyWarning(current.published, current.pendingKey, current.votes, earlyRef.current));
   }, [stale, earlyToken]);
   const shownEarly = stale ? heldEarly.published : holdEarlyWarning(heldEarly.published, heldEarly.pendingKey, heldEarly.votes, early).published;
-  const path = indexPathLevels({
+  const shownPath = indexPathLevels({
     live: quote.value,
     change: quote.change ?? quote.changePercent,
     support: correction?.strong_support,
     resistance: correction?.strong_resistance,
   });
-  const pathToken = `${path.rebound ?? ""}:${path.continuation ?? ""}`;
-  const pathRef = useRef(path);
-  pathRef.current = path;
-  const [heldPath, setHeldPath] = useState<IndexPathLevels>(path);
-  useEffect(() => {
-    if (stale) return;
-    setHeldPath(pathRef.current);
-  }, [stale, pathToken]);
-  const shownPath = stale ? heldPath : path;
   const lamp = shownEarly ? "warn" : correctionLamp(state);
   const phraseTone = lamp === "danger" ? "text-rose-200" : lamp === "warn" ? "text-amber-100" : "text-zinc-100";
   const earlyPhrase = shownEarly?.kind === "pre_rebound" ? "ارتداد مبكر" : "هبوط مبكر";
