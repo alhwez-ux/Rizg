@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { huntTargetNotice, parseLiquidityHunt } from "./liquidityHunt";
+import { huntPriceTone, huntTargetNotice, parseLiquidityHunt } from "./liquidityHunt";
 
 const parsed = parseLiquidityHunt({
   success: true,
@@ -79,5 +79,19 @@ assert.ok((pending?.remaining ?? 0) > 0);
 
 const done = huntTargetNotice({ lastPrice: 11.2, target: 11.2, stop: 9.69 });
 assert.equal(done?.achieved, true);
+assert.equal(done?.tight, false);
+
+const touching = huntTargetNotice({ lastPrice: 649.5, target: 650.5, stop: 599.49, entry: 650 });
+assert.equal(touching?.atEntry, true);
+assert.equal(touching?.tight, true);
+assert.equal(touching?.achieved, false);
+
+assert.equal(huntPriceTone({ lastPrice: 649.5, target: 650.5, stop: 599.49, entry: 650 }), "entry");
+assert.equal(huntPriceTone({ lastPrice: 751.02, target: 751.02, stop: 599.49, entry: 650 }), "sell");
+
+const separated = huntTargetNotice({ lastPrice: 650, target: 751.02, stop: 599.49, entry: 650 });
+assert.equal(separated?.atEntry, true);
+assert.equal(separated?.tight, false);
+assert.ok((separated?.remainingPct ?? 0) > 10);
 
 console.log("liquidity hunt ok");

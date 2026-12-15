@@ -98,19 +98,54 @@ export interface HuntTargetNotice {
   stopHit: boolean;
   remaining: number;
   remainingPct: number;
+  atEntry: boolean;
+  tight: boolean;
 }
 
+const ENTRY_TOUCH = 0.002;
+const TIGHT_REWARD_R = 0.1;
+
 /** Display-only read of the price already on the card. Does not recompute the hunt. */
-export function huntTargetNotice(row: Pick<HuntRow, "lastPrice" | "target" | "stop">): HuntTargetNotice | null {
+export function huntTargetNotice(
+  row: Pick<HuntRow, "lastPrice" | "target" | "stop"> & { entry?: number | null },
+): HuntTargetNotice | null {
   const target = row.target;
   const price = row.lastPrice;
   if (target == null || !(target > 0) || !(price > 0)) return null;
   const achieved = price >= target;
   const remaining = achieved ? 0 : target - price;
+  const entry = row.entry;
   return {
     achieved,
     stopHit: !achieved && row.stop != null && price <= row.stop,
     remaining,
     remainingPct: achieved ? 0 : (remaining / price) * 100,
+    atEntry: priceTouchesEntry(price, entry),
+    tight: !achieved && targetDistanceIsTight(target, entry, row.stop),
   };
+}
+
+export function huntPriceTone(
+  row: Pick<HuntRow, "lastPrice" | "target" | "stop" | "entry">,
+): "entry" | "sell" | null {
+  const price = row.lastPrice;
+  if (!(price > 0)) return null;
+  if (row.target != null && price >= row.target) return "sell";
+  if (row.stop != null && price <= row.stop) return null;
+  if (row.entry != null && (price >= row.entry || priceTouchesEntry(price, row.entry))) return "entry";
+  return null;
+}
+
+function priceTouchesEntry(price: number, entry: number | null | undefined): boolean {
+  if (entry == null || !(entry > 0) || !(price > 0)) return false;
+  return Math.abs(price - entry) / entry <= ENTRY_TOUCH;
+}
+
+function targetDistanceIsTight(target: number, entry: number | null | undefined, stop: number | null): boolean {
+  const anchor = entry != null && entry > 0 ? entry : null;
+  if (anchor == null || !(target > anchor)) return false;
+  const reward = target - anchor;
+  const risk = stop != null ? anchor - stop : 0;
+  if (risk > 0 && reward < risk * TIGHT_REWARD_R) return true;
+  return reward / anchor < 0.005;
 }

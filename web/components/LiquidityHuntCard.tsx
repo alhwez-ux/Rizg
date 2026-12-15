@@ -5,8 +5,9 @@ import { useMemo } from "react";
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { entryPriceClass } from "@/components/EntryPriceMark";
+import { priceToneClass } from "@/components/priceToneClass";
 import { useLiquidityHunt } from "@/hooks/useLiquidityHunt";
-import { huntTargetNotice, type HuntRow } from "@/lib/liquidityHunt";
+import { huntPriceTone, huntTargetNotice, type HuntRow } from "@/lib/liquidityHunt";
 import { formatCompact, formatPrice } from "@/lib/liquidity";
 import { useConfirmedReading } from "@/lib/readingHold";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
@@ -83,6 +84,7 @@ function HuntCard({
   const ready = row.status === "entry" && row.entry != null;
   const support = useConfirmedReading(`hunt-safe:${row.symbol}`, row.safeEntry ? "on" : "off");
   const notice = huntTargetNotice(row);
+  const priceTone = huntPriceTone(row);
   return (
     <article className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4 text-center">
       <div className="flex min-w-0 flex-wrap items-center justify-center gap-2">
@@ -109,11 +111,25 @@ function HuntCard({
       </div>
       <p className="text-xs text-zinc-400">
         {HUNT.last}{" "}
-        <span dir="ltr" className="font-mono font-bold text-zinc-100">
+        <span
+          data-price-tone={priceTone ?? "none"}
+          dir="ltr"
+          className={`inline-block max-w-full rounded px-1 font-mono font-bold tabular-nums ${priceTone ? priceToneClass[priceTone] : "text-zinc-100"}`}
+        >
           {formatPrice(row.lastPrice)}
         </span>
       </p>
-      {notice && row.target != null ? <TargetNotice row={row} achieved={notice.achieved} stopHit={notice.stopHit} remaining={notice.remaining} remainingPct={notice.remainingPct} /> : null}
+      {notice && row.target != null ? (
+        <TargetNotice
+          row={row}
+          achieved={notice.achieved}
+          stopHit={notice.stopHit}
+          remaining={notice.remaining}
+          remainingPct={notice.remainingPct}
+          atEntry={notice.atEntry}
+          tight={notice.tight}
+        />
+      ) : null}
       <dl className="grid min-w-0 grid-cols-2 gap-2">
         <Level label={HUNT.zone} value={`${formatPrice(row.sweep)} – ${formatPrice(row.support)}`} tone="text-sky-100" />
         <Level label={HUNT.entry} value={row.entry == null ? "—" : formatPrice(row.entry)} accent={row.entry != null} />
@@ -158,12 +174,16 @@ function TargetNotice({
   stopHit,
   remaining,
   remainingPct,
+  atEntry,
+  tight,
 }: {
   row: HuntRow;
   achieved: boolean;
   stopHit: boolean;
   remaining: number;
   remainingPct: number;
+  atEntry: boolean;
+  tight: boolean;
 }) {
   const tone = achieved
     ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-50"
@@ -173,6 +193,8 @@ function TargetNotice({
   return (
     <div data-hunt-target={achieved ? "hit" : "pending"} className={`min-w-0 overflow-hidden rounded-xl border px-3 py-2 text-xs leading-5 ${tone}`}>
       <p className="font-bold">{achieved ? HUNT.hit : HUNT.pending}</p>
+      {atEntry ? <p data-hunt-at-entry className="font-bold">السعر عند الدخول المؤكد</p> : null}
+      {tight ? <p data-hunt-tight className="break-words font-bold">المسافة إلى الهدف ضيقة جداً</p> : null}
       <p className="mt-0.5 break-words text-zinc-100">
         <span dir="ltr" className="font-mono font-bold tabular-nums">
           {formatPrice(row.lastPrice)}

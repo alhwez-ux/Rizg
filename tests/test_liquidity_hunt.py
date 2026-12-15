@@ -42,10 +42,28 @@ def test_confirmed_hunt_sets_entry_stop_and_next_target() -> None:
     assert reading["entry"] == 11.05
     assert reading["stop"] == 9.69
     assert reading["stop"] < reading["sweep"]
-    assert reading["target"] > reading["entry"]
+    assert reading["target"] == 11.20
+    assert reading["target_kind"] == "liquidity"
     assert reading["safe_entry"] is True
     assert reading["target_hit"] is False
     assert reading["stop_hit"] is False
+
+
+def test_a_tick_above_the_entry_uses_the_risk_target() -> None:
+    bars = [
+        *_path(),
+        _bar(10.40, 11.06, 10.30, 11.05),
+        _bar(11.05, 11.06, 10.98, 11.04),
+        _bar(11.04, 11.06, 11.00, 11.05),
+    ]
+    reading = evaluate_liquidity_hunt(bars, live_price=11.05)
+    assert reading is not None
+    assert reading["entry"] == 11.05
+    assert reading["stop"] == 9.69
+    assert reading["target_kind"] == "rr"
+    assert reading["target"] == 13.77
+    assert reading["target"] > reading["entry"]
+    assert reading["target_hit"] is False
 
 
 def test_sweep_without_structure_break_stays_visible_as_a_watch() -> None:

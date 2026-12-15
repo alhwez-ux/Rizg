@@ -24,6 +24,7 @@ REJECTION = 0.45
 CUSHION = 0.0015
 STOP_TICK = 0.01
 RR_MULTIPLE = 2.0
+MIN_REWARD_R = 0.10
 MAX_ROWS = 24
 
 
@@ -136,11 +137,29 @@ def _target(
     if not confirmed and structure > anchor:
         return structure, "structure"
     start = bos_at if bos_at is not None else 0
-    highs = [bar["high"] for bar in bars[start:] if bar["high"] > anchor + 1e-9]
+    highs = [bar["high"] for bar in bars[start:] if _separate_target(bar["high"], anchor, stop)]
     if highs:
         return min(highs), "liquidity"
     risk = anchor - stop
     return anchor + RR_MULTIPLE * max(risk, 0.0), "rr"
+
+
+def _separate_target(high: float, anchor: float, stop: float) -> bool:
+    """A next target has to clear the entry on the tape and versus the stop.
+
+    The entry bar's own wick often sits a tick above its close. That print is
+    not a later liquidity pool, so the existing 2R path stays in force.
+    """
+
+    if _px(high) <= _px(anchor):
+        return False
+    reward = high - anchor
+    risk = anchor - stop
+    if reward <= 0:
+        return False
+    if risk > 0 and reward < risk * MIN_REWARD_R:
+        return False
+    return True
 
 
 def evaluate_liquidity_hunt(history: Any, *, live_price: float | None = None) -> dict[str, Any] | None:
