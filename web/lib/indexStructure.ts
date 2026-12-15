@@ -23,6 +23,11 @@ export type EarlyIndexWarning = {
   points: number;
 };
 
+export type IndexPathLevels = {
+  rebound: number | null;
+  continuation: number | null;
+};
+
 /** A live-session quote that has stopped printing. A closed-market close is not stale. */
 export function indexQuoteStale(marketTime: string | null | undefined, now = new Date()): boolean {
   const phase = tasiSessionPhase(now);
@@ -136,6 +141,32 @@ export function holdEarlyWarning(
   const count = pendingKey === key ? votes + 1 : 1;
   if (count >= 2) return { published: next, pendingKey: null, votes: 0 };
   return { published, pendingKey: key, votes: count };
+}
+
+/**
+ * Display references only. The rebound is the published strong support.
+ * Continuation is that same support while a decline is still above it, or the
+ * published resistance while a rise is still below it. No new level is calculated.
+ */
+export function indexPathLevels(input: {
+  live: number | null | undefined;
+  change: number | null | undefined;
+  support: number | null | undefined;
+  resistance: number | null | undefined;
+}): IndexPathLevels {
+  const live = finite(input.live);
+  const change = finite(input.change);
+  const support = finite(input.support);
+  const resistance = finite(input.resistance);
+  if (live == null || change == null || change === 0) return { rebound: null, continuation: null };
+  if (change < 0) {
+    const ahead = support != null && support < live ? support : null;
+    return { rebound: support, continuation: ahead };
+  }
+  return {
+    rebound: support != null && support < live ? support : null,
+    continuation: resistance != null && resistance > live ? resistance : null,
+  };
 }
 
 export function formatIndexPoints(value: number): string {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { earlyIndexWarning, holdEarlyWarning, holdIndexStructure, indexQuoteStale, indexStructureReading } from "./indexStructure";
+import { earlyIndexWarning, holdEarlyWarning, holdIndexStructure, indexPathLevels, indexQuoteStale, indexStructureReading } from "./indexStructure";
 
 const down = indexStructureReading({ live: 10050, change: -40, support: 10000, resistance: 10200, state: "continue_down" });
 assert.equal(down?.side, "down");
@@ -24,6 +24,31 @@ assert.equal(up?.points, 50);
 const through = indexStructureReading({ live: 10120, change: 40, support: 9900, resistance: 10100, state: "continue_up" });
 assert.equal(through?.note, "breakout");
 assert.equal(through?.points, 20);
+
+assert.deepEqual(indexPathLevels({ live: 10050, change: -40, support: 10000, resistance: 10200 }), {
+  rebound: 10000,
+  continuation: 10000,
+});
+assert.deepEqual(indexPathLevels({ live: 9900, change: -80, support: 10000, resistance: 10200 }), {
+  rebound: 10000,
+  continuation: null,
+});
+assert.deepEqual(indexPathLevels({ live: 10050, change: 30, support: 9900, resistance: 10100 }), {
+  rebound: 9900,
+  continuation: 10100,
+});
+assert.deepEqual(indexPathLevels({ live: 10120, change: 40, support: 9900, resistance: 10100 }), {
+  rebound: 9900,
+  continuation: null,
+});
+assert.deepEqual(indexPathLevels({ live: 10000, change: 0, support: 9900, resistance: 10100 }), {
+  rebound: null,
+  continuation: null,
+});
+assert.deepEqual(indexPathLevels({ live: 9900, change: -10, support: null, resistance: 10100 }), {
+  rebound: null,
+  continuation: null,
+});
 
 assert.equal(indexStructureReading({ live: 10000, change: 0, support: 9900, resistance: 10100 }), null);
 assert.equal(indexStructureReading({ live: 9900, change: -10, support: null, resistance: 10100 }), null);

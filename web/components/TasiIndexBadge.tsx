@@ -14,9 +14,11 @@ import {
   formatIndexPoints,
   holdEarlyWarning,
   holdIndexStructure,
+  indexPathLevels,
   indexQuoteStale,
   indexStructureReading,
   type EarlyIndexWarning,
+  type IndexPathLevels,
   type IndexStructure,
 } from "@/lib/indexStructure";
 import { anchorIndexLevel, correctionLamp, indexAlertState, type TasiCorrectionState } from "@/lib/tasiCorrection";
@@ -94,6 +96,21 @@ export function TasiIndexBadge() {
     setHeldEarly((current) => holdEarlyWarning(current.published, current.pendingKey, current.votes, earlyRef.current));
   }, [stale, earlyToken]);
   const shownEarly = stale ? heldEarly.published : holdEarlyWarning(heldEarly.published, heldEarly.pendingKey, heldEarly.votes, early).published;
+  const path = indexPathLevels({
+    live: quote.value,
+    change: quote.change ?? quote.changePercent,
+    support: correction?.strong_support,
+    resistance: correction?.strong_resistance,
+  });
+  const pathToken = `${path.rebound ?? ""}:${path.continuation ?? ""}`;
+  const pathRef = useRef(path);
+  pathRef.current = path;
+  const [heldPath, setHeldPath] = useState<IndexPathLevels>(path);
+  useEffect(() => {
+    if (stale) return;
+    setHeldPath(pathRef.current);
+  }, [stale, pathToken]);
+  const shownPath = stale ? heldPath : path;
   const lamp = shownEarly ? "warn" : correctionLamp(state);
   const phraseTone = lamp === "danger" ? "text-rose-200" : lamp === "warn" ? "text-amber-100" : "text-zinc-100";
   const earlyPhrase = shownEarly?.kind === "pre_rebound" ? "ارتداد مبكر" : "هبوط مبكر";
@@ -173,17 +190,51 @@ export function TasiIndexBadge() {
         data-tasi-lamp={lamp}
         data-early={shownEarly?.kind ?? ""}
         className={headerCellClass({ className: "min-w-0 overflow-hidden px-2" })}
-        title={reasons ? `${ar.indexAlertTitle} — ${alertLabel}: ${reasons}` : alertLabel}
-        aria-label={`${ar.indexAlertTitle} ${alertLabel}`}
+        title={[ar.indexAlertTitle, alertLabel, pathLabel(shownPath), reasons].filter(Boolean).join(" — ")}
+        aria-label={[ar.indexAlertTitle, alertLabel, pathLabel(shownPath)].filter(Boolean).join(" ")}
       >
         <CorrectionLed lamp={lamp} />
         <div className="flex min-w-0 flex-col items-center justify-center gap-0.5">
           <span className="max-w-full text-[10px] font-black leading-none tracking-wide">{ar.indexAlertTitle}</span>
           <p className={`max-w-full text-balance text-[11px] font-bold leading-tight ${phraseTone}`}>{phrase ? regime : "—"}</p>
           {shownStructure ? <StructureLine row={shownStructure} /> : null}
+          <PathLine path={shownPath} />
         </div>
       </div>
     </>
+  );
+}
+
+function pathLabel(path: IndexPathLevels): string {
+  const parts = [
+    path.rebound != null ? `الارتداد المتوقع عند ${formatIndexPoints(path.rebound)}` : "",
+    path.continuation != null ? `الاستمرار إلى ${formatIndexPoints(path.continuation)}` : "",
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
+function PathLine({ path }: { path: IndexPathLevels }) {
+  if (path.rebound == null && path.continuation == null) return null;
+  return (
+    <p data-index-path className="max-w-full text-balance break-words text-[10px] font-bold leading-tight text-zinc-200">
+      {path.rebound != null ? (
+        <span data-index-rebound>
+          الارتداد المتوقع عند{" "}
+          <span dir="ltr" className="whitespace-nowrap font-mono tabular-nums">
+            {formatIndexPoints(path.rebound)}
+          </span>
+        </span>
+      ) : null}
+      {path.rebound != null && path.continuation != null ? <span className="text-zinc-500">{" · "}</span> : null}
+      {path.continuation != null ? (
+        <span data-index-continuation>
+          الاستمرار إلى{" "}
+          <span dir="ltr" className="whitespace-nowrap font-mono tabular-nums">
+            {formatIndexPoints(path.continuation)}
+          </span>
+        </span>
+      ) : null}
+    </p>
   );
 }
 
