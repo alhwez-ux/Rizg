@@ -1,21 +1,36 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
-import { CompanyName } from "@/components/CompanyName";
+import { LiquidityHuntCard } from "@/components/LiquidityHuntCard";
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { entryPriceClass } from "@/components/EntryPriceMark";
+import { priceToneClass } from "@/components/priceToneClass";
 import { useReversalRadar } from "@/hooks/useReversalRadar";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
-import type { LiquidityMark, ReversalCheck, ReversalRow, ReversalTimeframe } from "@/lib/reversalRadar";
+import { reversalIsComplete, reversalPriceTone, reversalProgress, type LiquidityMark, type ReversalRow, type ReversalTimeframe } from "@/lib/reversalRadar";
+import { nextReversalSort, orderReversalRows, type ReversalSort, type ReversalSortColumn } from "@/lib/reversalRadarTableSort";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const LIQUIDITY_TONE: Record<LiquidityMark, string> = {
-  confirmed: "border-emerald-400/60 bg-emerald-500/15 text-emerald-100",
-  thin: "border-zinc-600 bg-zinc-900 text-zinc-300",
-  anomalous: "border-rose-400/60 bg-rose-500/15 text-rose-100",
-  absent: "border-zinc-700 bg-zinc-950 text-zinc-400",
+  confirmed: "followed-up",
+  thin: "text-zinc-300",
+  anomalous: "followed-down",
+  absent: "text-zinc-400",
 };
+
+const REVERSAL_COLUMNS: { id: ReversalSortColumn; label: string; width: string }[] = [
+  { id: "name", label: "الشركة", width: "14%" },
+  { id: "symbol", label: "الرمز", width: "8%" },
+  { id: "price", label: "السعر", width: "11%" },
+  { id: "status", label: "الحالة", width: "12%" },
+  { id: "rsi", label: "RSI", width: "8%" },
+  { id: "liquidity", label: "السيولة", width: "13%" },
+  { id: "progress", label: "الاكتمال", width: "10%" },
+  { id: "checks", label: "الشروط", width: "24%" },
+];
 
 export function ReversalRadarCard({
   shariahFilter = "all",
@@ -28,13 +43,24 @@ export function ReversalRadarCard({
 }) {
   const { payload, rows, loading, error } = useReversalRadar(enabled);
   const [frame, setFrame] = useState<ReversalTimeframe>("daily");
-  const visible = useMemo(
-    () => rows.filter((row) => row.timeframe === frame && passesShariahFilter(row.symbol, shariahFilter)),
-    [frame, rows, shariahFilter],
+  const [sort, setSort] = useState<ReversalSort | null>(null);
+  const allowed = useMemo(
+    () => rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
+    [rows, shariahFilter],
   );
+  const counts = useMemo(
+    () => ({
+      daily: allowed.filter((row) => row.timeframe === "daily").length,
+      "4h": allowed.filter((row) => row.timeframe === "4h").length,
+    }),
+    [allowed],
+  );
+  const frameRows = useMemo(() => allowed.filter((row) => row.timeframe === frame), [allowed, frame]);
+  const complete = useMemo(() => orderReversalRows(frameRows.filter((row) => reversalIsComplete(row)), sort), [frameRows, sort]);
+  const near = useMemo(() => orderReversalRows(frameRows.filter((row) => !reversalIsComplete(row)), sort), [frameRows, sort]);
 
   return (
-    <section data-reversal-radar className="min-w-0 max-w-full overflow-x-hidden rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-4 text-center text-zinc-100 shadow-glow sm:p-6">
+    <section data-reversal-radar className="min-w-0 max-w-full touch-pan-y overflow-x-hidden rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-4 text-center text-zinc-100 shadow-glow sm:p-6">
       <div className="mb-4 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{ar.reversalTitle}</h2>
         <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{payload?.hint || ar.reversalHint}</p>
@@ -56,106 +82,165 @@ export function ReversalRadarCard({
               frame === id ? "border-sky-300 bg-sky-600 text-white" : "border-zinc-700 bg-zinc-900 text-zinc-200"
             }`}
           >
-            {label}
+            {label}{" "}
+            <span dir="ltr" className="font-mono tabular-nums">
+              {counts[id]}
+            </span>
           </button>
         ))}
       </div>
-      {error && visible.length === 0 ? (
+      <style>{`
+        [data-reversal-table] { width: 100%; max-width: 100%; table-layout: fixed; }
+        [data-reversal-table] th, [data-reversal-table] td { max-width: 0; overflow: hidden; text-align: center; vertical-align: middle; }
+        [data-reversal-table] th button { white-space: normal; }
+      `}</style>
+      {error && frameRows.length === 0 ? (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
-      ) : loading && visible.length === 0 ? (
+      ) : loading && frameRows.length === 0 ? (
         <DataSkeleton kind="table" rows={3} />
-      ) : visible.length === 0 ? (
+      ) : frameRows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.reversalEmpty}</p>
       ) : (
-        <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
-          {visible.map((row) => (
-            <ReversalCard key={`${row.timeframe}-${row.symbol}`} row={row} onOpen={onOpenSymbol} />
-          ))}
+        <div className="w-full min-w-0 max-w-full space-y-4 overflow-x-hidden">
+          {complete.length > 0 ? (
+            <ReversalTable columns={REVERSAL_COLUMNS} sort={sort} onSort={(column) => setSort((current) => nextReversalSort(current, column))}>
+              {complete.map((row) => (
+                <ReversalTableRow key={`${row.timeframe}-${row.symbol}`} row={row} onOpen={onOpenSymbol} />
+              ))}
+            </ReversalTable>
+          ) : null}
+          {near.length > 0 ? (
+            <div className="min-w-0 max-w-full">
+              <h3 data-near-setup className="mb-2 text-sm font-bold text-amber-100">إعدادات قريبة من الاكتمال</h3>
+              <ReversalTable columns={REVERSAL_COLUMNS} sort={sort} onSort={(column) => setSort((current) => nextReversalSort(current, column))}>
+                {near.map((row) => (
+                  <ReversalTableRow key={`${row.timeframe}-${row.symbol}`} row={row} onOpen={onOpenSymbol} />
+                ))}
+              </ReversalTable>
+            </div>
+          ) : null}
         </div>
       )}
+      <LiquidityHuntCard shariahFilter={shariahFilter} enabled={enabled} onOpenSymbol={onOpenSymbol} />
     </section>
   );
 }
 
-function ReversalCard({
+const CELL = "overflow-hidden border border-zinc-600 px-0.5 py-1 align-middle text-[9px] leading-tight sm:text-[11px]";
+const NUM = `${CELL} whitespace-nowrap font-mono tabular-nums`;
+
+function ReversalTable({
+  columns,
+  sort,
+  onSort,
+  children,
+}: {
+  columns: { id: ReversalSortColumn; label: string; width: string }[];
+  sort: ReversalSort | null;
+  onSort: (column: ReversalSortColumn) => void;
+  children: ReactNode;
+}) {
+  return (
+    <table data-reversal-table className="w-full max-w-full table-fixed border-collapse text-center">
+      <colgroup>
+        {columns.map((column) => (
+          <col key={column.id} style={{ width: column.width }} />
+        ))}
+      </colgroup>
+      <thead>
+        <tr>
+          {columns.map((column) => {
+            const active = sort?.column === column.id ? sort.dir : null;
+            return (
+              <th key={column.id} aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"} className="border border-zinc-600 px-0 py-1 align-middle">
+                <button
+                  type="button"
+                  onClick={() => onSort(column.id)}
+                  className={`mx-auto flex w-full min-w-0 max-w-full flex-col items-center justify-center whitespace-normal break-words text-[8px] font-bold leading-tight sm:text-[10px] ${
+                    active ? "text-sky-200" : "text-zinc-300"
+                  }`}
+                >
+                  <span aria-hidden className="h-2 text-[8px] leading-none text-sky-300">
+                    {active === "asc" ? "▲" : active === "desc" ? "▼" : ""}
+                  </span>
+                  <span>{column.label}</span>
+                </button>
+              </th>
+            );
+          })}
+        </tr>
+      </thead>
+      <tbody>{children}</tbody>
+    </table>
+  );
+}
+
+function ReversalTableRow({
   row,
   onOpen,
 }: {
   row: ReversalRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const status = row.stopHit
-    ? ar.reversalStopHit
-    : row.entryReady
-      ? ar.reversalEntryReady
-      : row.exitReady
-        ? ar.reversalExitReady
-        : row.partialReady
-          ? ar.reversalPartialReady
-          : ar.reversalWatch;
-  const statusTone = row.stopHit || row.exitReady
-    ? "border-rose-400/60 bg-rose-500/15 text-rose-100"
-    : row.entryReady
-      ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-100"
-      : "border-amber-400/50 bg-amber-500/15 text-amber-100";
+  const progress = reversalProgress(row);
+  const pending = progress.total - progress.met;
+  const tone = reversalPriceTone(row);
+  const status = reversalStatus(row);
+  const name = shortCompanyName(row.name) || row.name;
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4 text-center">
-      <div className="flex min-w-0 flex-wrap items-center justify-center gap-2">
-        <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0">
-          <CompanyName symbol={row.symbol} name={row.name} />
+    <tr data-reversal-row={row.symbol} data-near={reversalIsComplete(row) ? "no" : "yes"} className="bg-zinc-950/40">
+      <td className={CELL}>
+        <button
+          type="button"
+          title={row.name}
+          onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
+          className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
+        >
+          {name}
         </button>
-        <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold ${statusTone}`}>{status}</span>
-        <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold ${LIQUIDITY_TONE[row.liquidity]}`}>
-          {liquidityLabel(row.liquidity)}
+      </td>
+      <td className={NUM} dir="ltr">
+        {row.symbol}
+      </td>
+      <td className={CELL}>
+        <span data-price-tone={tone ?? "none"} dir="ltr" className={`inline-block max-w-full rounded px-0.5 font-mono font-bold tabular-nums ${tone ? priceToneClass[tone] : ""}`}>
+          {formatPrice(row.lastPrice)}
         </span>
-      </div>
-      <p className="text-xs text-zinc-400">
-        RSI <span dir="ltr">{row.rsi.toFixed(1)}</span>
-        {" · "}
-        EMA 200 <span dir="ltr">{formatPrice(row.ema200)}</span>
-      </p>
-      <CheckList title={ar.reversalEntryTitle} checks={row.entryChecks} />
-      <CheckList title={ar.reversalExitTitle} checks={row.exitChecks} />
-      {row.partialReady ? <p className="text-xs font-bold text-amber-100">{row.partialLabel || ar.reversalPartialReady}</p> : null}
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Level label={ar.reversalStop} value={row.stop == null ? "—" : formatPrice(row.stop)} />
-        <Level label={ar.reversalBreakeven} value={row.breakeven == null ? "—" : formatPrice(row.breakeven)} />
-        <Level label={ar.reversalLast} value={formatPrice(row.lastPrice)} />
-      </dl>
-    </article>
+        {row.entryReady ? (
+          <span dir="ltr" className={`mt-0.5 inline-block max-w-full rounded border px-0.5 font-mono font-black tabular-nums ${entryPriceClass}`}>
+            {formatPrice(row.lastPrice)}
+          </span>
+        ) : null}
+      </td>
+      <td className={CELL}>
+        <span className={`font-bold ${row.entryReady ? "followed-up" : row.exitReady || row.stopHit ? "followed-down" : "text-amber-100"}`}>{status}</span>
+      </td>
+      <td className={NUM} dir="ltr">
+        {row.rsi.toFixed(1)}
+      </td>
+      <td className={CELL}>
+        <span className={`font-bold ${LIQUIDITY_TONE[row.liquidity]}`}>{liquidityLabel(row.liquidity)}</span>
+      </td>
+      <td className={NUM} dir="ltr">
+        {progress.met}/{progress.total}
+      </td>
+      <td className={CELL} title={[...row.entryChecks, ...row.exitChecks].map((check) => `${check.met ? "متحقق" : "متبقٍ"} ${check.label}`).join(" · ")}>
+        <p className="whitespace-normal break-words text-[8px] font-bold leading-tight sm:text-[10px]">
+          <span className="followed-up">متحقق {progress.met}</span>
+          {" · "}
+          <span className="text-zinc-400">متبقٍ {pending}</span>
+        </p>
+      </td>
+    </tr>
   );
 }
 
-function CheckList({ title, checks }: { title: string; checks: ReversalCheck[] }) {
-  if (!checks.length) return null;
-  return (
-    <div className="min-w-0">
-      <p className="mb-1 text-[11px] font-black text-zinc-300">{title}</p>
-      <ul className="flex min-w-0 flex-wrap justify-center gap-1">
-        {checks.map((check) => (
-          <li
-            key={check.id}
-            className={`max-w-full rounded-full border px-2 py-1 text-[11px] font-bold leading-snug ${
-              check.met ? "border-emerald-400/50 bg-emerald-500/10 text-emerald-100" : "border-zinc-700 bg-zinc-900 text-zinc-400"
-            }`}
-          >
-            {check.label}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function Level({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/80 px-2 py-2">
-      <dt className="text-[11px] text-zinc-500">{label}</dt>
-      <dd className="mt-1 font-mono text-sm font-bold tabular-nums text-zinc-50" dir="ltr">
-        {value}
-      </dd>
-    </div>
-  );
+function reversalStatus(row: ReversalRow): string {
+  if (row.stopHit) return ar.reversalStopHit;
+  if (row.entryReady) return ar.reversalEntryReady;
+  if (row.exitReady) return ar.reversalExitReady;
+  if (row.partialReady) return ar.reversalPartialReady;
+  return ar.reversalWatch;
 }
 
 function liquidityLabel(mark: LiquidityMark): string {

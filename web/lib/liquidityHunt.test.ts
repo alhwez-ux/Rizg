@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+
+import { huntTargetNotice, parseLiquidityHunt } from "./liquidityHunt";
+
+const parsed = parseLiquidityHunt({
+  success: true,
+  hint: "",
+  scanned_at: "",
+  data: [
+    {
+      symbol: "2222",
+      name: "أرامكو السعودية",
+      status: "entry",
+      support: 10,
+      sweep: 9.7,
+      structure: 10.95,
+      entry: 11.05,
+      stop: 9.69,
+      target: 11.2,
+      target_kind: "liquidity",
+      target_hit: false,
+      stop_hit: false,
+      safe_entry: true,
+      last_price: 11.1,
+    },
+    {
+      symbol: "1113",
+      name: "صكوك الراجحي",
+      status: "entry",
+      support: 10,
+      sweep: 9.7,
+      structure: 10.95,
+      entry: 11.05,
+      stop: 9.69,
+      target: 11.2,
+      last_price: 11.1,
+    },
+    {
+      symbol: "4701",
+      name: "صندوق الخبير للنمو والدخل المتداول",
+      status: "entry",
+      support: 10,
+      sweep: 9.7,
+      structure: 10.95,
+      entry: 11.05,
+      stop: 9.69,
+      target: 11.2,
+      last_price: 11.1,
+    },
+    {
+      symbol: "1304",
+      name: "اليمامة للحديد",
+      status: "watch",
+      support: 10,
+      sweep: 9.7,
+      structure: 10.95,
+      entry: null,
+      stop: 9.69,
+      target: 10.95,
+      target_kind: "structure",
+      safe_entry: true,
+      last_price: 10.55,
+    },
+  ],
+});
+
+assert.deepEqual(
+  parsed.data.map((row) => row.symbol),
+  ["2222", "1304"],
+);
+assert.equal(parsed.data[0]?.safeEntry, true);
+assert.equal(parsed.data[0]?.entry, 11.05);
+assert.equal(parsed.data[1]?.entry, null);
+assert.equal(parsed.data[1]?.safeEntry, false);
+
+const pending = huntTargetNotice(parsed.data[0]!);
+assert.equal(pending?.achieved, false);
+assert.ok((pending?.remaining ?? 0) > 0);
+
+const done = huntTargetNotice({ lastPrice: 11.2, target: 11.2, stop: 9.69 });
+assert.equal(done?.achieved, true);
+
+console.log("liquidity hunt ok");

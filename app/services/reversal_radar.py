@@ -343,9 +343,10 @@ def evaluate_reversal(
     partial = near_middle and above_ema and touch is not None and not stop_hit and RSI_OS < rsi_now < RSI_OB
     entry_ready = all(item["met"] for item in entry_checks) and liquidity == LIQ_CONFIRMED and not stop_hit
     exit_ready = all(item["met"] for item in exit_checks)
-    if not entry_ready and not exit_ready and not partial and not stop_hit:
-        if sum(1 for item in entry_checks if item["met"]) < 3 and sum(1 for item in exit_checks if item["met"]) < 2:
-            return None
+    met_entry = sum(1 for item in entry_checks if item["met"])
+    met_exit = sum(1 for item in exit_checks if item["met"])
+    if not entry_ready and not exit_ready and not partial and not stop_hit and met_entry < 1 and met_exit < 1:
+        return None
     return {
         "timeframe": "4h" if timeframe == "4h" else "daily",
         "last_price": round(price, 4),
@@ -377,7 +378,9 @@ def _band_at(closes: list[float], fallback: float | None) -> float | None:
 
 def _row_rank(row: dict[str, Any]) -> tuple[int, int, str]:
     ready = 0 if row.get("entry_ready") or row.get("exit_ready") else 1
-    return ready, 0 if row.get("entry_ready") else 1, str(row.get("symbol") or "")
+    checks = list(row.get("entry_checks") or []) + list(row.get("exit_checks") or [])
+    met = sum(1 for item in checks if isinstance(item, dict) and item.get("met"))
+    return ready, -met, str(row.get("symbol") or "")
 
 
 def scan_reversal_radar(

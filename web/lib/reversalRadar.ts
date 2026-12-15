@@ -116,6 +116,22 @@ function parseChecks(value: unknown): ReversalCheck[] {
     .filter((item): item is ReversalCheck => item != null);
 }
 
+export function reversalIsComplete(row: ReversalRow): boolean {
+  return row.entryReady || row.exitReady;
+}
+
+export function reversalProgress(row: ReversalRow): { met: number; total: number } {
+  const checks = [...row.entryChecks, ...row.exitChecks];
+  return { met: checks.filter((check) => check.met).length, total: checks.length };
+}
+
+export function reversalPriceTone(row: ReversalRow): "entry" | "sell" | null {
+  if (!(row.lastPrice > 0)) return null;
+  if (row.exitReady) return "sell";
+  if (row.entryReady) return "entry";
+  return null;
+}
+
 function liquidityMark(value: unknown): LiquidityMark {
   if (value === "confirmed" || value === "thin" || value === "anomalous" || value === "absent") return value;
   return "absent";

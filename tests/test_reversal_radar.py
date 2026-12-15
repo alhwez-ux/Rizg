@@ -75,6 +75,17 @@ def test_a_reclaim_above_the_mean_is_an_entry_and_the_stop_is_under_the_wick() -
     assert broken is not None and broken["stop_hit"] is True and broken["entry_ready"] is False
 
 
+def test_a_partial_reading_stays_visible_without_becoming_an_entry() -> None:
+    reading = evaluate_reversal(_rise(), {"net_flow": 1})
+    assert reading is not None
+    assert reading["entry_ready"] is False
+    assert reading["exit_ready"] is False
+    assert sum(1 for item in reading["entry_checks"] if item["met"]) >= 1
+    scanned = scan_reversal_radar(snapshots=[{"symbol": "1120", "name": "الراجحي", "history": _rise(), "net_flow": 1, "last_price": 80}])
+    assert [row["symbol"] for row in scanned["data"]] == ["1120"]
+    assert scanned["data"][0]["entry_ready"] is False
+
+
 def test_hourly_candles_fold_into_four_hour_buckets() -> None:
     start = datetime(2026, 12, 8, 8, 0)
     hourly = []
