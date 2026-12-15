@@ -1,13 +1,23 @@
 import assert from "node:assert/strict";
 
-import { buildEarningsDiscovery, entryPhase, matchesEntryFilter, notableEarnings } from "./earningsDiscovery";
-import type { StrategyRow } from "./rizgStrategy";
+import { buildEarningsDiscovery, entryPhase, entryStatusLabel, matchesEntryFilter, notableEarnings } from "./earningsDiscovery";
+import { strategyPriceTone, type StrategyRow } from "./rizgStrategy";
 
 assert.equal(entryPhase({ price: 2.4, entry: 2.3, stop: 1.62, target1: 3.02 }), "ready");
 assert.equal(entryPhase({ price: 2.2, entry: 2.3, stop: 1.62, target1: 3.02 }), "near");
 assert.equal(entryPhase({ price: 2.0, entry: 2.3, stop: 1.62, target1: 3.02 }), "other");
 assert.equal(entryPhase({ price: 3.02, entry: 2.3, stop: 1.62, target1: 3.02 }), "other");
 assert.equal(entryPhase({ price: 1.5, entry: 2.3, stop: 1.62, target1: 3.02 }), "other");
+
+const albilad = { price: 19.98, entry: 25.18, stop: 25.08, target1: 25.41 };
+assert.equal(entryPhase(albilad), "other");
+assert.equal(strategyPriceTone(albilad), null);
+assert.equal(entryStatusLabel({ ...albilad, phase: "other" }), "بانتظار الدخول");
+assert.equal(matchesEntryFilter(entryPhase(albilad), "ready"), false);
+assert.equal(matchesEntryFilter(entryPhase(albilad), "near"), false);
+assert.equal(entryStatusLabel({ price: 26.14, entry: 26.18, target1: 28, phase: "near" }), "قريبة من الدخول");
+assert.equal(entryStatusLabel({ price: 35.2, entry: 35.19, target1: 36, phase: "ready" }), "جاهزة للدخول");
+assert.equal(strategyPriceTone({ price: 35.2, entry: 35.19, target1: 36 }), "entry");
 
 assert.equal(matchesEntryFilter("ready", "all"), true);
 assert.equal(matchesEntryFilter("near", "ready"), false);

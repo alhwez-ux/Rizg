@@ -12,9 +12,11 @@ import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { apiFetch } from "@/lib/api";
 import {
   buildEarningsDiscovery,
+  entryStatusLabel,
   matchesEntryFilter,
   mergeEarningsPrints,
   type EarningsFilter,
+  type EarningsRow,
 } from "@/lib/earningsDiscovery";
 import { formatPrice } from "@/lib/liquidity";
 import { fetchRankingMatrix, type RankingRow } from "@/lib/rankingMatrix";
@@ -85,7 +87,10 @@ export function RizgStrategyCard({
     () => earningsRows.filter((row) => matchesEntryFilter(row.phase, earningsFilter)),
     [earningsFilter, earningsRows],
   );
-  const earningsTable = useMemo(() => orderStrategyRows(filteredEarnings, earningsSort), [earningsSort, filteredEarnings]);
+  const earningsTable = useMemo(
+    () => orderStrategyRows(filteredEarnings, earningsSort) as EarningsRow[],
+    [earningsSort, filteredEarnings],
+  );
   const loading = (bos.loading || fvg.loading || amd.loading) && rows.length === 0;
   const error = rows.length === 0 ? bos.error || fvg.error || amd.error : null;
 
@@ -227,7 +232,7 @@ function EarningsBoard({
   onSort,
   onOpen,
 }: {
-  rows: StrategyRow[];
+  rows: EarningsRow[];
   total: number;
   filter: EarningsFilter;
   sort: StrategySort | null;
@@ -304,7 +309,7 @@ function EarningsBoard({
             </thead>
             <tbody>
               {rows.map((row) => (
-                <StrategyRowView key={row.symbol} row={row} mark="earnings" onOpen={onOpen} />
+                <StrategyRowView key={row.symbol} row={row} mark="earnings" phase={row.phase} onOpen={onOpen} />
               ))}
             </tbody>
           </table>
@@ -317,18 +322,22 @@ function EarningsBoard({
 function StrategyRowView({
   row,
   mark = "strategy",
+  phase,
   onOpen,
 }: {
   row: StrategyRow;
   mark?: "strategy" | "earnings";
+  phase?: EarningsRow["phase"];
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const tone = strategyPriceTone(row);
   const name = shortCompanyName(row.name) || row.name;
+  const status = phase ? entryStatusLabel({ ...row, phase }) : "";
   return (
     <tr
       data-strategy-row={mark === "strategy" ? row.symbol : undefined}
       data-earnings-row={mark === "earnings" ? row.symbol : undefined}
+      data-entry-phase={phase}
       className="bg-zinc-950/40"
     >
       <td className={CELL}>
@@ -366,6 +375,11 @@ function StrategyRowView({
         {formatPrice(row.target2)}
       </td>
       <td className={CELL}>
+        {status ? (
+          <p data-entry-status className="whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs">
+            {status}
+          </p>
+        ) : null}
         <p className="whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-200 sm:text-xs">{row.note}</p>
       </td>
     </tr>

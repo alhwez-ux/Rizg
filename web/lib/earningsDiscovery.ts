@@ -41,6 +41,15 @@ export function matchesEntryFilter(phase: EntryPhase, filter: EarningsFilter): b
   return phase === filter;
 }
 
+/** Display label only. The phase bands and the swing prices stay as published. */
+export function entryStatusLabel(row: Pick<StrategyRow, "price" | "entry" | "target1"> & { phase: EntryPhase }): string {
+  if (row.phase === "ready") return "جاهزة للدخول";
+  if (row.phase === "near") return "قريبة من الدخول";
+  if (row.target1 > 0 && row.price >= row.target1) return "تحقق الهدف";
+  if (row.entry > 0 && row.price < row.entry) return "بانتظار الدخول";
+  return "";
+}
+
 /** Notable profit growth, a strong published category, or a dividend with positive equity return. */
 export function notableEarnings(row: Pick<EarningsPrint, "profitGrowth" | "netIncome" | "dividendYield" | "roe" | "category">): boolean {
   const income = finite(row.netIncome);
