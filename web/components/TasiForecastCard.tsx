@@ -1,0 +1,154 @@
+"use client";
+
+import { cautionGauge, type CautionBand, type ForecastCoverage, type ForecastDirection, type ForecastStance, type TasiForecast } from "@/lib/tasiForecast";
+import { useTasiForecast } from "@/hooks/useTasiForecast";
+import { ar } from "@/lib/ar";
+import { formatIndexPoints } from "@/lib/indexStructure";
+import type { ShariahFilter } from "@/lib/shariah";
+
+const HIGH_ALERT = "تخفيف حجم الصفقات، وتجنّب مطاردة الحركة، وانتظار إشارات ارتداد مؤكدة قبل الدخول.";
+
+export function TasiForecastCard({
+  shariahFilter = "all",
+  enabled = true,
+}: {
+  shariahFilter?: ShariahFilter;
+  enabled?: boolean;
+}) {
+  const { forecast, liquidity, error, loading } = useTasiForecast(enabled, shariahFilter);
+  const gauge = cautionGauge({
+    extension: forecast?.extension ?? null,
+    position: forecast?.position ?? null,
+    liquidityRatio: forecast?.liquidityRatio ?? null,
+    sessionLiquidity: liquidity,
+  });
+
+  return (
+    <section
+      data-tasi-forecast
+      className="min-w-0 max-w-full touch-pan-y overflow-x-hidden rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-4 text-center text-zinc-100 shadow-glow sm:p-6"
+    >
+      <div className="mb-4 border-b border-zinc-800 pb-4">
+        <h2 className="text-xl font-bold text-zinc-50">{ar.forecastTitle}</h2>
+        <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{ar.forecastHint}</p>
+      </div>
+      <CautionMeter level={gauge.level} band={gauge.band} reasons={gauge.reasons} />
+      {gauge.band === "high" ? (
+        <p
+          role="status"
+          data-caution-alert
+          className="mx-auto mt-3 max-w-3xl overflow-hidden break-words rounded-xl border border-rose-400/50 bg-rose-500/15 px-3 py-3 text-sm font-bold leading-relaxed text-rose-100"
+        >
+          {HIGH_ALERT}
+        </p>
+      ) : null}
+      {error && !forecast ? (
+        <p className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
+      ) : loading && !forecast ? (
+        <p className="mt-4 text-sm text-zinc-500">{ar.forecastLoading}</p>
+      ) : forecast ? (
+        <ForecastGrid forecast={forecast} />
+      ) : null}
+    </section>
+  );
+}
+
+function CautionMeter({ level, band, reasons }: { level: number; band: CautionBand; reasons: string[] }) {
+  const label = band === "high" ? ar.forecastCautionHigh : band === "mid" ? ar.forecastCautionMid : ar.forecastCautionLow;
+  const tone = band === "high" ? "bg-rose-500" : band === "mid" ? "bg-amber-400" : "bg-emerald-500";
+  const text = band === "high" ? "text-rose-200" : band === "mid" ? "text-amber-200" : "text-emerald-300";
+  return (
+    <div data-caution-gauge data-caution-band={band} className="mx-auto w-full min-w-0 max-w-xl overflow-hidden">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-black text-zinc-100">{ar.forecastCaution}</span>
+        <span className={`text-sm font-black ${text}`}>{label}</span>
+      </div>
+      <div
+        className="h-3 w-full overflow-hidden rounded-full bg-zinc-800"
+        role="meter"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={level}
+        aria-label={`${ar.forecastCaution} ${label}`}
+      >
+        <div className={`h-full rounded-full ${tone}`} style={{ width: `${level}%` }} />
+      </div>
+      <p className="mt-2 break-words text-xs leading-relaxed text-zinc-400">
+        {reasons.length ? reasons.join(" · ") : ar.forecastCautionCalm}
+      </p>
+    </div>
+  );
+}
+
+function ForecastGrid({ forecast }: { forecast: TasiForecast }) {
+  return (
+    <div className="mt-4 grid w-full min-w-0 grid-cols-2 gap-2 sm:grid-cols-3">
+      <Cell label={ar.forecastDirection} value={directionLabel(forecast.direction)} tone={directionTone(forecast.direction)} />
+      <Cell label={ar.forecastStance} value={stanceLabel(forecast.stance)} tone={stanceTone(forecast.stance)} />
+      <Cell label={ar.forecastCycle} value={forecast.position == null ? "—" : `${Math.round(forecast.position * 100)}%`} />
+      <Cell label={ar.forecastMomentum} value={signedPercent(forecast.momentum)} tone={signedTone(forecast.momentum)} />
+      <Cell label={ar.forecastUpside} value={points(forecast.upside)} tone="text-emerald-300" />
+      <Cell label={ar.forecastCautionLevel} value={points(forecast.cautionLevel)} tone="text-rose-200" />
+      <Cell label={ar.forecastSupport} value={points(forecast.support)} />
+      <Cell label={ar.forecastCoverage} value={coverageLabel(forecast.coverage)} />
+      <Cell label={ar.forecastLast} value={points(forecast.last)} />
+    </div>
+  );
+}
+
+function Cell({ label, value, tone = "text-zinc-100" }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 px-2 py-2">
+      <p className="break-words text-[10px] font-bold text-zinc-500">{label}</p>
+      <p dir="ltr" className={`mt-1 break-words font-mono text-sm font-black tabular-nums ${tone}`}>
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function directionLabel(direction: ForecastDirection): string {
+  if (direction === "up") return ar.forecastUp;
+  if (direction === "down") return ar.forecastDown;
+  return ar.forecastFlat;
+}
+
+function stanceLabel(stance: ForecastStance): string {
+  if (stance === "opportunity") return ar.forecastOpportunity;
+  if (stance === "caution") return ar.forecastCautionStance;
+  return ar.forecastBalance;
+}
+
+function coverageLabel(coverage: ForecastCoverage): string {
+  if (coverage === "decade") return ar.forecastDecade;
+  if (coverage === "partial") return ar.forecastPartial;
+  return ar.forecastNone;
+}
+
+function directionTone(direction: ForecastDirection): string {
+  if (direction === "up") return "text-emerald-300";
+  if (direction === "down") return "text-rose-300";
+  return "text-zinc-200";
+}
+
+function stanceTone(stance: ForecastStance): string {
+  if (stance === "opportunity") return "text-emerald-300";
+  if (stance === "caution") return "text-rose-300";
+  return "text-zinc-200";
+}
+
+function signedTone(value: number | null): string {
+  if (value == null || value === 0) return "text-zinc-200";
+  return value > 0 ? "text-emerald-300" : "text-rose-300";
+}
+
+function signedPercent(value: number | null): string {
+  if (value == null) return "—";
+  const percent = value * 100;
+  const text = `${Math.abs(percent).toFixed(1)}%`;
+  return percent > 0 ? `+${text}` : percent < 0 ? `-${text}` : text;
+}
+
+function points(value: number | null): string {
+  return value == null ? "—" : formatIndexPoints(value);
+}
