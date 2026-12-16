@@ -8,7 +8,7 @@ import { priceToneClass } from "@/components/priceToneClass";
 import { usePullbackDip } from "@/hooks/usePullbackDip";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
-import { pullbackPriceTone, type PullbackRow } from "@/lib/pullbackDip";
+import { pullbackPriceTone, pullbackReadiness, type PullbackReadiness, type PullbackRow } from "@/lib/pullbackDip";
 import { nextPullbackSort, orderPullbackRows, pullbackKindLabel, type PullbackSort, type PullbackSortColumn } from "@/lib/pullbackTableSort";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
@@ -25,7 +25,20 @@ const COLUMNS: { id: PullbackSortColumn; label: string }[] = [
   { id: "target1", label: ar.pullbackTarget1 },
   { id: "target2", label: ar.pullbackTarget2 },
   { id: "kind", label: ar.pullbackKind },
+  { id: "ready", label: ar.pullbackReady },
 ];
+
+const READY_LABEL: Record<PullbackReadiness, string> = {
+  confirmed: ar.pullbackReadyNow,
+  waiting: ar.pullbackReadyWait,
+  target: ar.pullbackReadyTarget,
+};
+
+const READY_CLASS: Record<PullbackReadiness, string> = {
+  confirmed: "text-emerald-300",
+  waiting: "text-amber-200",
+  target: "text-rose-200",
+};
 
 export function PullbackDipCard({
   shariahFilter = "all",
@@ -68,14 +81,15 @@ export function PullbackDipCard({
         <div className="w-full min-w-0 max-w-full overflow-x-hidden">
           <table data-pullback-table className="w-full max-w-full table-fixed border-collapse text-center">
             <colgroup>
-              <col className="w-[16%]" />
+              <col className="w-[13%]" />
+              <col className="w-[7%]" />
               <col className="w-[9%]" />
               <col className="w-[11%]" />
-              <col className="w-[13%]" />
+              <col className="w-[10%]" />
+              <col className="w-[10%]" />
+              <col className="w-[10%]" />
               <col className="w-[12%]" />
-              <col className="w-[12%]" />
-              <col className="w-[12%]" />
-              <col className="w-[15%]" />
+              <col className="w-[18%]" />
             </colgroup>
             <thead>
               <tr>
@@ -113,6 +127,18 @@ export function PullbackDipCard({
         </div>
       )}
     </section>
+  );
+}
+
+function Readiness({ row }: { row: PullbackRow }) {
+  const readiness = pullbackReadiness(row);
+  return (
+    <span
+      data-pullback-readiness={readiness}
+      className={`whitespace-normal break-words text-[9px] font-bold leading-tight sm:text-[11px] ${READY_CLASS[readiness]}`}
+    >
+      {READY_LABEL[readiness]}
+    </span>
   );
 }
 
@@ -162,9 +188,12 @@ function PullbackRowView({
         {formatPrice(row.target2)}
       </td>
       <td className={CELL}>
-        <span className="whitespace-normal break-words text-[10px] font-bold leading-tight text-sky-100 sm:text-xs">
+        <span data-pullback-kind={row.kind} className="whitespace-normal break-words text-[10px] font-bold leading-tight text-sky-100 sm:text-xs">
           {pullbackKindLabel(row.kind)}
         </span>
+      </td>
+      <td className={CELL}>
+        <Readiness row={row} />
       </td>
     </tr>
   );

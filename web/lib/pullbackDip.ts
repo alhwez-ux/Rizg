@@ -94,3 +94,13 @@ export function pullbackPriceTone(row: Pick<PullbackRow, "lastPrice" | "entry" |
   if (price >= row.entry) return "entry";
   return null;
 }
+
+/** Display-only timing. Same price comparison as the cell color; it does not move entry, stop, or targets. */
+export type PullbackReadiness = "confirmed" | "waiting" | "target";
+
+export function pullbackReadiness(row: Pick<PullbackRow, "lastPrice" | "entry" | "target1">): PullbackReadiness {
+  const tone = pullbackPriceTone(row);
+  if (tone === "sell") return "target";
+  if (tone === "entry") return "confirmed";
+  return "waiting";
+}

@@ -1,6 +1,6 @@
-import type { PullbackKind, PullbackRow } from "@/lib/pullbackDip";
+import { pullbackReadiness, type PullbackKind, type PullbackRow } from "@/lib/pullbackDip";
 
-export type PullbackSortColumn = "name" | "symbol" | "price" | "entry" | "stop" | "target1" | "target2" | "kind";
+export type PullbackSortColumn = "name" | "symbol" | "price" | "entry" | "stop" | "target1" | "target2" | "kind" | "ready";
 
 export type PullbackSortDir = "asc" | "desc";
 
@@ -35,6 +35,12 @@ function numberOf(column: PullbackSortColumn, row: PullbackRow): number | null {
   if (column === "target1") return row.target1;
   if (column === "target2") return row.target2;
   if (column === "kind") return KIND_RANK[row.kind];
+  if (column === "ready") {
+    const readiness = pullbackReadiness(row);
+    if (readiness === "confirmed") return 0;
+    if (readiness === "waiting") return 1;
+    return 2;
+  }
   return null;
 }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
-import { parsePullbackDip, pullbackPriceTone } from "./pullbackDip";
-import { nextPullbackSort, orderPullbackRows } from "./pullbackTableSort";
+import { parsePullbackDip, pullbackPriceTone, pullbackReadiness } from "./pullbackDip";
+import { nextPullbackSort, orderPullbackRows, pullbackKindLabel } from "./pullbackTableSort";
 
 const parsed = parsePullbackDip({
   data: [
@@ -21,6 +21,12 @@ assert.deepEqual(
 assert.equal(pullbackPriceTone({ lastPrice: 22.1, entry: 21.2, target1: 23 }), "entry");
 assert.equal(pullbackPriceTone({ lastPrice: 23, entry: 21.2, target1: 23 }), "sell");
 assert.equal(pullbackPriceTone({ lastPrice: 20, entry: 21.2, target1: 23 }), null);
+assert.equal(pullbackReadiness({ lastPrice: 22.1, entry: 21.2, target1: 23 }), "confirmed");
+assert.equal(pullbackReadiness({ lastPrice: 21.2, entry: 21.2, target1: 23 }), "confirmed");
+assert.equal(pullbackReadiness({ lastPrice: 20, entry: 21.2, target1: 23 }), "waiting");
+assert.equal(pullbackReadiness({ lastPrice: 23, entry: 21.2, target1: 23 }), "target");
+assert.equal(pullbackKindLabel("sweep"), "سحب سيولة");
+assert.equal(pullbackKindLabel("bos"), "كسر هيكل");
 
 const ordered = orderPullbackRows(parsed.data, null).map((row) => row.symbol);
 assert.deepEqual(ordered, ["2222", "1211"]);
