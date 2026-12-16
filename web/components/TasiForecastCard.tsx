@@ -1,6 +1,8 @@
 "use client";
 
-import { cautionGauge, type CautionBand, type ForecastCoverage, type ForecastDirection, type ForecastStance, type TasiForecast } from "@/lib/tasiForecast";
+import { cautionGauge, nearCycleReference, type CautionBand, type ForecastCoverage, type ForecastDirection, type ForecastStance, type TasiForecast } from "@/lib/tasiForecast";
+import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useTasiCorrection } from "@/hooks/useTasiCorrection";
 import { useTasiForecast } from "@/hooks/useTasiForecast";
 import { ar } from "@/lib/ar";
 import { formatIndexPoints } from "@/lib/indexStructure";
@@ -15,7 +17,9 @@ export function TasiForecastCard({
   shariahFilter?: ShariahFilter;
   enabled?: boolean;
 }) {
+  const { isConnected } = useConnectionGuard();
   const { forecast, liquidity, error, loading } = useTasiForecast(enabled, shariahFilter);
+  const correction = useTasiCorrection(enabled && isConnected);
   const gauge = cautionGauge({
     extension: forecast?.extension ?? null,
     position: forecast?.position ?? null,
@@ -47,7 +51,11 @@ export function TasiForecastCard({
       ) : loading && !forecast ? (
         <p className="mt-4 text-sm text-zinc-500">{ar.forecastLoading}</p>
       ) : forecast ? (
-        <ForecastGrid forecast={forecast} />
+        <ForecastGrid
+          forecast={forecast}
+          nearUpside={nearCycleReference(correction?.strong_resistance, forecast.last, "above")}
+          nearSupport={nearCycleReference(correction?.strong_support, forecast.last, "below")}
+        />
       ) : null}
     </section>
   );
@@ -80,25 +88,35 @@ function CautionMeter({ level, band, reasons }: { level: number; band: CautionBa
   );
 }
 
-function ForecastGrid({ forecast }: { forecast: TasiForecast }) {
+function ForecastGrid({
+  forecast,
+  nearUpside,
+  nearSupport,
+}: {
+  forecast: TasiForecast;
+  nearUpside: number | null;
+  nearSupport: number | null;
+}) {
   return (
     <div className="mt-4 grid w-full min-w-0 grid-cols-2 gap-2 sm:grid-cols-3">
       <Cell label={ar.forecastDirection} value={directionLabel(forecast.direction)} tone={directionTone(forecast.direction)} />
       <Cell label={ar.forecastStance} value={stanceLabel(forecast.stance)} tone={stanceTone(forecast.stance)} />
       <Cell label={ar.forecastCycle} value={forecast.position == null ? "—" : `${Math.round(forecast.position * 100)}%`} />
       <Cell label={ar.forecastMomentum} value={signedPercent(forecast.momentum)} tone={signedTone(forecast.momentum)} />
-      <Cell label={ar.forecastUpside} value={points(forecast.upside)} tone="text-emerald-300" />
+      <Cell mark="near-upside" label={ar.forecastUpsideNear} value={points(nearUpside)} tone="text-emerald-300" />
+      <Cell mark="cycle-upside" label={ar.forecastUpside} value={points(forecast.upside)} tone="text-emerald-300" />
       <Cell label={ar.forecastCautionLevel} value={points(forecast.cautionLevel)} tone="text-rose-200" />
-      <Cell label={ar.forecastSupport} value={points(forecast.support)} />
+      <Cell mark="near-support" label={ar.forecastSupportNear} value={points(nearSupport)} />
+      <Cell mark="cycle-support" label={ar.forecastSupport} value={points(forecast.support)} />
       <Cell label={ar.forecastCoverage} value={coverageLabel(forecast.coverage)} />
       <Cell label={ar.forecastLast} value={points(forecast.last)} />
     </div>
   );
 }
 
-function Cell({ label, value, tone = "text-zinc-100" }: { label: string; value: string; tone?: string }) {
+function Cell({ label, value, tone = "text-zinc-100", mark }: { label: string; value: string; tone?: string; mark?: string }) {
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 px-2 py-2">
+    <div data-forecast-level={mark} className="min-w-0 overflow-hidden rounded-xl border border-zinc-800 px-2 py-2">
       <p className="break-words text-[10px] font-bold text-zinc-500">{label}</p>
       <p dir="ltr" className={`mt-1 break-words font-mono text-sm font-black tabular-nums ${tone}`}>
         {value}

@@ -131,3 +131,18 @@ function positiveOrNull(value: unknown): number | null {
   if (number == null || !(number > 0)) return null;
   return number;
 }
+
+/**
+ * Display reference only. A published swing level is the near-term mark when it
+ * sits on the requested side of the last print. The decade upside and support
+ * equations are not read and are not changed.
+ */
+export function nearCycleReference(
+  level: number | null | undefined,
+  last: number | null | undefined,
+  side: "above" | "below",
+): number | null {
+  if (level == null || last == null || !(level > 0) || !(last > 0)) return null;
+  if (side === "above") return level > last ? level : null;
+  return level < last ? level : null;
+}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { MARKET_LIQUIDITY_LINE } from "./marketLiquidity";
-import { cautionGauge, parseTasiForecast } from "./tasiForecast";
+import { cautionGauge, nearCycleReference, parseTasiForecast } from "./tasiForecast";
 
 const calm = cautionGauge({
   extension: 0,
@@ -62,5 +62,13 @@ const parsed = parseTasiForecast({
 assert.equal(parsed.direction, "up");
 assert.equal(parsed.extension, 0.2);
 assert.equal(parsed.cautionLevel, 13000);
+assert.equal(parsed.upside, 12000);
+assert.equal(parsed.support, 9000);
+
+assert.equal(nearCycleReference(10550, 10400, "above"), 10550);
+assert.equal(nearCycleReference(10300, 10400, "above"), null);
+assert.equal(nearCycleReference(10280, 10400, "below"), 10280);
+assert.equal(nearCycleReference(10600, 10400, "below"), null);
+assert.equal(nearCycleReference(null, 10400, "above"), null);
 
 console.log("tasi forecast gauge ok");
