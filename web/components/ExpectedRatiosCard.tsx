@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
 import {
   adoptExpectedPin,
+  ratioAchieved,
   readExpectedPin,
   verificationPrices,
   verificationWindowOpen,
@@ -83,6 +84,7 @@ export function ExpectedRatiosCard({
 }) {
   const { isConnected } = useConnectionGuard();
   const [pin, setPin] = useState<ExpectedRatioPin | null>(null);
+  const [quotes, setQuotes] = useState<Map<string, number>>(() => new Map());
   const [clock, setClock] = useState(() => Date.now());
   const [ratioSort, setRatioSort] = useState<RatioSort<RatioSortColumn> | null>(null);
   const [surpriseSort, setSurpriseSort] = useState<RatioSort<SurpriseSortColumn> | null>(null);
@@ -116,6 +118,7 @@ export function ExpectedRatiosCard({
         const body = await response.json().catch(() => null);
         if (!alive || !body) return;
         const prices = verificationPrices(body);
+        setQuotes(prices);
         setPin((current) => {
           if (!current) return current;
           const next = withVerification(current, prices, new Date());
@@ -140,7 +143,14 @@ export function ExpectedRatiosCard({
   const surprises = (payload?.surprises ?? []).filter(
     (row) => passesShariahFilter(row.symbol, shariahFilter) && !rows.some((item) => item.symbol === row.symbol),
   );
-  const verified = useMemo(() => new Set(pin?.verified ?? []), [pin]);
+  const verified = useMemo(() => {
+    const marked = new Set(pin?.verified ?? []);
+    if (!watching || !pin) return marked;
+    for (const row of pin.rows) {
+      if (ratioAchieved(row, quotes.get(row.symbol))) marked.add(row.symbol);
+    }
+    return marked;
+  }, [pin, quotes, watching]);
   const ratioRows = useMemo(() => orderExpectedRows(rows, ratioSort, verified), [ratioSort, rows, verified]);
   const surpriseRows = useMemo(() => orderSurpriseRows(surprises, surpriseSort), [surprises, surpriseSort]);
   const session = (pin?.sessionDate || payload?.sessionDate) ? arabicSessionDate(pin?.sessionDate || payload?.sessionDate || "") : "";

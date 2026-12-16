@@ -46,20 +46,27 @@ export function nextTradingDate(iso: string): string | null {
   return null;
 }
 
-/** 15:30 Asia/Riyadh on a calendar date, as a UTC epoch. */
+/** 15:30 Asia/Riyadh on a calendar date, as a UTC epoch. The post-close capture still waits for this close. */
 export function riyadhCloseMs(iso: string): number | null {
   const parsed = parseIsoDate(iso);
   if (!parsed) return null;
   return Date.UTC(parsed.y, parsed.m - 1, parsed.d, 12, 30, 0);
 }
 
+/** 15:00 Asia/Riyadh. The pinned book and live check end here, before the closing auction. */
+export function riyadhFifteenMs(iso: string): number | null {
+  const parsed = parseIsoDate(iso);
+  if (!parsed) return null;
+  return Date.UTC(parsed.y, parsed.m - 1, parsed.d, 12, 0, 0);
+}
+
 export function pinHoldUntilMs(sessionDate: string): number | null {
   const next = nextTradingDate(sessionDate);
   if (!next) return null;
-  return riyadhCloseMs(next);
+  return riyadhFifteenMs(next);
 }
 
-/** True until the close of the next trading day. The close instant itself has rolled. */
+/** True until 15:00 Asia/Riyadh on the next trading day. That instant itself has rolled. */
 export function pinStillHeld(sessionDate: string, now: Date): boolean {
   const until = pinHoldUntilMs(sessionDate);
   if (until == null) return false;
@@ -76,13 +83,13 @@ function riyadhDate(now: Date): string {
   return formatUtcDate(now.getTime() + RIYADH_OFFSET_MS);
 }
 
-/** The next session is printing, so a live trade can confirm the forecast. */
+/** Live check on the next session, from the open through 15:00. The closing auction does not confirm. */
 export function verificationWindowOpen(sessionDate: string, now: Date): boolean {
   if (!pinStillHeld(sessionDate, now)) return false;
   const next = nextTradingDate(sessionDate);
   if (!next || riyadhDate(now) !== next) return false;
   const phase = tasiSessionPhase(now);
-  return phase === "preopen" || phase === "open" || phase === "auction";
+  return phase === "preopen" || phase === "open";
 }
 
 function cleanRows(rows: ExpectedRatioRow[]): ExpectedRatioRow[] {
@@ -102,8 +109,8 @@ function cleanRows(rows: ExpectedRatioRow[]): ExpectedRatioRow[] {
 }
 
 /**
- * Keep the post-close book until the next trading day's close.
- * A newer list replaces it only after that close, once the new session date is in.
+ * Keep the post-close book until 15:00 on the next trading day.
+ * A newer closed session replaces it only after that hour, once its own capture is in.
  */
 export function adoptExpectedPin(
   current: ExpectedRatioPin | null,

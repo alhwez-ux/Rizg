@@ -46,10 +46,12 @@ const sukuk = row({ symbol: "1113", name: "صكوك الراجحي" });
 assert.equal(nextTradingDate("2026-12-14"), "2026-12-15");
 assert.equal(nextTradingDate("2026-12-17"), "2026-12-20");
 assert.equal(pinStillHeld("2026-12-14", atRiyadh("2026-12-15", 10, 47)), true);
+assert.equal(pinStillHeld("2026-12-14", atRiyadh("2026-12-15", 14, 59)), true);
+assert.equal(pinStillHeld("2026-12-14", atRiyadh("2026-12-15", 15, 0)), false);
 assert.equal(pinStillHeld("2026-12-14", atRiyadh("2026-12-15", 15, 30)), false);
 assert.equal(pinStillHeld("2026-12-17", atRiyadh("2026-12-19", 12, 0)), true);
-assert.equal(pinStillHeld("2026-12-17", atRiyadh("2026-12-20", 15, 29)), true);
-assert.equal(pinStillHeld("2026-12-17", atRiyadh("2026-12-20", 15, 30)), false);
+assert.equal(pinStillHeld("2026-12-17", atRiyadh("2026-12-20", 14, 59)), true);
+assert.equal(pinStillHeld("2026-12-17", atRiyadh("2026-12-20", 15, 0)), false);
 
 const pinned: ExpectedRatioPin = { sessionDate: "2026-12-14", rows: [monday], verified: [] };
 const drifted = adoptExpectedPin(
@@ -58,6 +60,13 @@ const drifted = adoptExpectedPin(
   atRiyadh("2026-12-15", 10, 47),
 );
 assert.equal(drifted?.rows[0]?.symbol, "2222");
+
+const stillPinnedAtThree = adoptExpectedPin(
+  pinned,
+  { sessionDate: "2026-12-15", rows: [row({ symbol: "1120", sessionDate: "2026-12-15" })] },
+  atRiyadh("2026-12-15", 15, 0),
+);
+assert.equal(stillPinnedAtThree?.rows[0]?.symbol, "2222");
 
 const rolled = adoptExpectedPin(
   pinned,
@@ -84,6 +93,9 @@ assert.equal(ratioAchieved(monday, 25.7), false);
 
 assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-14", 16, 5)), false);
 assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-15", 11, 0)), true);
+assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-15", 14, 59)), true);
+assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-15", 15, 0)), false);
+assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-15", 15, 10)), false);
 
 const prices = verificationPrices({
   data: [
@@ -100,5 +112,7 @@ const kept = withVerification(hit, new Map([["2222", 25]]), atRiyadh("2026-12-15
 assert.deepEqual(kept.verified, ["2222"]);
 const sameEvening = withVerification(pinned, prices, atRiyadh("2026-12-14", 16, 5));
 assert.equal(sameEvening, pinned);
+const atFifteen = withVerification(pinned, prices, atRiyadh("2026-12-15", 15, 0));
+assert.equal(atFifteen, pinned);
 
 console.log("expected ratio pin ok");
