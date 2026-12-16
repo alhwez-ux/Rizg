@@ -33,6 +33,7 @@ import {
   marketValue,
   PAPER_KEY,
   readStoredBook,
+  realizedPnl,
   planAdvisorBuys,
   planBalancedBudgetBuys,
   planCloseBuys,
@@ -283,6 +284,8 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   const value = marketValue(book, marks);
   const pnl = totalPnl(book, marks);
   const pnlPct = totalPnlPercent(book, marks);
+  const closedPnl = realizedPnl(book);
+  const openPnl = roundRiyal(pnl - closedPnl);
   const wins = winRate(book);
 
   const saveCapital = () => {
@@ -885,7 +888,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
           <Stat label={ar.portfolioValue} value={money(value)} />
           <Stat label={ar.portfolioTotal} value={money(total)} accent />
           <Stat
-            label={ar.portfolioPnl}
+            label={ar.portfolioPnlTotal}
             value={money(pnl)}
             detail={pnlPct == null ? "—" : `${money(pnlPct)}%`}
             tone={pnl > 0 ? "up" : pnl < 0 ? "down" : "flat"}
@@ -907,6 +910,10 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
               </button>
             </span>
           </label>
+        </div>
+        <div className="mt-1 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-zinc-800">
+          <Stat label={ar.portfolioPnlOpen} value={money(openPnl)} tone={openPnl > 0 ? "up" : openPnl < 0 ? "down" : "flat"} />
+          <Stat label={ar.portfolioPnlClosed} value={money(closedPnl)} tone={closedPnl > 0 ? "up" : closedPnl < 0 ? "down" : "flat"} />
         </div>
       </header>
 

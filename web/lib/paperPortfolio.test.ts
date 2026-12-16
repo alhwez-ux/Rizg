@@ -16,6 +16,9 @@ import {
   sellQuantity,
   emptyBook,
   marketValue,
+  openCost,
+  realizedPnl,
+  roundRiyal,
   planAdvisorBuys,
   planCloseBuys,
   planPreopenBuys,
@@ -78,6 +81,7 @@ assert.equal(winRate(book), 100);
 const marks = new Map<string, number>([["2222", 26]]);
 assert.equal(marketValue(book, marks), 40 * 26);
 assert.equal(totalPnl(book, marks), book.closed[0]!.realized + (26 - 25) * 40);
+assert.equal(roundRiyal(totalPnl(book, marks) - realizedPnl(book)), roundRiyal(marketValue(book, marks) - openCost(book)));
 
 const advisorOrders = [
   { symbol: "1120", name: "الراجحي", qty: 10, price: 80, target: 84, stop: 77, sellQty: 5 },
