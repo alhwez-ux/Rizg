@@ -1047,56 +1047,42 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
             {giftRows.length ? (
               <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
                 {giftRows.map((pick) => (
-                  <BuyLine key={`gift-${pick.symbol}`} name={pick.name} symbol={pick.symbol} badge={ar.portfolioGiftBuy} onBuy={() => buyGiftOne(pick)} />
+                  <BuyLine key={`gift-${pick.symbol}`} name={pick.name} symbol={pick.symbol} onBuy={() => buyGiftOne(pick)} />
                 ))}
               </ul>
             ) : null}
             {advisorRows.length ? (
               <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
                 {advisorRows.map((order) => (
-                  <BuyLine key={`advisor-${order.symbol}`} name={order.name} symbol={order.symbol} badge={ar.portfolioAdvisorBuy} onBuy={() => buyAdvisorOne(order)} />
+                  <BuyLine key={`advisor-${order.symbol}`} name={order.name} symbol={order.symbol} onBuy={() => buyAdvisorOne(order)} />
                 ))}
               </ul>
             ) : null}
             {closeRows.length ? (
               <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
                 {closeRows.map((pick) => (
-                  <BuyLine
-                    key={`close-${pick.symbol}`}
-                    name={pick.name}
-                    symbol={pick.symbol}
-                    badge={pick.retest ? ar.portfolioCloseMet : ar.portfolioCloseMiss}
-                    hot={pick.retest}
-                    onBuy={() => buyCloseOne(pick)}
-                  />
+                  <BuyLine key={`close-${pick.symbol}`} name={pick.name} symbol={pick.symbol} onBuy={() => buyCloseOne(pick)} />
                 ))}
               </ul>
             ) : null}
             {preopenRows.length ? (
               <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
                 {preopenRows.map((pick) => (
-                  <BuyLine
-                    key={`preopen-${pick.symbol}`}
-                    name={pick.name}
-                    symbol={pick.symbol}
-                    badge={pick.accumulation ? ar.portfolioPreopenMet : ar.portfolioPreopenMiss}
-                    hot={pick.accumulation}
-                    onBuy={() => buyPreopenOne(pick)}
-                  />
+                  <BuyLine key={`preopen-${pick.symbol}`} name={pick.name} symbol={pick.symbol} onBuy={() => buyPreopenOne(pick)} />
                 ))}
               </ul>
             ) : null}
             {surgeRows.length ? (
               <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
                 {surgeRows.map((pick) => (
-                  <BuyLine key={`surge-${pick.symbol}`} name={pick.name} symbol={pick.symbol} badge={ar.portfolioSurgeMet} hot onBuy={() => buySurgeOne(pick)} />
+                  <BuyLine key={`surge-${pick.symbol}`} name={pick.name} symbol={pick.symbol} onBuy={() => buySurgeOne(pick)} />
                 ))}
               </ul>
             ) : null}
             {safeRows.length ? (
               <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
                 {safeRows.map((pick) => (
-                  <BuyLine key={`safe-${pick.symbol}`} name={pick.name} symbol={pick.symbol} badge={GUIDANCE_SAFE_ENTRY} hot onBuy={() => buySafeOne(pick)} />
+                  <BuyLine key={`safe-${pick.symbol}`} name={pick.name} symbol={pick.symbol} onBuy={() => buySafeOne(pick)} />
                 ))}
               </ul>
             ) : null}
@@ -1377,19 +1363,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   );
 }
 
-function BuyLine({
-  name,
-  symbol,
-  badge,
-  hot = false,
-  onBuy,
-}: {
-  name: string;
-  symbol: string;
-  badge: string;
-  hot?: boolean;
-  onBuy: () => void;
-}) {
+function BuyLine({ name, symbol, onBuy }: { name: string; symbol: string; onBuy: () => void }) {
   return (
     <li className="min-w-0">
       <button
@@ -1399,12 +1373,12 @@ function BuyLine({
           event.preventDefault();
           onBuy();
         }}
-        className="flex w-full min-w-0 select-none flex-wrap items-center justify-between gap-2 rounded-xl px-1 py-0.5 text-right text-xs hover:bg-zinc-900"
+        className="flex w-full min-w-0 select-none items-center justify-center gap-1 overflow-hidden rounded-xl px-1 py-0.5 text-center text-xs hover:bg-zinc-900"
       >
-        <span className="min-w-0 break-words text-zinc-100">
-          {shortCompanyName(name)} <span dir="ltr" className="font-mono text-zinc-400">{symbol}</span>
+        <span className="min-w-0 break-words text-zinc-100">{shortCompanyName(name)}</span>
+        <span dir="ltr" className="shrink-0 font-mono text-zinc-400">
+          {symbol}
         </span>
-        <span className={`shrink-0 rounded-full px-2 py-0.5 font-bold ${hot ? "num-up" : "text-zinc-400"}`}>{badge}</span>
       </button>
     </li>
   );
