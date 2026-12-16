@@ -125,6 +125,7 @@ function parseTool(value: string | null): ToolId | null {
 
 const RAIL: { id: RailId; icon: string }[] = [
   { id: "catalogue", icon: "☰" },
+  { id: "forecast", icon: "✧" },
   { id: "followed", icon: "★" },
   { id: "advisor", icon: "✦" },
   { id: "radar", icon: "📡" },
@@ -148,7 +149,6 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "todayAlerts", icon: "🔔" },
   { id: "portfolio", icon: "💼" },
   { id: "discover", icon: "◎" },
-  { id: "forecast", icon: "✧" },
   { id: "pullback", icon: "⤵" },
 ];
 
