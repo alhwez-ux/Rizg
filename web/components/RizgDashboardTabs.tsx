@@ -42,6 +42,7 @@ import { ReversalRadarCard } from "@/components/ReversalRadarCard";
 import { FvgRadarCard } from "@/components/FvgRadarCard";
 import { AmdRadarCard } from "@/components/AmdRadarCard";
 import { BosQualityCard } from "@/components/BosQualityCard";
+import { FastReboundCard } from "@/components/FastReboundCard";
 import { PullbackDipCard } from "@/components/PullbackDipCard";
 import { TasiForecastCard } from "@/components/TasiForecastCard";
 import { RizgStrategyCard } from "@/components/RizgStrategyCard";
@@ -88,6 +89,7 @@ type RailId =
   | "fvg"
   | "amd"
   | "bos"
+  | "fastRebound"
   | "pullback"
   | "forecast"
   | "correction"
@@ -135,6 +137,7 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "fvg", icon: "◇" },
   { id: "amd", icon: "▣" },
   { id: "bos", icon: "⚑" },
+  { id: "fastRebound", icon: "⤴" },
   { id: "strategy", icon: "◈" },
   { id: "correction", icon: "🔔" },
   { id: "analysts", icon: "👁" },
@@ -177,6 +180,8 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
       return visible.toolAmd;
     case "bos":
       return visible.toolBos;
+    case "fastRebound":
+      return visible.toolFastRebound;
     case "pullback":
       return visible.toolPullback;
     case "forecast":
@@ -234,6 +239,8 @@ function railLabel(id: RailId, recoLabel: string): string {
       return ar.railAmd;
     case "bos":
       return ar.railBos;
+    case "fastRebound":
+      return ar.railFastRebound;
     case "pullback":
       return ar.railPullback;
     case "forecast":
@@ -282,6 +289,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "fvg") return "fvg";
   if (section === "amd") return "amd";
   if (section === "bos") return "bos";
+  if (section === "fastRebound" || section === "rebound") return "fastRebound";
   if (section === "pullback" || section === "dip") return "pullback";
   if (section === "forecast" || section === "indexForecast") return "forecast";
   if (section === "strategy") return "strategy";
@@ -1064,6 +1072,11 @@ function DashboardShell() {
         {!watchOpen && focus === "bos" && visible.toolBos ? (
           <PanelBoundary>
             <BosQualityCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
+          </PanelBoundary>
+        ) : null}
+        {!watchOpen && focus === "fastRebound" && visible.toolFastRebound ? (
+          <PanelBoundary>
+            <FastReboundCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
         ) : null}
         {!watchOpen && focus === "forecast" && visible.toolForecast ? (
