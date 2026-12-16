@@ -43,7 +43,8 @@ async def tickchart_market(request: Request) -> dict[str, Any]:
     feed = getattr(request.app.state, "tickchart", None)
     await warm_public_quotes(feed)
     rows = feed.market_rows() if feed is not None else []
-    return {"success": True, "source": "TickChart", "count": len(rows), "data": rows}
+    liquidity = feed.session_liquidity_rows() if feed is not None and hasattr(feed, "session_liquidity_rows") else []
+    return {"success": True, "source": "TickChart", "count": len(rows), "data": rows, "liquidity": liquidity}
 
 
 @router.get("/opportunities")

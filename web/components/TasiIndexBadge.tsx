@@ -8,8 +8,8 @@ import { useTasiCorrection } from "@/hooks/useTasiCorrection";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
-import { formatCompact, formatPercent } from "@/lib/liquidity";
-import { marketLiquidityLabel, parseMarketLiquidity, sumMarketLiquidity } from "@/lib/marketLiquidity";
+import { formatPercent } from "@/lib/liquidity";
+import { formatLiquidityAmount, marketLiquidityLabel, parseMarketLiquidity, sumMarketLiquidity } from "@/lib/marketLiquidity";
 import { signedClass } from "@/lib/market-tone";
 import type { ShariahFilter } from "@/lib/shariah";
 import {
@@ -237,17 +237,26 @@ function ResistanceLine({ level }: { level: number }) {
 }
 
 function LiquidityTotal({ total }: { total: number | null }) {
+  const parts = total == null ? null : formatLiquidityAmount(total);
   const label = total == null ? "" : marketLiquidityLabel(total);
   const tone = label === "إيجابي" ? "num-up" : label === "سلبي" ? "num-down" : "text-zinc-200";
   return (
     <div
       data-market-liquidity
-      className="flex w-full min-w-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap rounded-xl border border-zinc-800/80 bg-tape-panel/90 px-2 py-1 text-center"
+      dir="rtl"
+      className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-center gap-x-1 overflow-x-hidden rounded-xl border border-zinc-800/80 bg-tape-panel/90 px-2 py-1 text-center"
     >
       <span className="text-[10px] font-black text-zinc-300">إجمالي السيولة</span>
-      <span dir="ltr" className={`truncate font-mono text-[12px] font-bold ${tone}`}>
-        {total == null ? "—" : formatLiquidity(total)}
-      </span>
+      {parts ? (
+        <>
+          <span dir="ltr" className={`font-mono text-[12px] font-bold tabular-nums ${tone}`}>
+            {parts.amount}
+          </span>
+          <span className={`text-[10px] font-bold ${tone}`}>{parts.unit}</span>
+        </>
+      ) : (
+        <span className="font-mono text-[12px] font-bold text-zinc-200">—</span>
+      )}
       {label ? <span className={`text-[10px] font-bold ${tone}`}>{label}</span> : null}
     </div>
   );
@@ -282,13 +291,6 @@ function useMarketLiquidity(filter: ShariahFilter, enabled: boolean): number | n
     };
   }, [enabled, filter]);
   return total;
-}
-
-function formatLiquidity(total: number): string {
-  if (!(total > 0)) return "—";
-  if (total >= 1_000_000_000) return `${formatCompact(total / 1_000_000_000)} مليار`;
-  if (total >= 1_000_000) return `${formatCompact(total / 1_000_000)} مليون`;
-  return formatCompact(total);
 }
 
 function finiteLevel(value: number | null | undefined): number | null {

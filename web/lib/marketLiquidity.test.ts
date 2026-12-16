@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { MARKET_LIQUIDITY_LINE, marketLiquidityLabel, parseMarketLiquidity, sumMarketLiquidity } from "./marketLiquidity";
+import { MARKET_LIQUIDITY_LINE, formatLiquidityAmount, marketLiquidityLabel, parseMarketLiquidity, sumMarketLiquidity } from "./marketLiquidity";
 
 const rows = parseMarketLiquidity({
   data: [
@@ -20,5 +20,25 @@ assert.equal(marketLiquidityLabel(MARKET_LIQUIDITY_LINE + 1), "إيجابي");
 assert.equal(marketLiquidityLabel(MARKET_LIQUIDITY_LINE), "");
 assert.equal(marketLiquidityLabel(0), "");
 assert.equal(sumMarketLiquidity(rows, "pure") <= total, true);
+
+const fuller = parseMarketLiquidity({
+  liquidity: [
+    { symbol: "1120", name: "الراجحي", session_liquidity: 2_400_000_000, value_traded: 18_000_000 },
+    { symbol: "2222", name: "أرامكو", session_liquidity: 1_800_000_000 },
+    { symbol: "4701", name: "صندوق الخبير للنمو والدخل المتداول", session_liquidity: 900_000_000 },
+    { symbol: "1113", name: "صكوك", session_liquidity: 400_000_000 },
+  ],
+  data: [
+    { symbol: "1120", name: "الراجحي", value_traded: 18_000_000 },
+    { symbol: "1211", name: "معادن", value_traded: 250_000_000 },
+  ],
+});
+assert.equal(sumMarketLiquidity(fuller, "all"), 4_450_000_000);
+
+const millions = formatLiquidityAmount(626_770_000);
+assert.equal(millions?.amount.includes("626.77"), true);
+assert.equal(millions?.unit, "مليون ريال");
+assert.equal(formatLiquidityAmount(4_200_000_000)?.unit, "مليار ريال");
+assert.equal(formatLiquidityAmount(0), null);
 
 console.log("market liquidity ok");

@@ -1152,6 +1152,47 @@ class TickChartFeed:
             )
         return rows
 
+    def session_liquidity_rows(self) -> list[dict[str, Any]]:
+        """One turnover print per loaded symbol for the index total.
+
+        The market row's value_traded stays as published. This list only
+        fills إجمالي السيولة from the fullest same-session figure already on hand.
+        """
+
+        from app.services.session_liquidity import display_session_liquidity
+
+        today = now_riyadh().date().isoformat()
+        in_session = session_phase(now_riyadh()) in {"preopen", "open", "auction"}
+        rows: list[dict[str, Any]] = []
+        for symbol in self._universe_symbols():
+            ticker = str(symbol).strip().upper()
+            if not is_tasi_main_symbol(ticker) or is_prohibited(ticker) or is_unlisted_symbol(ticker):
+                continue
+            stored = self._quotes.get(ticker) or {}
+            name = company_name_for(ticker) or stored.get("name") or ticker
+            sector = sector_for(ticker)
+            if is_debt_instrument(ticker, str(name), sector) or "صندوق" in f"{name} {sector}":
+                continue
+            tape = self._tapes.get(ticker)
+            snap = tape.snapshot() if tape is not None else {}
+            published = stored.get("value_traded")
+            if in_session:
+                live_value = snap.get("session_value")
+                if _json_number(live_value):
+                    published = live_value
+            value = display_session_liquidity(
+                book_value=stored.get("value_traded"),
+                book_day=stored.get("session_date"),
+                tape_value=snap.get("session_value"),
+                published=published,
+                today=today,
+                in_session=in_session,
+            )
+            if value <= 0:
+                continue
+            rows.append({"symbol": ticker, "name": name, "session_liquidity": value})
+        return rows
+
     def preopen_snapshots(self) -> list[dict[str, Any]]:
         """Level-2 book + quote snapshots for the 09:30–10:00 opening auction scanner."""
 

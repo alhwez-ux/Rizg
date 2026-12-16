@@ -1,3 +1,4 @@
+import { formatCompact } from "@/lib/liquidity";
 import { isFundName } from "@/lib/purification";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
@@ -10,22 +11,52 @@ export interface LiquidityPrint {
   value: number | null;
 }
 
-export function parseMarketLiquidity(payload: unknown): LiquidityPrint[] {
-  const body = payload && typeof payload === "object" ? (payload as { data?: unknown }) : {};
-  const data = Array.isArray(body.data) ? body.data : Array.isArray(payload) ? payload : [];
+function readPrints(source: unknown[]): LiquidityPrint[] {
   const prints: LiquidityPrint[] = [];
-  for (const item of data) {
+  for (const item of source) {
     if (!item || typeof item !== "object") continue;
     const raw = item as Record<string, unknown>;
     const symbol = String(raw.symbol ?? "").trim().toUpperCase();
     if (!/^\d{4}$/.test(symbol)) continue;
+    const session = finite(raw.session_liquidity);
     prints.push({
       symbol,
       name: String(raw.name ?? raw.symbol_name ?? ""),
-      value: finite(raw.value_traded ?? raw.value),
+      value: session != null && session > 0 ? session : finite(raw.value_traded ?? raw.value),
     });
   }
   return prints;
+}
+
+export function parseMarketLiquidity(payload: unknown): LiquidityPrint[] {
+  const body = payload && typeof payload === "object" ? (payload as { data?: unknown; liquidity?: unknown }) : {};
+  const data = Array.isArray(body.data) ? body.data : Array.isArray(payload) ? payload : [];
+  const liquidity = Array.isArray(body.liquidity) ? body.liquidity : [];
+  const merged = new Map<string, LiquidityPrint>();
+  for (const row of readPrints(data)) {
+    if (!merged.has(row.symbol)) merged.set(row.symbol, row);
+  }
+  for (const row of readPrints(liquidity)) {
+    const prior = merged.get(row.symbol);
+    if (!prior) {
+      merged.set(row.symbol, row);
+      continue;
+    }
+    const priorValue = prior.value != null && prior.value > 0 ? prior.value : 0;
+    const nextValue = row.value != null && row.value > 0 ? row.value : 0;
+    if (nextValue > priorValue) {
+      merged.set(row.symbol, { symbol: row.symbol, name: prior.name || row.name, value: nextValue });
+    }
+  }
+  return [...merged.values()];
+}
+
+/** Number and unit stay apart so Arabic reads «626.77 مليون ريال», not a reversed mix. */
+export function formatLiquidityAmount(total: number): { amount: string; unit: string } | null {
+  if (!(total > 0) || !Number.isFinite(total)) return null;
+  if (total >= 1_000_000_000) return { amount: formatCompact(total / 1_000_000_000), unit: "مليار ريال" };
+  if (total >= 1_000_000) return { amount: formatCompact(total / 1_000_000), unit: "مليون ريال" };
+  return { amount: formatCompact(total), unit: "ريال" };
 }
 
 /** One print per symbol. Prohibited, unlisted, funds, and debt stay out. */
