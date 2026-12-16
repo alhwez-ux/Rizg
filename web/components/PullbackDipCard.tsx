@@ -1,0 +1,171 @@
+"use client";
+
+import { useMemo, useState } from "react";
+
+import { entryPriceClass } from "@/components/EntryPriceMark";
+import { DataSkeleton } from "@/components/DataSkeleton";
+import { priceToneClass } from "@/components/priceToneClass";
+import { usePullbackDip } from "@/hooks/usePullbackDip";
+import { ar } from "@/lib/ar";
+import { formatPrice } from "@/lib/liquidity";
+import { pullbackPriceTone, type PullbackRow } from "@/lib/pullbackDip";
+import { nextPullbackSort, orderPullbackRows, pullbackKindLabel, type PullbackSort, type PullbackSortColumn } from "@/lib/pullbackTableSort";
+import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { shortCompanyName } from "@/lib/shortCompanyName";
+
+const CELL = "overflow-hidden border border-zinc-600 px-0 py-1 align-middle text-[10px] sm:px-1 sm:text-xs";
+const NUM = `${CELL} whitespace-nowrap font-mono tabular-nums`;
+
+const COLUMNS: { id: PullbackSortColumn; label: string }[] = [
+  { id: "name", label: ar.followedColCompany },
+  { id: "symbol", label: ar.followedColSymbol },
+  { id: "price", label: ar.pullbackLast },
+  { id: "entry", label: ar.pullbackEntry },
+  { id: "stop", label: ar.pullbackStop },
+  { id: "target1", label: ar.pullbackTarget1 },
+  { id: "target2", label: ar.pullbackTarget2 },
+  { id: "kind", label: ar.pullbackKind },
+];
+
+export function PullbackDipCard({
+  shariahFilter = "all",
+  enabled = true,
+  onOpenSymbol,
+}: {
+  shariahFilter?: ShariahFilter;
+  enabled?: boolean;
+  onOpenSymbol?: (company: { symbol: string; name: string }) => void;
+}) {
+  const { payload, rows, loading, error } = usePullbackDip(enabled);
+  const [sort, setSort] = useState<PullbackSort | null>(null);
+  const filtered = useMemo(
+    () => rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
+    [rows, shariahFilter],
+  );
+  const tableRows = useMemo(() => orderPullbackRows(filtered, sort), [filtered, sort]);
+
+  return (
+    <section
+      data-pullback-dip
+      className="min-w-0 max-w-full touch-pan-y overflow-x-hidden rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-4 text-center text-zinc-100 shadow-glow sm:p-6"
+    >
+      <style>{`
+        [data-pullback-table] { width: 100%; max-width: 100%; table-layout: fixed; }
+        [data-pullback-table] th, [data-pullback-table] td { max-width: 0; overflow: hidden; text-align: center; vertical-align: middle; }
+        [data-pullback-table] th button { white-space: normal; }
+      `}</style>
+      <div className="mb-4 border-b border-zinc-800 pb-4">
+        <h2 className="text-xl font-bold text-zinc-50">{ar.pullbackTitle}</h2>
+        <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{payload?.hint || ar.pullbackHint}</p>
+      </div>
+      {error && filtered.length === 0 ? (
+        <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
+      ) : loading && filtered.length === 0 ? (
+        <DataSkeleton kind="table" rows={3} />
+      ) : filtered.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.pullbackEmpty}</p>
+      ) : (
+        <div className="w-full min-w-0 max-w-full overflow-x-hidden">
+          <table data-pullback-table className="w-full max-w-full table-fixed border-collapse text-center">
+            <colgroup>
+              <col className="w-[16%]" />
+              <col className="w-[9%]" />
+              <col className="w-[11%]" />
+              <col className="w-[13%]" />
+              <col className="w-[12%]" />
+              <col className="w-[12%]" />
+              <col className="w-[12%]" />
+              <col className="w-[15%]" />
+            </colgroup>
+            <thead>
+              <tr>
+                {COLUMNS.map((column) => {
+                  const active = sort?.column === column.id ? sort.dir : null;
+                  return (
+                    <th
+                      key={column.id}
+                      aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"}
+                      className="border border-zinc-600 px-0 py-1 align-middle"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSort((current) => nextPullbackSort(current, column.id))}
+                        className={`mx-auto flex w-full min-w-0 max-w-full flex-col items-center justify-center whitespace-normal break-words text-[9px] font-bold leading-tight sm:text-[11px] ${
+                          active ? "text-sky-200" : "text-zinc-300"
+                        }`}
+                      >
+                        <span aria-hidden className="h-2 text-[8px] leading-none text-sky-300">
+                          {active === "asc" ? "▲" : active === "desc" ? "▼" : ""}
+                        </span>
+                        <span>{column.label}</span>
+                      </button>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {tableRows.map((row) => (
+                <PullbackRowView key={row.symbol} row={row} onOpen={onOpenSymbol} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PullbackRowView({
+  row,
+  onOpen,
+}: {
+  row: PullbackRow;
+  onOpen?: (company: { symbol: string; name: string }) => void;
+}) {
+  const tone = pullbackPriceTone(row);
+  const name = shortCompanyName(row.name) || row.name;
+  return (
+    <tr data-pullback-row={row.symbol} className="bg-zinc-950/40">
+      <td className={CELL}>
+        <button
+          type="button"
+          title={row.name}
+          onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
+          className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
+        >
+          {name}
+        </button>
+      </td>
+      <td className={NUM} dir="ltr">
+        {row.symbol}
+      </td>
+      <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`} dir="ltr">
+        {formatPrice(row.lastPrice)}
+      </td>
+      <td className={CELL}>
+        <span
+          data-entry-price
+          dir="ltr"
+          className={`inline-block max-w-full rounded border px-0.5 font-mono text-[9px] font-black tabular-nums leading-tight sm:text-xs ${entryPriceClass}`}
+        >
+          {formatPrice(row.entry)}
+        </span>
+      </td>
+      <td className={`${NUM} followed-down`} dir="ltr">
+        {formatPrice(row.stop)}
+      </td>
+      <td className={`${NUM} followed-up`} dir="ltr">
+        {formatPrice(row.target1)}
+      </td>
+      <td className={`${NUM} followed-up`} dir="ltr">
+        {formatPrice(row.target2)}
+      </td>
+      <td className={CELL}>
+        <span className="whitespace-normal break-words text-[10px] font-bold leading-tight text-sky-100 sm:text-xs">
+          {pullbackKindLabel(row.kind)}
+        </span>
+      </td>
+    </tr>
+  );
+}

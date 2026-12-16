@@ -42,6 +42,7 @@ import { ReversalRadarCard } from "@/components/ReversalRadarCard";
 import { FvgRadarCard } from "@/components/FvgRadarCard";
 import { AmdRadarCard } from "@/components/AmdRadarCard";
 import { BosQualityCard } from "@/components/BosQualityCard";
+import { PullbackDipCard } from "@/components/PullbackDipCard";
 import { RizgStrategyCard } from "@/components/RizgStrategyCard";
 import { DigitalDesk } from "@/components/DigitalDesk";
 import NotificationCenter from "./NotificationCenter";
@@ -86,6 +87,7 @@ type RailId =
   | "fvg"
   | "amd"
   | "bos"
+  | "pullback"
   | "correction"
   | "analysts"
   | "consensus"
@@ -130,6 +132,7 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "fvg", icon: "◇" },
   { id: "amd", icon: "▣" },
   { id: "bos", icon: "⚑" },
+  { id: "pullback", icon: "⤵" },
   { id: "strategy", icon: "◈" },
   { id: "correction", icon: "🔔" },
   { id: "analysts", icon: "👁" },
@@ -171,6 +174,8 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
       return visible.toolAmd;
     case "bos":
       return visible.toolBos;
+    case "pullback":
+      return visible.toolPullback;
     case "strategy":
       return visible.toolStrategy;
     case "correction":
@@ -224,6 +229,8 @@ function railLabel(id: RailId, recoLabel: string): string {
       return ar.railAmd;
     case "bos":
       return ar.railBos;
+    case "pullback":
+      return ar.railPullback;
     case "strategy":
       return "استراتيجية رزق";
     case "correction":
@@ -268,6 +275,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "fvg") return "fvg";
   if (section === "amd") return "amd";
   if (section === "bos") return "bos";
+  if (section === "pullback" || section === "dip") return "pullback";
   if (section === "strategy") return "strategy";
   if (section === "radar" || tab === "radar") return "radar";
   if (section === "flow") return "flow";
@@ -1048,6 +1056,11 @@ function DashboardShell() {
         {!watchOpen && focus === "bos" && visible.toolBos ? (
           <PanelBoundary>
             <BosQualityCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
+          </PanelBoundary>
+        ) : null}
+        {!watchOpen && focus === "pullback" && visible.toolPullback ? (
+          <PanelBoundary>
+            <PullbackDipCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
         ) : null}
         {!watchOpen && focus === "strategy" && visible.toolStrategy ? (
