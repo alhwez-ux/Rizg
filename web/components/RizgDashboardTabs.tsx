@@ -132,7 +132,6 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "fvg", icon: "◇" },
   { id: "amd", icon: "▣" },
   { id: "bos", icon: "⚑" },
-  { id: "pullback", icon: "⤵" },
   { id: "strategy", icon: "◈" },
   { id: "correction", icon: "🔔" },
   { id: "analysts", icon: "👁" },
@@ -147,6 +146,7 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "todayAlerts", icon: "🔔" },
   { id: "portfolio", icon: "💼" },
   { id: "discover", icon: "◎" },
+  { id: "pullback", icon: "⤵" },
 ];
 
 function railShown(id: RailId, visible: VisibilityMap): boolean {
