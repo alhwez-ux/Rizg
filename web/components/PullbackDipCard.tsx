@@ -1,14 +1,23 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { priceToneClass } from "@/components/priceToneClass";
 import { usePullbackDip } from "@/hooks/usePullbackDip";
+import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
-import { pullbackPriceTone, pullbackReadiness, type PullbackReadiness, type PullbackRow } from "@/lib/pullbackDip";
+import {
+  applyPullbackLivePrice,
+  holdPullbackLevels,
+  pullbackPriceTone,
+  pullbackReadiness,
+  type PullbackLevelLock,
+  type PullbackReadiness,
+  type PullbackRow,
+} from "@/lib/pullbackDip";
 import { nextPullbackSort, orderPullbackRows, pullbackKindLabel, type PullbackSort, type PullbackSortColumn } from "@/lib/pullbackTableSort";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
@@ -51,10 +60,27 @@ export function PullbackDipCard({
 }) {
   const { payload, rows, loading, error } = usePullbackDip(enabled);
   const [sort, setSort] = useState<PullbackSort | null>(null);
-  const filtered = useMemo(
-    () => rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
-    [rows, shariahFilter],
+  const [locks, setLocks] = useState<ReadonlyMap<string, PullbackLevelLock>>(() => readPullbackLocks());
+  const symbols = useMemo(() => (enabled ? rows.map((row) => row.symbol) : []), [enabled, rows]);
+  const livePrices = useTapeLastPrices(symbols);
+  const priced = useMemo(
+    () => rows.map((row) => applyPullbackLivePrice(row, livePrices.get(row.symbol))),
+    [livePrices, rows],
   );
+  const quoted = useMemo(() => holdPullbackLevels(locks, priced).rows, [locks, priced]);
+  const filtered = useMemo(
+    () => quoted.filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
+    [quoted, shariahFilter],
+  );
+  useEffect(() => {
+    setLocks((current) => {
+      const next = holdPullbackLevels(current, priced).locks;
+      return samePullbackLocks(current, next) ? current : next;
+    });
+  }, [priced]);
+  useEffect(() => {
+    writePullbackLocks(locks);
+  }, [locks]);
   const tableRows = useMemo(() => orderPullbackRows(filtered, sort), [filtered, sort]);
 
   return (
@@ -197,4 +223,61 @@ function PullbackRowView({
       </td>
     </tr>
   );
+}
+
+const LOCK_KEY = "rizg-pullback-entry-locks";
+
+function readPullbackLocks(): Map<string, PullbackLevelLock> {
+  if (typeof sessionStorage === "undefined") return new Map();
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(LOCK_KEY) || "[]") as unknown;
+    if (!Array.isArray(raw)) return new Map();
+    const locks = new Map<string, PullbackLevelLock>();
+    for (const item of raw) {
+      if (!Array.isArray(item) || item.length !== 2) continue;
+      const [symbol, lock] = item as [unknown, Partial<PullbackLevelLock>];
+      if (typeof symbol !== "string" || !lock || typeof lock.entry !== "number") continue;
+      if (typeof lock.stop !== "number" || typeof lock.target1 !== "number" || typeof lock.target2 !== "number") continue;
+      if (typeof lock.key !== "string") continue;
+      locks.set(symbol, {
+        key: lock.key,
+        entry: lock.entry,
+        stop: lock.stop,
+        target1: lock.target1,
+        target2: lock.target2,
+        invalidated: lock.invalidated === true,
+      });
+    }
+    return locks;
+  } catch {
+    return new Map();
+  }
+}
+
+function writePullbackLocks(locks: ReadonlyMap<string, PullbackLevelLock>) {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.setItem(LOCK_KEY, JSON.stringify([...locks.entries()]));
+  } catch {
+    /* a private browser can keep the lock in memory for this visit */
+  }
+}
+
+function samePullbackLocks(left: ReadonlyMap<string, PullbackLevelLock>, right: ReadonlyMap<string, PullbackLevelLock>): boolean {
+  if (left.size !== right.size) return false;
+  for (const [symbol, lock] of right) {
+    const prior = left.get(symbol);
+    if (
+      !prior ||
+      prior.key !== lock.key ||
+      prior.invalidated !== lock.invalidated ||
+      prior.entry !== lock.entry ||
+      prior.stop !== lock.stop ||
+      prior.target1 !== lock.target1 ||
+      prior.target2 !== lock.target2
+    ) {
+      return false;
+    }
+  }
+  return true;
 }

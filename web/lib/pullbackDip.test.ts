@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { parsePullbackDip, pullbackPriceTone, pullbackReadiness } from "./pullbackDip";
+import { applyPullbackLivePrice, holdPullbackLevels, parsePullbackDip, pullbackPriceTone, pullbackReadiness } from "./pullbackDip";
 import { nextPullbackSort, orderPullbackRows, pullbackKindLabel } from "./pullbackTableSort";
 
 const parsed = parsePullbackDip({
@@ -27,6 +27,52 @@ assert.equal(pullbackReadiness({ lastPrice: 20, entry: 21.2, target1: 23 }), "wa
 assert.equal(pullbackReadiness({ lastPrice: 23, entry: 21.2, target1: 23 }), "target");
 assert.equal(pullbackKindLabel("sweep"), "سحب سيولة");
 assert.equal(pullbackKindLabel("bos"), "كسر هيكل");
+
+const fish = {
+  symbol: "6050",
+  name: "الأسماك",
+  sector: "",
+  status: "entry" as const,
+  kind: "sweep" as const,
+  entry: 52.7,
+  stop: 51.29,
+  target1: 54.45,
+  target2: 61.9,
+  lastPrice: 52.45,
+};
+const liveFish = applyPullbackLivePrice(fish, 52.75);
+assert.equal(liveFish.lastPrice, 52.75);
+assert.equal(liveFish.entry, 52.7);
+assert.equal(liveFish.stop, fish.stop);
+assert.equal(liveFish.target1, fish.target1);
+assert.equal(liveFish.target2, fish.target2);
+assert.equal(pullbackReadiness(fish), "waiting");
+assert.equal(pullbackReadiness(liveFish), "confirmed");
+assert.equal(applyPullbackLivePrice(fish, undefined).lastPrice, 52.45);
+assert.equal(applyPullbackLivePrice(fish, 0).lastPrice, 52.45);
+
+const anchored = { ...fish, entry: 52.45, lastPrice: 52.45 };
+const opened = holdPullbackLevels(new Map(), [anchored]);
+const drifted = { ...fish, entry: 52.6, stop: 51.4, target1: 54.6, target2: 62, lastPrice: 52.6 };
+const held = holdPullbackLevels(opened.locks, [drifted]);
+assert.equal(held.rows[0].entry, 52.45);
+assert.equal(held.rows[0].stop, 51.29);
+assert.equal(held.rows[0].target1, 54.45);
+assert.equal(held.rows[0].target2, 61.9);
+assert.equal(held.rows[0].lastPrice, 52.6);
+assert.equal(pullbackReadiness(held.rows[0]), "confirmed");
+
+const stopped = { ...fish, entry: 51.1, stop: 50.2, target1: 53, target2: 56, lastPrice: 51 };
+const marked = holdPullbackLevels(held.locks, [stopped]);
+assert.equal(marked.rows[0].entry, 52.45);
+assert.equal(marked.locks.get("6050")?.invalidated, true);
+const replaced = holdPullbackLevels(marked.locks, [stopped]);
+assert.equal(replaced.rows[0].entry, 51.1);
+assert.equal(replaced.rows[0].stop, 50.2);
+
+const switched = holdPullbackLevels(held.locks, [{ ...fish, kind: "bos", entry: 53, stop: 51, target1: 55, target2: 58, lastPrice: 53.2 }]);
+assert.equal(switched.rows[0].entry, 53);
+assert.equal(switched.rows[0].kind, "bos");
 
 const ordered = orderPullbackRows(parsed.data, null).map((row) => row.symbol);
 assert.deepEqual(ordered, ["2222", "1211"]);

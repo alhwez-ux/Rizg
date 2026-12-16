@@ -104,3 +104,77 @@ export function pullbackReadiness(row: Pick<PullbackRow, "lastPrice" | "entry" |
   if (tone === "entry") return "confirmed";
   return "waiting";
 }
+
+/** Replace the scanned quote with the shared session price. Entry, stop, and targets stay. */
+export function applyPullbackLivePrice(row: PullbackRow, quote: number | null | undefined): PullbackRow {
+  if (quote == null || !Number.isFinite(quote) || quote <= 0 || quote === row.lastPrice) return row;
+  return { ...row, lastPrice: quote };
+}
+
+export interface PullbackLevelLock {
+  key: string;
+  entry: number;
+  stop: number;
+  target1: number;
+  target2: number;
+  invalidated: boolean;
+}
+
+/** Same symbol and setup type. A live close is not part of the identity. */
+export function pullbackSetupKey(row: Pick<PullbackRow, "symbol" | "kind">): string {
+  return `${row.symbol}:${row.kind}`;
+}
+
+/**
+ * Pin entry, stop, and both targets after the setup is first seen.
+ * A later scan whose close moved does not move them.
+ * A stop-out accepts the next distinct plan. A new setup type locks that plan.
+ */
+export function holdPullbackLevels(
+  previous: ReadonlyMap<string, PullbackLevelLock>,
+  rows: readonly PullbackRow[],
+): { rows: PullbackRow[]; locks: Map<string, PullbackLevelLock> } {
+  const locks = new Map<string, PullbackLevelLock>();
+  const held = rows.map((row) => {
+    const key = pullbackSetupKey(row);
+    const lock = nextPullbackLock(previous.get(row.symbol), row, key, row.lastPrice);
+    locks.set(row.symbol, lock);
+    if (lock.entry === row.entry && lock.stop === row.stop && lock.target1 === row.target1 && lock.target2 === row.target2) {
+      return row;
+    }
+    return { ...row, entry: lock.entry, stop: lock.stop, target1: lock.target1, target2: lock.target2 };
+  });
+  return { rows: held, locks };
+}
+
+function nextPullbackLock(
+  prior: PullbackLevelLock | undefined,
+  row: PullbackRow,
+  key: string,
+  price: number,
+): PullbackLevelLock {
+  if (prior == null || prior.key !== key) return freshPullbackLock(row, key);
+  if (!prior.invalidated && price <= prior.stop) return { ...prior, invalidated: true };
+  if (prior.invalidated && pullbackLevelsDiffer(prior, row)) return freshPullbackLock(row, key);
+  return prior;
+}
+
+function freshPullbackLock(row: PullbackRow, key: string): PullbackLevelLock {
+  return {
+    key,
+    entry: row.entry,
+    stop: row.stop,
+    target1: row.target1,
+    target2: row.target2,
+    invalidated: false,
+  };
+}
+
+function pullbackLevelsDiffer(lock: PullbackLevelLock, row: PullbackRow): boolean {
+  return (
+    Math.abs(lock.entry - row.entry) >= 0.009 ||
+    Math.abs(lock.stop - row.stop) >= 0.009 ||
+    Math.abs(lock.target1 - row.target1) >= 0.009 ||
+    Math.abs(lock.target2 - row.target2) >= 0.009
+  );
+}
