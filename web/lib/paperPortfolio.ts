@@ -78,6 +78,22 @@ export function roundRiyal(value: number): number {
   return rounded === 0 ? 0 : rounded;
 }
 
+/** الأهلي المالية 0.105% plus Tadawul 0.05%. Display only; it does not change quantity or P&L. */
+export const SNB_COMMISSION_RATE = 0.00155;
+export const COMMISSION_VAT = 0.15;
+
+export function buyCommission(amount: number, rate = SNB_COMMISSION_RATE, vat = COMMISSION_VAT): number {
+  if (!(amount > 0) || !(rate > 0)) return 0;
+  const fee = amount * rate;
+  const tax = vat > 0 ? fee * vat : 0;
+  return roundRiyal(fee + tax);
+}
+
+export function buyAmountWithCommission(amount: number, rate = SNB_COMMISSION_RATE, vat = COMMISSION_VAT): number {
+  if (!(amount > 0)) return 0;
+  return roundRiyal(amount + buyCommission(amount, rate, vat));
+}
+
 export function openCost(book: PaperBook): number {
   return roundRiyal(book.positions.reduce((sum, item) => sum + item.qty * item.entryPrice, 0));
 }

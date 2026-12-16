@@ -7,6 +7,8 @@ import {
   applyGiftBuys,
   applyTaggedBuys,
   availableCash,
+  buyAmountWithCommission,
+  buyCommission,
   CATALOGUE_SOURCE,
   closePosition,
   removeClosedTrade,
@@ -404,6 +406,11 @@ const openBalance = planBalancedBudgetBuys({
   openSymbols: ["1120"],
 });
 assert.equal(openBalance.status, "open");
+
+assert.equal(buyCommission(10_000), 17.83);
+assert.equal(buyAmountWithCommission(10_000), 10_017.83);
+assert.equal(buyCommission(10_000, 0.00155, 0), 15.5);
+assert.equal(buyAmountWithCommission(0), 0);
 
 const giftStill = planGiftBuys({ picks, cash: 10_000, allocation: 1_000, openSymbols: [] });
 assert.equal(giftStill.orders[0]?.qty, 12);

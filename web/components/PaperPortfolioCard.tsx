@@ -43,8 +43,11 @@ import {
   planGiftBuys,
   planPercentBuys,
   readAdvisorOrders,
+  buyAmountWithCommission,
+  COMMISSION_VAT,
   roundRiyal,
   sellQuantity,
+  SNB_COMMISSION_RATE,
   STRATEGY_SOURCE,
   totalPnl,
   totalPnlPercent,
@@ -121,6 +124,8 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   const [strategyChosen, setStrategyChosen] = useState<string[]>([]);
   const [strategyBalance, setStrategyBalance] = useState<{ allocated: number; remainder: number; total: number } | null>(null);
   const [sellDraft, setSellDraft] = useState<Record<string, string>>({});
+  const [commissionPct, setCommissionPct] = useState("0.155");
+  const [vatOn, setVatOn] = useState(true);
   const { isConnected } = useConnectionGuard();
   const symbols = useMemo(() => book.positions.map((item) => item.symbol), [book.positions]);
   const catalogue = useMemo(() => {
@@ -271,6 +276,10 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   }, [followed, isConnected, ready, shariahFilter]);
 
   const cash = availableCash(book);
+  const feeRate = readCommissionPercent(commissionPct);
+  const feeVat = vatOn ? COMMISSION_VAT : 0;
+  const grossBook = roundRiyal(book.positions.reduce((sum, item) => sum + item.qty * item.entryPrice, 0));
+  const grossWithFee = book.positions.reduce((sum, item) => sum + buyAmountWithCommission(roundRiyal(item.qty * item.entryPrice), feeRate, feeVat), 0);
   const value = marketValue(book, marks);
   const pnl = totalPnl(book, marks);
   const pnlPct = totalPnlPercent(book, marks);
@@ -921,12 +930,38 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
           >
             {ar.portfolioStrategyBuy}
           </button>
+          <div className="mt-1 flex min-w-0 flex-wrap items-center justify-center gap-1">
+            <label className="flex min-w-0 items-center gap-1 text-[10px] leading-4 text-zinc-400">
+              {ar.portfolioCommission}
+              <input
+                value={commissionPct}
+                onChange={(event) => setCommissionPct(event.target.value)}
+                inputMode="decimal"
+                aria-label={ar.portfolioCommission}
+                dir="ltr"
+                className="w-16 min-w-0 rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-center font-mono text-[11px] text-zinc-100"
+              />
+            </label>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={vatOn}
+              onClick={() => setVatOn((value) => !value)}
+              className={`max-w-full rounded-full border px-2 py-0.5 text-[10px] font-bold leading-4 ${
+                vatOn ? "border-amber-300 bg-amber-700 text-white" : "border-zinc-700 bg-zinc-900 text-zinc-300"
+              }`}
+            >
+              {ar.portfolioCommissionVat}
+            </button>
+          </div>
+          <p className="mt-1 break-words text-[10px] leading-4 text-zinc-500">{ar.portfolioCommissionHint}</p>
           <p className="mt-1 break-words text-[11px] leading-4 text-zinc-500">{ar.portfolioStrategyHint}</p>
           {strategyBalance ? (
-            <div className="mt-1.5 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-zinc-800">
+            <div className="mt-1.5 grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-zinc-800 sm:grid-cols-4">
               <Stat label={ar.portfolioStrategyBudget} value={money(strategyBalance.total)} />
               <Stat label={ar.portfolioStrategyAllocated} value={money(strategyBalance.allocated)} tone={strategyBalance.allocated > 0 ? "up" : "flat"} />
               <Stat label={ar.portfolioStrategyRemainder} value={money(strategyBalance.remainder)} />
+              <Stat label={ar.portfolioBuyWithFee} value={money(buyAmountWithCommission(strategyBalance.allocated, feeRate, feeVat))} accent />
             </div>
           ) : null}
           <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
@@ -1136,6 +1171,12 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
         <section className="min-w-0">
           <h3 className="text-sm font-bold leading-5 text-zinc-100">{ar.portfolioOpen}</h3>
           <p className="text-[11px] leading-4 text-zinc-500">{ar.portfolioSellHint}</p>
+          {book.positions.length ? (
+            <div className="mt-1 grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-zinc-800">
+              <Stat label={ar.portfolioBuyPrice} value={money(grossBook)} />
+              <Stat label={ar.portfolioBuyWithFee} value={money(roundRiyal(grossWithFee))} accent />
+            </div>
+          ) : null}
           {book.positions.length === 0 ? (
             <p className="py-2 text-sm text-zinc-500">{ar.portfolioEmpty}</p>
           ) : (
@@ -1143,17 +1184,18 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
               <div className="mt-1 hidden min-w-0 max-w-full overflow-x-hidden md:block">
                 <table data-portfolio-book className="w-full max-w-full">
                   <colgroup>
-                    <col className="w-[12%]" />
-                    <col className="w-[7%]" />
-                    <col className="w-[9%]" />
-                    <col className="w-[9%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[6%]" />
                     <col className="w-[8%]" />
-                    <col className="w-[8%]" />
-                    <col className="w-[10%]" />
-                    <col className="w-[10%]" />
                     <col className="w-[8%]" />
                     <col className="w-[7%]" />
-                    <col className="w-[12%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[7%]" />
+                    <col className="w-[9%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[7%]" />
+                    <col className="w-[6%]" />
+                    <col className="w-[10%]" />
                   </colgroup>
                   <thead>
                     <tr>
@@ -1163,6 +1205,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                         ar.portfolioGuidance,
                         ar.portfolioBuyPrice,
                         ar.portfolioShares,
+                        ar.portfolioBuyWithFee,
                         ar.portfolioNow,
                         ar.portfolioPnlPct,
                         ar.portfolioPnlAmount,
@@ -1179,6 +1222,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                   <tbody>
                     {book.positions.map((item) => {
                       const view = positionView(item, marks);
+                      const allIn = buyAmountWithCommission(roundRiyal(item.qty * item.entryPrice), feeRate, feeVat);
                       return (
                         <tr key={item.id} className="odd:bg-zinc-900/40">
                           <td>
@@ -1206,6 +1250,9 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                                 {ar.portfolioSellQty} {item.sellQty}
                               </p>
                             ) : null}
+                          </td>
+                          <td dir="ltr" className="font-mono text-[11px] font-bold text-amber-100">
+                            {money(allIn)}
                           </td>
                           <td dir="ltr" className="font-mono text-[11px] font-bold text-zinc-100">
                             {money(view.price)}
@@ -1240,6 +1287,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
               <ul className="mt-1 grid min-w-0 gap-1.5 md:hidden">
                 {book.positions.map((item) => {
                   const view = positionView(item, marks);
+                  const allIn = buyAmountWithCommission(roundRiyal(item.qty * item.entryPrice), feeRate, feeVat);
                   return (
                     <li key={item.id} className="min-w-0 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950">
                       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 border-b border-zinc-800 px-1.5 py-1">
@@ -1252,12 +1300,13 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                       <div className="grid grid-cols-2 gap-px bg-zinc-800">
                         <HoldingCell label={ar.portfolioBuyPrice} value={money(item.entryPrice)} />
                         <HoldingCell label={ar.portfolioShares} value={String(item.qty)} detail={item.sellQty != null ? `${ar.portfolioSellQty} ${item.sellQty}` : undefined} />
+                        <HoldingCell label={ar.portfolioBuyWithFee} value={money(allIn)} />
                         <HoldingCell label={ar.portfolioPnlPct} value={view.pnlPct == null ? "—" : `${money(view.pnlPct)}%`} tone={pnlTone(view.pnlPct)} />
                         <HoldingCell label={ar.portfolioPnlAmount} value={money(view.pnl)} tone={pnlTone(view.pnl)} />
                         <HoldingCell label={ar.portfolioNow} value={money(view.price)} />
                         <HoldingCell label={ar.portfolioTarget} value={item.targetPrice == null ? "—" : money(item.targetPrice)} tone={item.targetPrice == null ? undefined : "pnl-up"} />
                         <HoldingCell label={ar.portfolioStrict} value={item.stopPrice == null ? "—" : money(item.stopPrice)} tone={item.stopPrice == null ? undefined : "pnl-down"} />
-                        <HoldingCell label={ar.portfolioSource} value={item.source} numeric={false} />
+                        <HoldingCell label={ar.portfolioSource} value={item.source} numeric={false} wide />
                       </div>
                       <div className="border-t border-zinc-800 px-1 py-1">
                         <TradeActions
@@ -1600,21 +1649,31 @@ function pnlTone(value: number | null | undefined): string {
   return value > 0 ? "pnl-up" : "pnl-down";
 }
 
+function readCommissionPercent(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return SNB_COMMISSION_RATE;
+  const value = Number(trimmed.replace(/[%٪,\s]/g, ""));
+  if (!Number.isFinite(value) || value < 0) return SNB_COMMISSION_RATE;
+  return value / 100;
+}
+
 function HoldingCell({
   label,
   value,
   detail,
   tone,
   numeric = true,
+  wide = false,
 }: {
   label: string;
   value: string;
   detail?: string;
   tone?: string;
   numeric?: boolean;
+  wide?: boolean;
 }) {
   return (
-    <div data-holding-cell>
+    <div data-holding-cell className={wide ? "col-span-2" : undefined}>
       <p className="text-[9px] leading-3 text-zinc-500">{label}</p>
       <p dir={numeric ? "ltr" : undefined} className={`break-words text-[12px] font-bold leading-4 ${numeric ? "font-mono" : ""} ${tone ?? "text-zinc-100"}`}>
         {value}
