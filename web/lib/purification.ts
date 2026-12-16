@@ -65,6 +65,17 @@ export function dividendBase(shares: number | null, perShare: number | null, tot
   return null;
 }
 
+/** Item 23. Per-share amount for the days held, over a 365-day year. */
+export function holdingDaysPurification(
+  shares: number | null,
+  perSharePurification: number | null,
+  holdingDays: number | null,
+): number | null {
+  if (shares == null || perSharePurification == null || holdingDays == null) return null;
+  if (!(shares > 0) || !(perSharePurification >= 0) || !(holdingDays > 0)) return null;
+  return roundMoney((shares * perSharePurification * holdingDays) / 365);
+}
+
 export function calculatePurification(input: PurificationInput): PurificationResult {
   const percent = input.percent;
   const rate = percent != null && percent >= 0 && percent <= 100 ? percent / 100 : null;

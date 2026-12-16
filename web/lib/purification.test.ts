@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   calculatePurification,
+  holdingDaysPurification,
   dividendBase,
   percentFromStoredRate,
   purificationPercentFor,
@@ -58,5 +59,11 @@ assert.equal(
   calculatePurification({ dividendBase: null, profitBase: null, percent: 0.18, holdingDays: null }).total,
   null,
 );
+
+assert.equal(holdingDaysPurification(1000, 0.05, 365), 50);
+assert.equal(holdingDaysPurification(1000, 0.05, 180), 24.66);
+assert.equal(holdingDaysPurification(200, 0, 365), 0);
+assert.equal(holdingDaysPurification(null, 0.05, 365), null);
+assert.equal(holdingDaysPurification(1000, 0.05, 0), null);
 
 console.log("purification ok");

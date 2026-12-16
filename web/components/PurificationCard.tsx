@@ -8,6 +8,7 @@ import type { ListedCompany } from "@/lib/listedCompanies";
 import {
   calculatePurification,
   dividendBase,
+  holdingDaysPurification,
   purificationPercentFor,
   readAmount,
   searchPurificationCompanies,
@@ -38,6 +39,10 @@ export function PurificationCard({ shariahFilter }: { shariahFilter: ShariahFilt
   const [profit, setProfit] = useState("");
   const [useDays, setUseDays] = useState(false);
   const [days, setDays] = useState("");
+  const [sharePurification, setSharePurification] = useState("");
+
+  const heldDays = readAmount(days);
+  const shareDue = holdingDaysPurification(readAmount(shares), readAmount(sharePurification), heldDays);
 
   const result = useMemo(() => {
     const base = dividendBase(
@@ -75,6 +80,7 @@ export function PurificationCard({ shariahFilter }: { shariahFilter: ShariahFilt
     setProfit("");
     setUseDays(false);
     setDays("");
+    setSharePurification("");
   };
 
   return (
@@ -146,20 +152,66 @@ export function PurificationCard({ shariahFilter }: { shariahFilter: ShariahFilt
             <input type="checkbox" checked={useDays} onChange={(event) => setUseDays(event.target.checked)} />
             {ar.purifyDaysToggle}
           </label>
-          {useDays ? <div className="mt-3"><Field label={ar.purifyDays} value={days} onChange={setDays} /></div> : null}
+        </fieldset>
+
+        <fieldset className="min-w-0 rounded-2xl border border-zinc-800 p-4">
+          <legend className="px-2 text-sm font-bold text-zinc-100">{ar.purifyHoldingDays}</legend>
+          {dividendMode !== "shares" ? (
+            <div className="mb-3">
+              <Field label={ar.purifyShares} value={shares} onChange={setShares} />
+            </div>
+          ) : null}
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <Field label={ar.purifyShareAmount} value={sharePurification} onChange={setSharePurification} />
+            <label className="block min-w-0">
+              <span className="mb-1 block text-[11px] text-zinc-500">{ar.purifyHoldingDays}</span>
+              <div className="flex min-w-0 items-stretch gap-2">
+                <input
+                  value={days}
+                  onChange={(event) => setDays(event.target.value)}
+                  inputMode="numeric"
+                  className={`${fieldClass} min-w-0 flex-1`}
+                  dir="ltr"
+                />
+                <button
+                  type="button"
+                  data-purify-full-year
+                  aria-pressed={heldDays === 365}
+                  onClick={() => setDays("365")}
+                  className={`shrink-0 rounded-xl border px-3 py-1 text-center leading-tight ${
+                    heldDays === 365
+                      ? "border-cyan-300/50 bg-cyan-400/20 text-cyan-50"
+                      : "border-zinc-700 text-zinc-200 hover:bg-zinc-800"
+                  }`}
+                >
+                  <span className="block font-mono text-sm font-black" dir="ltr">
+                    {ar.purifyFullYear}
+                  </span>
+                  <span className="block text-[10px] font-bold">{ar.purifyFullYearCaption}</span>
+                </button>
+              </div>
+            </label>
+          </div>
+          <p className="mt-3 text-sm text-zinc-200">
+            {ar.purifyShareDue}
+            <span className="ms-2 font-mono font-black text-emerald-200" dir="ltr">
+              {money(shareDue)}
+            </span>
+          </p>
         </fieldset>
       </div>
 
       <div className="mt-5 rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-4">
         <p className="text-sm text-emerald-100">{ar.purifyTotal}</p>
         <p className="mt-1 font-mono text-3xl font-black text-emerald-200" dir="ltr">
-          {money(result.total)}
+          {money(result.total ?? shareDue)}
         </p>
         <div className="mt-3 grid gap-1 text-sm text-zinc-200">
           <Line label={ar.purifyDividendLine} value={result.dividendDue} />
           <Line label={ar.purifyProfitLine} value={result.profitDue} />
+          <Line label={ar.purifyShareDue} value={shareDue} />
         </div>
-        {result.total == null ? <p className="mt-2 text-xs text-zinc-400">{ar.purifyEmpty}</p> : null}
+        {result.total == null && shareDue == null ? <p className="mt-2 text-xs text-zinc-400">{ar.purifyEmpty}</p> : null}
         {picked ? <p className="mt-2 text-xs text-zinc-400">{shortCompanyName(picked.name)}</p> : null}
       </div>
 
