@@ -7,6 +7,7 @@ import {
   customProfitPercent,
   observeTarget,
   readCapital,
+  advisorTradeLevels,
   sellPrice,
   sellQuantity,
   type AdvisorCandidate,
@@ -122,5 +123,21 @@ const waiting = observeTarget(undefined, 99, level);
 assert.equal(waiting.armed, true);
 const cross = observeTarget(waiting, 100, level);
 assert.equal(cross.fire, true);
+
+const levels = advisorTradeLevels(80);
+assert.equal(levels?.target, 81.44);
+assert.equal(levels?.stop, 79.04);
+assert.equal(advisorTradeLevels(25)?.target, 25.45);
+assert.equal(advisorTradeLevels(25)?.stop, 24.7);
+assert.equal(advisorTradeLevels(10)?.target, 10.18);
+assert.equal(advisorTradeLevels(10)?.stop, 9.88);
+for (const entry of [0.51, 1.05, 40, 96.4, 7.25]) {
+  const plan = advisorTradeLevels(entry);
+  assert.ok(plan);
+  assert.ok(plan.target > entry && entry > plan.stop && plan.stop > 0);
+  assert.ok((plan.target - entry) / (entry - plan.stop) >= 1.5 - 1e-9);
+}
+assert.equal(advisorTradeLevels(0), null);
+assert.equal(advisorTradeLevels(Number.NaN), null);
 
 console.log("smart advisor ok");

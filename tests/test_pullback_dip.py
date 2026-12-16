@@ -109,3 +109,24 @@ def test_prohibited_fund_unlisted_and_sukuk_stay_out() -> None:
     )
     assert [row["symbol"] for row in rows["data"]] == ["2222"]
     assert rows["data"][0]["kind"] == "sweep"
+    assert rows["data"][0]["last_price"] == 22.1
+    assert rows["data"][0]["entry"] == 21.2
+
+
+def test_shown_session_price_replaces_only_the_displayed_quote() -> None:
+    class Feed:
+        def _shown_price(self, symbol: str) -> float:
+            assert symbol == "2222"
+            return 23.5
+
+    rows = scan_pullback_dip(
+        Feed(),
+        snapshots=[{"symbol": "2222", "name": "أرامكو", "history": _sweep_bars(), "last_price": 22.1}],
+    )
+    assert len(rows["data"]) == 1
+    shown = rows["data"][0]
+    assert shown["last_price"] == 23.5
+    assert shown["entry"] == 21.2
+    assert shown["stop"] == 20.39
+    assert shown["target1"] == 22.4
+    assert shown["target2"] == 25.0

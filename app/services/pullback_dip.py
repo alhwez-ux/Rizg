@@ -387,6 +387,9 @@ def scan_pullback_dip(
         reading = evaluate_pullback(_history_with_today(item.get("history"), item), live_price=_positive(item.get("last_price")))
         if reading is None or symbol in seen:
             continue
+        shown = _shown_session_price(feed, symbol)
+        if shown is not None:
+            reading = {**reading, "last_price": _px(shown)}
         seen.add(symbol)
         data.append({"symbol": symbol, "name": name, "sector": sector, **reading})
     data.sort(key=_row_rank)
@@ -400,6 +403,20 @@ def scan_pullback_dip(
         "count": len(data),
         "data": data[:MAX_ROWS],
     }
+
+
+def _shown_session_price(feed: Any, symbol: str) -> float | None:
+    """Display quote only. Same session price the rest of the board shows. Levels stay put."""
+
+    if feed is None:
+        return None
+    show = getattr(feed, "_shown_price", None)
+    if not callable(show):
+        return None
+    try:
+        return _positive(show(symbol))
+    except Exception:
+        return None
 
 
 def _snapshots(feed: Any) -> list[dict[str, Any]]:

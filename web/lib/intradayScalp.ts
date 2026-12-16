@@ -59,6 +59,69 @@ export function parseIntradayScalps(payload: unknown): IntradayScalpResponse {
   };
 }
 
+export interface ScalpLevelLock {
+  key: string;
+  entry: number;
+  target: number;
+  stop: number;
+  /** The locked plan was stopped out. The next distinct server plan may replace it once. */
+  invalidated: boolean;
+}
+
+export function scalpSetupKey(row: Pick<IntradayScalpRow, "symbol" | "waveCount" | "upWaves" | "downWaves" | "stage">): string {
+  return [row.symbol, row.waveCount, row.upWaves, row.downWaves, row.stage].join(":");
+}
+
+/** Wider session range first. Score stays the published number and is only a tie-break. */
+export function orderScalpByRange(rows: readonly IntradayScalpRow[]): IntradayScalpRow[] {
+  return [...rows].sort((left, right) => right.rangePct - left.rangePct || right.score - left.score || left.symbol.localeCompare(right.symbol));
+}
+
+/**
+ * Keep the entry, target, and stop from the moment a wave is locked.
+ * A later tick or the same wave's refreshed plan does not move them.
+ * A stop-out accepts the next distinct plan once. A new wave locks that plan.
+ */
+export function holdScalpLevels(
+  previous: ReadonlyMap<string, ScalpLevelLock>,
+  rows: readonly IntradayScalpRow[],
+  livePrices?: ReadonlyMap<string, number>,
+): { rows: IntradayScalpRow[]; locks: Map<string, ScalpLevelLock> } {
+  const locks = new Map<string, ScalpLevelLock>();
+  const held = rows.map((row) => {
+    const key = scalpSetupKey(row);
+    const prior = previous.get(row.symbol);
+    const quote = livePrices?.get(row.symbol);
+    const price = quote != null && Number.isFinite(quote) && quote > 0 ? quote : row.lastPrice;
+    const lock = nextScalpLock(prior, row, key, price);
+    locks.set(row.symbol, lock);
+    return { ...row, lastPrice: price, entry: lock.entry, target: lock.target, stop: lock.stop };
+  });
+  return { rows: orderScalpByRange(held), locks };
+}
+
+export function scalpPriceTone(row: Pick<IntradayScalpRow, "lastPrice" | "entry" | "target">): "entry" | "sell" | null {
+  if (!(row.lastPrice > 0) || !(row.entry > 0)) return null;
+  if (row.target > 0 && row.lastPrice >= row.target) return "sell";
+  if (row.lastPrice >= row.entry) return "entry";
+  return null;
+}
+
+function nextScalpLock(prior: ScalpLevelLock | undefined, row: IntradayScalpRow, key: string, price: number): ScalpLevelLock {
+  if (prior == null || prior.key !== key) {
+    return { key, entry: row.entry, target: row.target, stop: row.stop, invalidated: false };
+  }
+  if (!prior.invalidated && price <= prior.stop) return { ...prior, invalidated: true };
+  if (prior.invalidated && scalpLevelsDiffer(prior, row)) {
+    return { key, entry: row.entry, target: row.target, stop: row.stop, invalidated: false };
+  }
+  return prior;
+}
+
+function scalpLevelsDiffer(lock: ScalpLevelLock, row: IntradayScalpRow): boolean {
+  return Math.abs(lock.entry - row.entry) >= 0.009 || Math.abs(lock.target - row.target) >= 0.009 || Math.abs(lock.stop - row.stop) >= 0.009;
+}
+
 export function alignScalpRow(row: IntradayScalpRow, livePrice: number | null | undefined): IntradayScalpRow {
   const live = livePrice != null && Number.isFinite(livePrice) && livePrice > 0 ? livePrice : null;
   if (live == null || !Number.isFinite(row.entry) || row.entry <= 0) return row;

@@ -41,7 +41,7 @@ export function LoginScreen() {
         body: JSON.stringify({ pin }),
       });
       if (!response.ok) {
-        setError(ar.authWrongPin);
+        setError(response.status === 503 ? ar.authSessionFailed : ar.authWrongPin);
         return;
       }
       goHome();
@@ -98,7 +98,7 @@ export function LoginScreen() {
         body: JSON.stringify({ code, pin, confirm }),
       });
       if (!response.ok) {
-        setError(ar.authResetFailed);
+        setError(response.status === 503 ? ar.authSessionFailed : ar.authResetFailed);
         return;
       }
       goHome();

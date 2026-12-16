@@ -25,19 +25,41 @@ export function serializeSessionCookie(token: string, maxAge: number): string {
   return parts.join("; ");
 }
 
-export async function createSessionToken(): Promise<string> {
-  const expires = Date.now() + SESSION_DAYS * 86_400_000;
-  return signValue(`ok.${AUTH_VERSION}.${expires}`);
+export function parseSessionClaims(value: string): { expires: number; epoch: number } | null {
+  const prefix = `ok.${AUTH_VERSION}.`;
+  if (!value.startsWith(prefix)) return null;
+  const parts = value.slice(prefix.length).split(".");
+  if (parts.length !== 1 && parts.length !== 2) return null;
+  const expires = Number(parts[0]);
+  if (!Number.isFinite(expires)) return null;
+  const epoch = parts.length === 2 ? Number(parts[1]) : 0;
+  if (!Number.isInteger(epoch) || epoch < 0) return null;
+  return { expires, epoch };
 }
 
-export async function readSessionToken(token: string | undefined): Promise<boolean> {
-  if (!token) return false;
+export async function issueSessionToken(epoch: number): Promise<string> {
+  const expires = Date.now() + SESSION_DAYS * 86_400_000;
+  const generation = Number.isInteger(epoch) && epoch >= 0 ? epoch : 0;
+  return signValue(`ok.${AUTH_VERSION}.${expires}.${generation}`);
+}
+
+export async function readSessionClaims(
+  token: string | undefined,
+): Promise<{ expires: number; epoch: number } | null> {
+  if (!token) return null;
   const raw = token.trim().replace(/^"|"$/g, "");
   const value = await verifySigned(raw);
-  const prefix = `ok.${AUTH_VERSION}.`;
-  if (!value?.startsWith(prefix)) return false;
-  const expires = Number(value.slice(prefix.length));
-  return Number.isFinite(expires) && expires > Date.now();
+  if (!value) return null;
+  const claims = parseSessionClaims(value);
+  if (!claims || claims.expires <= Date.now()) return null;
+  return claims;
+}
+
+export async function readSessionToken(token: string | undefined, epoch?: number | null): Promise<boolean> {
+  const claims = await readSessionClaims(token);
+  if (!claims) return false;
+  if (epoch == null) return true;
+  return claims.epoch === epoch;
 }
 
 export function sessionCookieFromRequest(cookies: { get(name: string): { value: string } | undefined; getAll(): { name: string; value: string }[] }): string | undefined {

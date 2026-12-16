@@ -1,13 +1,15 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { entryPriceClass } from "@/components/EntryPriceMark";
+import { priceToneClass } from "@/components/priceToneClass";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { useIntradayScalp } from "@/hooks/useIntradayScalp";
 import { ar } from "@/lib/ar";
-import { alignScalpRow, type IntradayScalpRow } from "@/lib/intradayScalp";
+import { holdScalpLevels, scalpPriceTone, type IntradayScalpRow, type ScalpLevelLock } from "@/lib/intradayScalp";
 import { formatPrice } from "@/lib/liquidity";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
@@ -31,13 +33,17 @@ export function IntradayScalpCard({
   );
   const symbols = useMemo(() => scoped.map((row) => row.symbol), [scoped]);
   const livePrices = useTapeLastPrices(symbols);
-  const visible = useMemo(
-    () => scoped.map((row) => alignScalpRow(row, livePrices.get(row.symbol))),
-    [livePrices, scoped],
-  );
+  const [locks, setLocks] = useState<ReadonlyMap<string, ScalpLevelLock>>(() => new Map());
+  const visible = useMemo(() => holdScalpLevels(locks, scoped, livePrices).rows, [livePrices, locks, scoped]);
+  useEffect(() => {
+    setLocks((current) => {
+      const next = holdScalpLevels(current, scoped, livePrices).locks;
+      return sameScalpLocks(current, next) ? current : next;
+    });
+  }, [livePrices, scoped]);
 
   return (
-    <section className="rounded-2xl border border-cyan-500/20 bg-tape-panel/90 p-5 text-zinc-100 shadow-glow sm:p-6">
+    <section data-scalp-board className="min-w-0 max-w-full touch-pan-y overflow-x-hidden rounded-2xl border border-cyan-500/20 bg-tape-panel/90 p-5 text-zinc-100 shadow-glow sm:p-6">
       <div className="mb-5 border-b border-zinc-800 pb-4 text-center">
         <h2 className="text-xl font-bold text-zinc-50">{ar.scalpTitle}</h2>
         <p className="mx-auto mt-1 max-w-2xl text-xs leading-relaxed text-zinc-400">{payload?.hint || ar.scalpHint}</p>
@@ -52,9 +58,9 @@ export function IntradayScalpCard({
           {payload?.sessionPhase && payload.sessionPhase !== "open" ? payload.hint || ar.scalpClosed : ar.scalpEmpty}
         </p>
       ) : (
-        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <div className="grid min-w-0 grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {visible.map((row) => (
-            <article key={row.symbol} className="flex h-full min-w-0 flex-col rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+            <article key={row.symbol} data-scalp-row={row.symbol} className="flex h-full min-w-0 flex-col rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
               <div className="flex items-start justify-between gap-3">
                 <button
                   type="button"
@@ -84,11 +90,15 @@ export function IntradayScalpCard({
                 {" · "}
                 {ar.scalpDownWaves} <span dir="ltr">{row.downWaves}</span>
                 {" · "}
-                {ar.scalpRange} <span dir="ltr">{row.rangePct.toFixed(2)}%</span>
+                {ar.scalpRange}{" "}
+                <span data-scalp-range dir="ltr">
+                  {row.rangePct.toFixed(2)}%
+                </span>
               </p>
+              <ScalpPrice row={row} />
 
-              <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
-                <Level label={ar.scalpEntry} value={formatPrice(row.entry)} />
+              <dl className="mt-4 grid min-w-0 grid-cols-3 gap-2 text-center">
+                <Level label={ar.scalpEntry} value={formatPrice(row.entry)} className={entryPriceClass} />
                 <Level label={ar.scalpTarget} value={formatPrice(row.target)} />
                 <Level label={ar.scalpStop} value={formatPrice(row.stop)} />
               </dl>
@@ -100,11 +110,35 @@ export function IntradayScalpCard({
   );
 }
 
-function Level({ label, value }: { label: string; value: string }) {
+function ScalpPrice({ row }: { row: IntradayScalpRow }) {
+  const tone = scalpPriceTone(row);
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 px-2 py-2">
-      <dt className="text-[11px] text-zinc-500">{label}</dt>
-      <dd className="mt-1 font-mono text-sm font-bold tabular-nums text-zinc-50" dir="ltr">
+    <p
+      data-price-tone={tone ?? "none"}
+      dir="ltr"
+      className={`mt-3 max-w-full rounded-lg px-2 py-1 text-center font-mono text-sm font-bold tabular-nums ${tone ? priceToneClass[tone] : "text-zinc-100"}`}
+    >
+      {formatPrice(row.lastPrice)}
+    </p>
+  );
+}
+
+function sameScalpLocks(left: ReadonlyMap<string, ScalpLevelLock>, right: ReadonlyMap<string, ScalpLevelLock>): boolean {
+  if (left.size !== right.size) return false;
+  for (const [symbol, lock] of right) {
+    const prior = left.get(symbol);
+    if (!prior || prior.key !== lock.key || prior.invalidated !== lock.invalidated || prior.entry !== lock.entry || prior.target !== lock.target || prior.stop !== lock.stop) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function Level({ label, value, className = "" }: { label: string; value: string; className?: string }) {
+  return (
+    <div className={`min-w-0 overflow-hidden rounded-xl border px-1 py-2 ${className || "border-zinc-800 bg-zinc-900/80"}`}>
+      <dt className="break-words text-[10px] leading-tight text-zinc-500 sm:text-[11px]">{label}</dt>
+      <dd className="mt-1 font-mono text-sm font-bold tabular-nums" dir="ltr">
         {value}
       </dd>
     </div>

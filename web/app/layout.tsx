@@ -7,6 +7,7 @@ import { AppUpdateGuard } from "@/components/AppUpdateGuard";
 import { StreamBootstrap } from "@/components/StreamBootstrap";
 import { ConnectionGuardProvider } from "@/hooks/useConnectionGuard";
 import { SESSION_COOKIE } from "@/lib/auth/config";
+import { currentSessionEpoch } from "@/lib/auth/epoch";
 import { CLIENT_BUILD } from "@/lib/auth/public-constants";
 import { readSessionToken } from "@/lib/auth/token";
 import { THEME_BOOTSTRAP } from "@/lib/theme";
@@ -53,7 +54,7 @@ export const revalidate = 0;
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  const authenticated = await readSessionToken(token);
+  const authenticated = await readSessionToken(token, await currentSessionEpoch());
   return (
     <html lang="ar" dir="rtl" data-theme="dark" suppressHydrationWarning>
       <body className={`${cairo.className} min-h-screen antialiased`}>

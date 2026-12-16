@@ -20,12 +20,14 @@ import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
+import { sectorRankForSymbol } from "@/lib/sectorOrder";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { readFiredSurges, SURGE_EVENT } from "@/lib/surgeSession";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
 import { classifyRankingRows, type FinancialGrade } from "@/lib/rankingGrade";
+import { FOLLOWED_SOURCE, storeAnotherLot } from "@/lib/paperPortfolio";
 import { isTasiLiveSession } from "@/lib/tasiClock";
 
 export interface FollowedCompany {
@@ -323,6 +325,7 @@ function FollowedStockRow({
   useEffect(() => {
     onMetrics(company.symbol, { grade, change: changePercent, ichimoku, guidance });
   }, [changePercent, company.symbol, grade, guidance, ichimoku, onMetrics]);
+  const namePress = useRef(0);
   const priceTone = percentTone(changePercent);
   const changeTone = priceTone;
   const rowMark = surge ? "surge" : guidance === GUIDANCE_WATCH ? "watch" : undefined;
@@ -346,54 +349,71 @@ function FollowedStockRow({
       }}
       className="cursor-pointer transition hover:bg-sky-500/10 focus-visible:bg-sky-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
     >
-      <td className={CELL}>
+      <td
+        className={CELL}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (swiped()) return;
+          const now = Date.now();
+          if (now - namePress.current <= 450) {
+            namePress.current = 0;
+            if (currentPrice != null) storeAnotherLot({ symbol: company.symbol, name, price: currentPrice }, null, FOLLOWED_SOURCE);
+            return;
+          }
+          namePress.current = now;
+          window.setTimeout(() => {
+            if (namePress.current !== now) return;
+            openRow();
+          }, 460);
+        }}
+      >
         <span className="inline-flex max-w-full items-center justify-center gap-1">
-            {onAdd ? (
-              <button
-                type="button"
-                data-followed-add={company.symbol}
-                data-add-placement={addPlacement}
-                aria-label={`${ar.catalogueAddWatch} ${name}`}
-                title={ar.catalogueAddWatch}
-                onClick={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onAdd({ symbol: company.symbol, name });
-                }}
-                onDoubleClick={(event) => event.stopPropagation()}
-                onKeyDown={(event) => event.stopPropagation()}
-                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-emerald-300/80 bg-emerald-500/25 text-[15px] font-black leading-none text-emerald-50"
-              >
-                +
-              </button>
-            ) : null}
-            {inlineRemove ? (
-              <button
-                type="button"
-                data-followed-inline-remove={company.symbol}
-                aria-label={`${ar.followedRemove} ${name}`}
-                title={ar.followedRemove}
-                onClick={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onRemove(company.symbol);
-                }}
-                onDoubleClick={(event) => event.stopPropagation()}
-                onKeyDown={(event) => event.stopPropagation()}
-                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-rose-300/80 bg-rose-500/25 text-[16px] font-black leading-none text-rose-50"
-              >
-                -
-              </button>
-            ) : null}
-            <span
-              data-company-mark={rowMark}
-              data-name-locked={company.nameLocked ? "1" : undefined}
-              className={`min-w-0 text-[12px] font-bold text-zinc-50 ${company.nameLocked ? "break-words" : ""}`}
-              title={name}
+          {onAdd ? (
+            <button
+              type="button"
+              data-followed-add={company.symbol}
+              data-add-placement={addPlacement}
+              aria-label={`${ar.catalogueAddWatch} ${name}`}
+              title={ar.catalogueAddWatch}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onAdd({ symbol: company.symbol, name });
+              }}
+              onDoubleClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => event.stopPropagation()}
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-emerald-300/80 bg-emerald-500/25 text-[15px] font-black leading-none text-emerald-50"
             >
-              {name}
-            </span>
+              +
+            </button>
+          ) : null}
+          {inlineRemove ? (
+            <button
+              type="button"
+              data-followed-inline-remove={company.symbol}
+              aria-label={`${ar.followedRemove} ${name}`}
+              title={ar.followedRemove}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onRemove(company.symbol);
+              }}
+              onDoubleClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => event.stopPropagation()}
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-rose-300/80 bg-rose-500/25 text-[16px] font-black leading-none text-rose-50"
+            >
+              -
+            </button>
+          ) : null}
+          <span
+            data-company-mark={rowMark}
+            data-name-locked={company.nameLocked ? "1" : undefined}
+            className={`min-w-0 text-[12px] font-bold text-zinc-50 ${company.nameLocked ? "break-words" : ""}`}
+            title={company.nameLocked ? name : ar.portfolioDoubleAdd}
+          >
+            {name}
           </span>
+        </span>
       </td>
       <Cell>
         <GradeMark grade={grade} />
@@ -461,12 +481,14 @@ function SortHeader({
   column,
   sort,
   onSort,
+  title,
   mobileLabel,
 }: {
   label: string;
   column: FollowedSortColumn;
   sort: FollowedSort | null;
   onSort: (column: FollowedSortColumn) => void;
+  title?: string;
   mobileLabel?: string;
 }) {
   const dir = sort?.column === column ? sort.dir : null;
@@ -474,6 +496,7 @@ function SortHeader({
     <th className={CELL} aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"} data-sort-column={column}>
       <button
         type="button"
+        title={title}
         onClick={(event) => {
           event.stopPropagation();
           onSort(column);
@@ -492,26 +515,41 @@ function SortHeader({
   );
 }
 
+function metricsForSort(symbol: string, metrics: FollowedSortMetrics | undefined): FollowedSortMetrics {
+  return {
+    grade: metrics?.grade ?? null,
+    change: metrics?.change ?? null,
+    ichimoku: metrics?.ichimoku ?? null,
+    guidance: metrics?.guidance ?? null,
+    sectorRank: sectorRankForSymbol(symbol),
+  };
+}
+
 export function FollowedStocksBoard({
   companies,
   emptyLabel,
   onOpen,
   onRemove,
+  onRemoveAll,
   onAdd,
   addPlacement = "always",
   mobileColumns = "followed",
   pace = false,
+  sectorSort = false,
 }: {
   companies: FollowedCompany[];
   emptyLabel: string;
   onOpen: (company: { symbol: string; name: string }) => void;
   onRemove: (symbol: string) => void;
+  onRemoveAll?: () => void;
   onAdd?: (company: { symbol: string; name: string }) => void;
   /** Desktop followed rows hide the button. Catalogue rows keep it in the company cell. */
   addPlacement?: "always" | "mobile";
   /** Phone tables use a different column set. Desktop always shows the full table. */
   mobileColumns?: "catalogue" | "followed";
   pace?: boolean;
+  /** Company-column click sorts every row by the Tadawul sector sequence. */
+  sectorSort?: boolean;
 }) {
   const [sessionLive, setSessionLive] = useState(() => isTasiLiveSession());
   const [gridLines, toggleGridLines] = useGridLines();
@@ -523,6 +561,7 @@ export function FollowedStocksBoard({
   }, []);
   const closeHeader = sessionLive ? ar.followedLive : ar.followedColClose;
   const [sort, setSort] = useState<FollowedSort | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const metricsRef = useRef(new Map<string, FollowedSortMetrics>());
   const [metricVersion, setMetricVersion] = useState(0);
   const frame = useRef(0);
@@ -553,8 +592,8 @@ export function FollowedStocksBoard({
       const compared = compareFollowedMetrics(
         sort.column,
         sort.dir,
-        metricsRef.current.get(left.company.symbol.trim().toUpperCase()),
-        metricsRef.current.get(right.company.symbol.trim().toUpperCase()),
+        metricsForSort(left.company.symbol, metricsRef.current.get(left.company.symbol.trim().toUpperCase())),
+        metricsForSort(right.company.symbol, metricsRef.current.get(right.company.symbol.trim().toUpperCase())),
       );
       return compared || left.index - right.index;
     });
@@ -587,6 +626,35 @@ export function FollowedStocksBoard({
         <p className="text-center text-sm text-zinc-500">{emptyLabel}</p>
       ) : (
         <div className="w-full min-w-0 max-w-full overflow-x-hidden">
+          {confirmClear && onRemoveAll ? (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+              <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-label={ar.followedRemoveAllAsk}
+                className="flex max-w-sm flex-wrap items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-950 px-4 py-3 text-center shadow-lg"
+              >
+                <p className="w-full text-[14px] font-bold text-rose-100">{ar.followedRemoveAllAsk}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmClear(false);
+                    onRemoveAll();
+                  }}
+                  className="rounded-full bg-rose-600 px-3 py-1 text-[12px] font-bold text-white"
+                >
+                  {ar.followedRemoveAllYes}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  className="rounded-full border border-zinc-600 px-3 py-1 text-[12px] font-bold text-zinc-200"
+                >
+                  {ar.followedRemoveAllNo}
+                </button>
+              </div>
+            </div>
+          ) : null}
           <table
             className="w-full min-w-0 max-w-full table-fixed border-collapse text-center"
             onClick={(event) => {
@@ -612,10 +680,21 @@ export function FollowedStocksBoard({
             </colgroup>
             <thead>
               <tr className="text-[11px] font-bold text-zinc-300">
-                <th className={CELL}>
-                  <span data-col-desktop>{ar.followedColCompany}</span>
-                  <span data-col-mobile>{ar.mobileColCompanies}</span>
-                </th>
+                {sectorSort ? (
+                  <SortHeader
+                    label={ar.followedColCompany}
+                    column="sector"
+                    sort={sort}
+                    onSort={toggleSort}
+                    title={ar.followedSortSector}
+                    mobileLabel={ar.mobileColCompanies}
+                  />
+                ) : (
+                  <th className={CELL}>
+                    <span data-col-desktop>{ar.followedColCompany}</span>
+                    <span data-col-mobile>{ar.mobileColCompanies}</span>
+                  </th>
+                )}
                 <SortHeader label={ar.followedColGrade} column="grade" sort={sort} onSort={toggleSort} />
                 <th className={CELL}>
                   <span data-col-desktop>{ar.followedColSymbol}</span>
@@ -637,7 +716,28 @@ export function FollowedStocksBoard({
                   {ar.mobileColTrend}
                 </th>
                 <SortHeader label={ar.followedColDirection} column="guidance" sort={sort} onSort={toggleSort} />
-                <th className={CELL}>{ar.followedRemove}</th>
+                <th className={CELL}>
+                  {onRemoveAll ? (
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      onPointerDown={(event) => {
+                        event.stopPropagation();
+                        setConfirmClear(true);
+                      }}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setConfirmClear(true);
+                      }}
+                      className="w-full min-w-0 cursor-pointer whitespace-normal rounded-md border border-rose-400/80 bg-rose-600/30 px-0.5 py-1 text-center text-[11px] font-bold leading-4 text-rose-50"
+                    >
+                      {ar.followedRemoveAll}
+                    </button>
+                  ) : (
+                    ar.followedRemove
+                  )}
+                </th>
               </tr>
             </thead>
             <tbody>

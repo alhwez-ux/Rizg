@@ -39,7 +39,7 @@ export function PinDock() {
         body: JSON.stringify({ pin }),
       });
       if (!response.ok) {
-        setError(ar.authWrongPin);
+        setError(response.status === 503 ? ar.authSessionFailed : ar.authWrongPin);
         return;
       }
       const url = new URL(window.location.href);

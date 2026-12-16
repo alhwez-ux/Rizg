@@ -5,3 +5,4 @@ tsconfig.tsbuildinfo
 .env.production
 .env*.local
 prisma/.env
+.env*

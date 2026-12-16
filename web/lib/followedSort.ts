@@ -8,7 +8,7 @@ import {
   type FollowedGuidance,
 } from "@/lib/followedGuidance";
 
-export type FollowedSortColumn = "grade" | "change" | "ichimoku" | "guidance";
+export type FollowedSortColumn = "grade" | "change" | "ichimoku" | "guidance" | "sector";
 export type FollowedSortDir = "asc" | "desc";
 
 export interface FollowedSort {
@@ -21,6 +21,8 @@ export interface FollowedSortMetrics {
   change: number | null;
   ichimoku: "up" | "range" | "down" | null;
   guidance: FollowedGuidance | null;
+  /** Tadawul sector sequence. Missing names stay at the bottom in either direction. */
+  sectorRank?: number | null;
 }
 
 const GRADE_RANK: Record<FinancialGrade, number> = { A: 0, B: 1, C: 2, D: 3, E: 4 };
@@ -44,6 +46,10 @@ function rankOf(column: FollowedSortColumn, metrics: FollowedSortMetrics | undef
   if (column === "grade") return metrics.grade == null ? null : GRADE_RANK[metrics.grade];
   if (column === "change") return metrics.change == null || !Number.isFinite(metrics.change) ? null : metrics.change;
   if (column === "ichimoku") return metrics.ichimoku == null ? null : ICHIMOKU_RANK[metrics.ichimoku];
+  if (column === "sector") {
+    const rank = metrics.sectorRank;
+    return rank == null || !Number.isFinite(rank) ? null : rank;
+  }
   return metrics.guidance == null ? null : GUIDANCE_RANK[metrics.guidance];
 }
 

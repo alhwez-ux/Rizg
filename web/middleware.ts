@@ -3,6 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { CLIENT_BUILD, SESSION_COOKIE } from "@/lib/auth/config";
 import { readSessionToken, sessionCookieFromRequest } from "@/lib/auth/token";
 
+const EPOCH_CACHE_MS = 2_500;
+let epochCache: { epoch: number; at: number } | null = null;
+
 const PUBLIC_PATHS = ["/login", "/api/auth", "/api/version", "/sw.js", "/version.json"];
 const STALE_COOKIES = [
   "rizg_session",
@@ -35,6 +38,29 @@ function withNoStore(response: NextResponse, auth: string): NextResponse {
   return response;
 }
 
+async function sessionEpoch(request: NextRequest): Promise<number | null> {
+  const now = Date.now();
+  if (epochCache && now - epochCache.at < EPOCH_CACHE_MS) return epochCache.epoch;
+  const url = request.nextUrl.clone();
+  url.pathname = "/api/auth/epoch";
+  url.search = "";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2_500);
+  try {
+    const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+    if (!response.ok) return epochCache?.epoch ?? null;
+    const body = (await response.json()) as { epoch?: unknown };
+    const epoch = body.epoch;
+    if (typeof epoch !== "number" || !Number.isInteger(epoch) || epoch < 0) return epochCache?.epoch ?? null;
+    epochCache = { epoch, at: now };
+    return epoch;
+  } catch {
+    return epochCache?.epoch ?? null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function clearStale(request: NextRequest, response: NextResponse): void {
   for (const name of STALE_COOKIES) {
     if (name !== SESSION_COOKIE && request.cookies.has(name)) {
@@ -60,7 +86,7 @@ export async function middleware(request: NextRequest) {
   }
 
   const token = sessionCookieFromRequest(request.cookies);
-  const ok = await readSessionToken(token);
+  const ok = await readSessionToken(token, await sessionEpoch(request));
   if (ok) {
     return withNoStore(NextResponse.next(), "ok");
   }

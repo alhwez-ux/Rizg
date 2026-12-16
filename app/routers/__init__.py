@@ -1,10 +1,11 @@
 from fastapi import APIRouter
 
-from app.routers import alerts, analysts, amd_radar, analyze, bos_quality, compliance, connection, correction_radar, fvg_radar, health, liquidity, liquidity_hunt, market, opportunities, preopen, pullback_dip, quotes, radar, recovery, reversal_radar, screener, smart_money, tasi_forecast, tickchart, watchlist, ws
+from app.routers import alerts, analysts, amd_radar, analyze, bos_quality, compliance, connection, correction_radar, fvg_radar, health, liquidity, liquidity_hunt, market, opportunities, preopen, pullback_dip, quotes, radar, recovery, reversal_radar, screener, session_gate, smart_money, tasi_forecast, tickchart, watchlist, ws
 
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(connection.router)
+api_router.include_router(session_gate.router)
 api_router.include_router(quotes.router)
 api_router.include_router(liquidity.router)
 api_router.include_router(alerts.router)

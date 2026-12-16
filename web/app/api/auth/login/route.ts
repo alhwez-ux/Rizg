@@ -15,6 +15,10 @@ export async function POST(request: Request) {
   if (!(await verifyPin(pin))) {
     return NextResponse.json({ message: "wrong_pin" }, { status: 401 });
   }
-  const token = await createSessionToken();
-  return applySessionCookie(NextResponse.json({ ok: true }), token);
+  try {
+    const token = await createSessionToken();
+    return applySessionCookie(NextResponse.json({ ok: true }), token);
+  } catch {
+    return NextResponse.json({ message: "session_unavailable" }, { status: 503 });
+  }
 }

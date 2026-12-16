@@ -53,6 +53,58 @@ function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+function cents(value: number, mode: "up" | "down"): number {
+  const scaled = Number((value * 100).toFixed(6));
+  const rounded = mode === "up" ? Math.ceil(scaled - 1e-9) : Math.floor(scaled + 1e-9);
+  return rounded / 100;
+}
+
+/** Reward floor used by the advisor's short reading before a target is published. */
+export const ADVISOR_MIN_REWARD = 1.5;
+
+/**
+ * First target and stop for one long entry.
+ * This is the advisor geometry when Rizg has not published a plan:
+ * span defaults to 1.2% of entry, the target is at least 1.5× that risk
+ * (and inside the 1.5%–3% band), and the stop sits one span under entry.
+ */
+export function advisorTradeLevels(entry: number): { target: number; stop: number } | null {
+  if (!Number.isFinite(entry) || entry <= 0) return null;
+  const price = round2(entry);
+  if (!(price > 0)) return null;
+  const span = price * 0.012;
+  const volatility = span / price;
+  const targetPct =
+    volatility <= 0.01 ? 0.015 : volatility >= 0.03 ? 0.03 : 0.015 + (volatility - 0.01) * 0.75;
+  let target = price + Math.max(span * 1.5, price * targetPct);
+  let stop = price - Math.max(span, price * 0.008);
+  if (!(stop > 0)) stop = price * 0.98;
+  if (stop >= price) stop = price * 0.985;
+  if (target <= price) target = price * (1 + targetPct);
+  const risk = price - stop;
+  if (risk > 0) {
+    const needed = price + ADVISOR_MIN_REWARD * risk;
+    if (target < needed) target = Math.min(needed, Math.max(target, price * 1.08));
+  }
+  if (target <= price) target = price * 1.015;
+  if (!(target > price && price > stop && stop > 0)) {
+    target = price * 1.02;
+    stop = price * 0.985;
+  }
+  let targetPrice = cents(target, "up");
+  let stopPrice = cents(stop, "down");
+  if (!(stopPrice > 0) || stopPrice >= price) stopPrice = cents(price - 0.01, "down");
+  if (targetPrice <= price) targetPrice = cents(price + 0.01, "up");
+  const roundedRisk = price - stopPrice;
+  if (roundedRisk > 0 && targetPrice < price + ADVISOR_MIN_REWARD * roundedRisk) {
+    const needed = price + ADVISOR_MIN_REWARD * roundedRisk;
+    const lifted = Math.min(needed, Math.max(target, price * 1.08));
+    targetPrice = cents(lifted, "up");
+  }
+  if (!(targetPrice > price && price > stopPrice && stopPrice > 0)) return null;
+  return { target: round2(targetPrice), stop: round2(stopPrice) };
+}
+
 function latinNumber(raw: string): string {
   return raw
     .replace(/[٠-٩]/g, (digit) => String(ARABIC_DIGITS.indexOf(digit)))

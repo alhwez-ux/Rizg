@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 
 import {
   anotherLot,
+  buyExactShares,
+  fillExactShares,
   applyAdvisorBuys,
   applyAutoExits,
   applyGiftBuys,
@@ -285,6 +287,29 @@ const catalogueFund = anotherLot(
 assert.equal(catalogueFund.status, "none");
 const catalogueSukuk = anotherLot(emptyBook(10_000), { symbol: "1120", name: "صكوك الراجحي", price: 80 }, 800, CATALOGUE_SOURCE);
 assert.equal(catalogueSukuk.status, "none");
+
+const exactShares = buyExactShares(emptyBook(10_000), { symbol: "1120", name: "الراجحي", price: 80 }, 5, CATALOGUE_SOURCE);
+assert.equal(exactShares.status, "ok");
+assert.equal(exactShares.book.positions[0]?.qty, 5);
+assert.equal(exactShares.book.positions[0]?.entryPrice, 80);
+assert.equal(availableCash(exactShares.book), 10_000 - 400);
+assert.equal(buyExactShares(emptyBook(300), { symbol: "1120", name: "الراجحي", price: 80 }, 5, CATALOGUE_SOURCE).status, "cash");
+assert.equal(buyExactShares(emptyBook(10_000), { symbol: "1120", name: "الراجحي", price: 80 }, 0, CATALOGUE_SOURCE).status, "none");
+assert.equal(buyExactShares(emptyBook(10_000), { symbol: "4701", name: "صندوق الخبير للنمو والدخل المتداول", price: 10 }, 5, CATALOGUE_SOURCE).status, "none");
+assert.equal(buyExactShares(emptyBook(10_000), { symbol: "1113", name: "صكوك", price: 20 }, 5, CATALOGUE_SOURCE).status, "none");
+const exactMany = fillExactShares(
+  emptyBook(1_000),
+  [
+    { symbol: "1120", name: "الراجحي", price: 80 },
+    { symbol: "2222", name: "أرامكو", price: 25 },
+  ],
+  10,
+  CATALOGUE_SOURCE,
+);
+assert.equal(exactMany.status, "ok");
+assert.equal(exactMany.orders.length, 1);
+assert.equal(exactMany.orders[0]?.symbol, "1120");
+assert.equal(exactMany.orders[0]?.qty, 10);
 
 const partialSale = sellQuantity(catalogueLot.book, catalogueLot.book.positions[0]!.id, 90, 4, new Date("2026-12-10T12:00:00Z"));
 assert.equal(partialSale.status, "ok");

@@ -525,6 +525,59 @@ export function anotherLot(
   return { book: applyTaggedBuys(book, plan.orders, source, now), status: "ok" };
 }
 
+/** Buy an exact share count from search. Leaves planGiftBuys and anotherLot unchanged. */
+export function buyExactShares(
+  book: PaperBook,
+  pick: GiftBuyPick,
+  qty: number,
+  source: string,
+  now = new Date(),
+): { book: PaperBook; status: GiftBuyStatus } {
+  const shares = Math.floor(qty);
+  if (!tradableName(pick.symbol, pick.name) || !(pick.price > 0) || !(shares >= 1)) return { book, status: "none" };
+  const cost = roundRiyal(shares * pick.price);
+  if (!(cost > 0) || cost > availableCash(book)) return { book, status: "cash" };
+  return {
+    book: applyTaggedBuys(
+      book,
+      [{ symbol: pick.symbol.trim().toUpperCase(), name: pick.name, qty: shares, price: pick.price, cost }],
+      source,
+      now,
+    ),
+    status: "ok",
+  };
+}
+
+export function fillExactShares(
+  book: PaperBook,
+  picks: GiftBuyPick[],
+  qty: number,
+  source: string,
+  now = new Date(),
+): { orders: PlannedGiftBuy[]; status: GiftBuyStatus } {
+  let next = book;
+  const orders: PlannedGiftBuy[] = [];
+  let blocked: GiftBuyStatus = "none";
+  for (const pick of picks) {
+    const added = buyExactShares(next, pick, qty, source, now);
+    if (added.status !== "ok") {
+      if (added.status === "cash" || blocked !== "cash") blocked = added.status;
+      continue;
+    }
+    const position = added.book.positions[0];
+    if (!position) continue;
+    orders.push({
+      symbol: position.symbol,
+      name: position.name,
+      qty: position.qty,
+      price: position.entryPrice,
+      cost: roundRiyal(position.qty * position.entryPrice),
+    });
+    next = added.book;
+  }
+  return { orders, status: orders.length > 0 ? "ok" : blocked };
+}
+
 export function readStoredBook(): PaperBook {
   if (typeof window === "undefined") return emptyBook();
   try {

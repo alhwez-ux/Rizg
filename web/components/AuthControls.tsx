@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 
 import { ar } from "@/lib/ar";
+import { connectionClientId, releaseConnection } from "@/lib/connectionGuard";
 import { PIN_MAX_LENGTH } from "@/lib/auth/public-constants";
 import { haltAllStreams } from "@/lib/streamGuard";
 
@@ -12,16 +13,33 @@ export function AuthControls({ showPassword = true, showLogout = true }: { showP
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   const logout = async () => {
-    haltAllStreams();
+    if (leaving) return;
+    setLeaving(true);
+    setLogoutError(null);
     try {
-      await fetch("/api/auth/logout", { method: "POST", cache: "no-store", keepalive: true });
+      const response = await fetch("/api/auth/logout", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "include",
+      });
+      if (!response.ok) {
+        setLogoutError(ar.authLogoutFailed);
+        setLeaving(false);
+        return;
+      }
     } catch {
-      /* The cookie is cleared when the request is accepted. Leave either way. */
+      setLogoutError(ar.authLogoutFailed);
+      setLeaving(false);
+      return;
     }
+    releaseConnection(connectionClientId());
+    haltAllStreams();
     window.location.replace("/login");
   };
 
@@ -72,12 +90,22 @@ export function AuthControls({ showPassword = true, showLogout = true }: { showP
         onClick={() => {
           void logout();
         }}
+        disabled={leaving}
         title={ar.authLogout}
-        className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-zinc-700 text-zinc-300 hover:border-rose-400 hover:text-rose-300"
+        className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-zinc-700 text-zinc-300 hover:border-rose-400 hover:text-rose-300 disabled:opacity-50"
       >
         <span className="sr-only">{ar.authLogout}</span>
         <LogoutIcon />
       </button>
+      ) : null}
+
+      {logoutError ? (
+        <p
+          role="alert"
+          className="fixed start-3 top-16 z-40 max-w-xs rounded-xl border border-rose-500/40 bg-zinc-950 px-3 py-2 text-sm text-rose-200"
+        >
+          {logoutError}
+        </p>
       ) : null}
 
       {open ? (

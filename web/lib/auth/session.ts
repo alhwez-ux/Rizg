@@ -1,13 +1,20 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
+import { currentSessionEpoch } from "./epoch";
 import { SESSION_COOKIE, SESSION_DAYS } from "./config";
 import {
-  createSessionToken,
+  issueSessionToken,
   sessionCookieOptions,
 } from "./token";
 
-export { createSessionToken, readSessionToken, sessionCookieOptions, serializeSessionCookie } from "./token";
+export { readSessionToken, sessionCookieOptions, serializeSessionCookie } from "./token";
+
+export async function createSessionToken(): Promise<string> {
+  const epoch = await currentSessionEpoch({ fresh: true, timeoutMs: 8_000 });
+  if (epoch == null) throw new Error("session_epoch_unavailable");
+  return issueSessionToken(epoch);
+}
 
 export function applySessionCookie(response: NextResponse, token: string): NextResponse {
   response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(SESSION_DAYS * 86_400));

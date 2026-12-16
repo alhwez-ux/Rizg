@@ -17,6 +17,8 @@ import { followedGuidance, GUIDANCE_SAFE_ENTRY, type GuidanceReading } from "@/l
 import { fetchLiveRadar } from "@/lib/liveRadar";
 import {
   anotherLot,
+  buyExactShares,
+  fillExactShares,
   applyAdvisorBuys,
   applyAutoExits,
   applyGiftBuys,
@@ -119,6 +121,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   const [advisorRows, setAdvisorRows] = useState<AdvisorBuyOrder[]>([]);
   const [safeRows, setSafeRows] = useState<GiftBuyPick[]>([]);
   const [catalogueQuery, setCatalogueQuery] = useState("");
+  const [shareQty, setShareQty] = useState("");
   const [catalogueChosen, setCatalogueChosen] = useState<string[]>([]);
   const [catalogueTick, setCatalogueTick] = useState(0);
   const [strategyRows, setStrategyRows] = useState<BalancedPick[]>([]);
@@ -714,6 +717,11 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
 
   const buyCatalogue = async () => {
     setNote("");
+    const shares = readShareCount(shareQty);
+    if (shares === "bad") {
+      setNote(ar.portfolioShareBad);
+      return;
+    }
     const pool = catalogue.filter((item) => catalogueChosen.includes(item.symbol));
     if (pool.length === 0) {
       setNote(ar.portfolioCataloguePick);
@@ -728,6 +736,16 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
       }
       if (priced.length === 0) {
         setNote(ar.portfolioCataloguePrice);
+        return;
+      }
+      if (typeof shares === "number") {
+        const bought = fillExactShares(book, priced, shares, CATALOGUE_SOURCE);
+        if (bought.orders.length === 0) setNote(bought.status === "cash" ? ar.portfolioCatalogueCash : ar.portfolioCataloguePick);
+        else {
+          setBook((current) => applyTaggedBuys(current, bought.orders, CATALOGUE_SOURCE));
+          setNote(`${ar.portfolioCatalogueOk} ${bought.orders.length}`);
+          setCatalogueChosen([]);
+        }
         return;
       }
       const typed = Number(allocation.replace(/,/g, ""));
@@ -751,6 +769,11 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
 
   const buyCatalogueOne = async (symbol: string) => {
     if (!acceptOrder(`catalogue:${symbol}`)) return;
+    const shares = readShareCount(shareQty);
+    if (shares === "bad") {
+      setNote(ar.portfolioShareBad);
+      return;
+    }
     const item = catalogue.find((row) => row.symbol === symbol);
     if (!item || !allowedName(item.symbol, item.name, shariahFilter)) return;
     const price = await resolvePrice(symbol);
@@ -761,7 +784,10 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     const name = shortCompanyName(item.name);
     let status = "";
     setBook((current) => {
-      const added = anotherLot(current, { symbol, name, price }, lotBudget(), CATALOGUE_SOURCE);
+      const added =
+        typeof shares === "number"
+          ? buyExactShares(current, { symbol, name, price }, shares, CATALOGUE_SOURCE)
+          : anotherLot(current, { symbol, name, price }, lotBudget(), CATALOGUE_SOURCE);
       status = added.status;
       return added.status === "ok" ? added.book : current;
     });
@@ -1044,13 +1070,28 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
 
           <div className="mt-1.5 min-w-0 rounded-lg border border-amber-700/40 bg-zinc-950/80 p-2">
             <p className="text-[12px] font-bold text-amber-100">{ar.portfolioCatalogueBuy}</p>
-            <input
-              value={catalogueQuery}
-              onChange={(event) => setCatalogueQuery(event.target.value)}
-              placeholder={ar.portfolioCatalogueSearch}
-              aria-label={ar.portfolioCatalogueSearch}
-              className="mt-2 w-full min-w-0 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-center text-base text-zinc-100 sm:text-sm"
-            />
+            <div className="mt-2 flex min-w-0 flex-wrap items-center justify-center gap-1">
+              <input
+                value={catalogueQuery}
+                onChange={(event) => setCatalogueQuery(event.target.value)}
+                placeholder={ar.portfolioCatalogueSearch}
+                aria-label={ar.portfolioCatalogueSearch}
+                className="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-center text-base text-zinc-100 sm:text-sm"
+              />
+              <label className="flex shrink-0 items-center gap-1 text-[11px] font-bold leading-4 text-zinc-300">
+                {ar.portfolioShares}
+                <input
+                  value={shareQty}
+                  onChange={(event) => setShareQty(event.target.value)}
+                  inputMode="numeric"
+                  aria-label={ar.portfolioShares}
+                  placeholder="—"
+                  dir="ltr"
+                  className="w-16 rounded-xl border border-zinc-800 bg-zinc-950 px-2 py-2 text-center font-mono text-sm text-zinc-100"
+                />
+              </label>
+            </div>
+            <p className="mt-1 break-words text-[10px] leading-4 text-zinc-500">{ar.portfolioShareHint}</p>
             {catalogueQuery.trim() && catalogueHits.length === 0 ? (
               <p className="mt-2 text-[11px] text-zinc-500">{ar.portfolioCatalogueEmpty}</p>
             ) : null}
@@ -1653,6 +1694,14 @@ function TradeActions({
 function pnlTone(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value) || value === 0) return "text-zinc-200";
   return value > 0 ? "pnl-up" : "pnl-down";
+}
+
+function readShareCount(raw: string): number | "blank" | "bad" {
+  const trimmed = raw.trim().replace(/,/g, "");
+  if (!trimmed) return "blank";
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 1 || Math.floor(value) !== value) return "bad";
+  return value;
 }
 
 function readCommissionPercent(raw: string): number {
