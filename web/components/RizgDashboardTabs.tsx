@@ -760,7 +760,7 @@ function DashboardShell() {
               </button>
             </div>
           </HeaderCell>
-          <TasiIndexBadge />
+          <TasiIndexBadge shariahFilter={shariahFilter} />
         </div>
         <div data-header-row="2" className="grid w-full min-w-0 items-stretch gap-2">
           {visible.shariah ? (

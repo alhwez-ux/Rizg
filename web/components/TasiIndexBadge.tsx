@@ -6,9 +6,12 @@ import { headerCellClass } from "@/components/HeaderCell";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useTasiCorrection } from "@/hooks/useTasiCorrection";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
+import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
-import { formatPercent } from "@/lib/liquidity";
+import { formatCompact, formatPercent } from "@/lib/liquidity";
+import { marketLiquidityLabel, parseMarketLiquidity, sumMarketLiquidity } from "@/lib/marketLiquidity";
 import { signedClass } from "@/lib/market-tone";
+import type { ShariahFilter } from "@/lib/shariah";
 import {
   earlyIndexWarning,
   formatIndexPoints,
@@ -34,9 +37,10 @@ const LAMP_LABEL: Record<TasiCorrectionState, string> = {
   range: ar.tasiContinueRange,
 };
 
-export function TasiIndexBadge() {
+export function TasiIndexBadge({ shariahFilter = "all" }: { shariahFilter?: ShariahFilter }) {
   const { quote } = useTasiIndex();
   const { isConnected } = useConnectionGuard();
+  const liquidity = useMarketLiquidity(shariahFilter, isConnected);
   const correction = useTasiCorrection(isConnected);
   const rawState = correction?.state ?? null;
   const state = indexAlertState(rawState, correction?.level, quote.value, quote.changePercent ?? quote.change);
@@ -102,6 +106,9 @@ export function TasiIndexBadge() {
     support: correction?.strong_support,
     resistance: correction?.strong_resistance,
   });
+  const reboundAlert = state === "rebound" || state === "continue_up" || shownEarly?.kind === "pre_rebound";
+  const resistanceLevel = shownStructure?.side === "up" ? shownStructure.level : finiteLevel(correction?.strong_resistance);
+  const showResistance = reboundAlert && resistanceLevel != null;
   const lamp = shownEarly ? "warn" : correctionLamp(state);
   const phraseTone = lamp === "danger" ? "text-rose-200" : lamp === "warn" ? "text-amber-100" : "text-zinc-100";
   const earlyPhrase = shownEarly?.kind === "pre_rebound" ? "ارتداد مبكر" : "هبوط مبكر";
@@ -157,23 +164,26 @@ export function TasiIndexBadge() {
 
   return (
     <>
-      <div
-        data-index-cell
-        data-header-frame="index"
-        className={headerCellClass()}
-        title={quote.marketTime ? `${ar.tasiIndexHint} · ${ar.quoteAsOf} ${formatQuoteTime(quote.marketTime)}` : ar.tasiIndexHint}
-        aria-label={`${ar.tasiIndex} ${reading} ${signedPoints(quote.change)} ${formatPercent(quote.changePercent, 2)}`}
-      >
-        <div className="flex flex-nowrap items-center justify-center gap-2 whitespace-nowrap">
-          <span className="text-xs font-black tracking-wide">{ar.tasiIndex}</span>
-          <span className={`font-mono text-sm font-bold ${numberTone}`} dir="ltr">
-            {reading}
-          </span>
-          <span className={`font-mono text-[11px] ${numberTone}`} dir="ltr">
-            {signedPoints(quote.change)}
-            <span className="ms-1">{formatPercent(quote.changePercent, 2)}</span>
-          </span>
+      <div className="flex min-w-0 flex-col gap-1">
+        <div
+          data-index-cell
+          data-header-frame="index"
+          className={headerCellClass()}
+          title={quote.marketTime ? `${ar.tasiIndexHint} · ${ar.quoteAsOf} ${formatQuoteTime(quote.marketTime)}` : ar.tasiIndexHint}
+          aria-label={`${ar.tasiIndex} ${reading} ${signedPoints(quote.change)} ${formatPercent(quote.changePercent, 2)}`}
+        >
+          <div className="flex flex-nowrap items-center justify-center gap-2 whitespace-nowrap">
+            <span className="text-xs font-black tracking-wide">{ar.tasiIndex}</span>
+            <span className={`font-mono text-sm font-bold ${numberTone}`} dir="ltr">
+              {reading}
+            </span>
+            <span className={`font-mono text-[11px] ${numberTone}`} dir="ltr">
+              {signedPoints(quote.change)}
+              <span className="ms-1">{formatPercent(quote.changePercent, 2)}</span>
+            </span>
+          </div>
         </div>
+        <LiquidityTotal total={liquidity} />
       </div>
       <div
         data-alert-cell
@@ -181,14 +191,15 @@ export function TasiIndexBadge() {
         data-tasi-lamp={lamp}
         data-early={shownEarly?.kind ?? ""}
         className={headerCellClass({ className: "min-w-0 overflow-hidden px-2" })}
-        title={[ar.indexAlertTitle, alertLabel, pathLabel(shownPath), reasons].filter(Boolean).join(" — ")}
-        aria-label={[ar.indexAlertTitle, alertLabel, pathLabel(shownPath)].filter(Boolean).join(" ")}
+        title={[ar.indexAlertTitle, alertLabel, showResistance && resistanceLevel != null ? `نقطة المقاومة القوية ${formatIndexPoints(resistanceLevel)}` : "", pathLabel(shownPath), reasons].filter(Boolean).join(" — ")}
+        aria-label={[ar.indexAlertTitle, alertLabel, showResistance && resistanceLevel != null ? `نقطة المقاومة القوية ${formatIndexPoints(resistanceLevel)}` : "", pathLabel(shownPath)].filter(Boolean).join(" ")}
       >
         <CorrectionLed lamp={lamp} />
         <div className="flex min-w-0 flex-col items-center justify-center gap-0.5">
           <span className="max-w-full text-[10px] font-black leading-none tracking-wide">{ar.indexAlertTitle}</span>
           <p className={`max-w-full text-balance text-[11px] font-bold leading-tight ${phraseTone}`}>{phrase ? regime : "—"}</p>
-          {shownStructure ? <StructureLine row={shownStructure} /> : null}
+          {shownStructure && !(showResistance && shownStructure.side === "up") ? <StructureLine row={shownStructure} /> : null}
+          {showResistance && resistanceLevel != null ? <ResistanceLine level={resistanceLevel} /> : null}
           <PathLine path={shownPath} />
         </div>
       </div>
@@ -197,36 +208,92 @@ export function TasiIndexBadge() {
 }
 
 function pathLabel(path: IndexPathLevels): string {
-  const parts = [
-    path.rebound != null ? `الارتداد المتوقع عند ${formatIndexPoints(path.rebound)}` : "",
-    path.continuation != null ? `الاستمرار إلى ${formatIndexPoints(path.continuation)}` : "",
-  ].filter(Boolean);
-  return parts.join(" · ");
+  return path.rebound != null ? `الارتداد المتوقع عند ${formatIndexPoints(path.rebound)}` : "";
 }
 
 function PathLine({ path }: { path: IndexPathLevels }) {
-  if (path.rebound == null && path.continuation == null) return null;
+  if (path.rebound == null) return null;
   return (
     <p data-index-path className="max-w-full text-balance break-words text-[10px] font-bold leading-tight text-zinc-200">
-      {path.rebound != null ? (
-        <span data-index-rebound>
-          الارتداد المتوقع عند{" "}
-          <span dir="ltr" className="whitespace-nowrap font-mono tabular-nums">
-            {formatIndexPoints(path.rebound)}
-          </span>
+      <span data-index-rebound>
+        الارتداد المتوقع عند{" "}
+        <span dir="ltr" className="whitespace-nowrap font-mono tabular-nums">
+          {formatIndexPoints(path.rebound)}
         </span>
-      ) : null}
-      {path.rebound != null && path.continuation != null ? <span className="text-zinc-500">{" · "}</span> : null}
-      {path.continuation != null ? (
-        <span data-index-continuation>
-          الاستمرار إلى{" "}
-          <span dir="ltr" className="whitespace-nowrap font-mono tabular-nums">
-            {formatIndexPoints(path.continuation)}
-          </span>
-        </span>
-      ) : null}
+      </span>
     </p>
   );
+}
+
+function ResistanceLine({ level }: { level: number }) {
+  return (
+    <p data-index-resistance className="max-w-full overflow-hidden text-balance break-words text-[10px] font-bold leading-tight text-zinc-100">
+      نقطة المقاومة القوية{" "}
+      <span dir="ltr" className="whitespace-nowrap font-mono tabular-nums">
+        {formatIndexPoints(level)}
+      </span>
+    </p>
+  );
+}
+
+function LiquidityTotal({ total }: { total: number | null }) {
+  const label = total == null ? "" : marketLiquidityLabel(total);
+  const tone = label === "إيجابي" ? "num-up" : label === "سلبي" ? "num-down" : "text-zinc-200";
+  return (
+    <div
+      data-market-liquidity
+      className="flex w-full min-w-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap rounded-xl border border-zinc-800/80 bg-tape-panel/90 px-2 py-1 text-center"
+    >
+      <span className="text-[10px] font-black text-zinc-300">إجمالي السيولة</span>
+      <span dir="ltr" className={`truncate font-mono text-[12px] font-bold ${tone}`}>
+        {total == null ? "—" : formatLiquidity(total)}
+      </span>
+      {label ? <span className={`text-[10px] font-bold ${tone}`}>{label}</span> : null}
+    </div>
+  );
+}
+
+function useMarketLiquidity(filter: ShariahFilter, enabled: boolean): number | null {
+  const [total, setTotal] = useState<number | null>(null);
+  useEffect(() => {
+    if (!enabled) {
+      setTotal(null);
+      return;
+    }
+    let alive = true;
+    let timer = 0;
+    const pull = async () => {
+      try {
+        const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
+        if (response.ok) {
+          const payload = await response.json().catch(() => null);
+          if (alive && payload) setTotal(sumMarketLiquidity(parseMarketLiquidity(payload), filter));
+        }
+      } catch {
+        /* the last total stays until the next print */
+      } finally {
+        if (alive) timer = window.setTimeout(pull, 20_000);
+      }
+    };
+    void pull();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [enabled, filter]);
+  return total;
+}
+
+function formatLiquidity(total: number): string {
+  if (!(total > 0)) return "—";
+  if (total >= 1_000_000_000) return `${formatCompact(total / 1_000_000_000)} مليار`;
+  if (total >= 1_000_000) return `${formatCompact(total / 1_000_000)} مليون`;
+  return formatCompact(total);
+}
+
+function finiteLevel(value: number | null | undefined): number | null {
+  if (value == null || !Number.isFinite(value) || !(value > 0)) return null;
+  return value;
 }
 
 function StructureLine({ row }: { row: IndexStructure }) {
