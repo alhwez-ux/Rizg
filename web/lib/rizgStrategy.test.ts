@@ -7,6 +7,7 @@ import {
   RIZG_SWING_REFERENCE,
   buildStrategyRows,
   liquidityKeeps,
+  strategyEntryBuy,
   strategyPriceTone,
   swingFramework,
 } from "./rizgStrategy";
@@ -135,6 +136,12 @@ assert.equal(amdRows.length, 1);
 assert.equal(amdRows[0]?.stop, 49);
 assert.equal(amdRows[0]?.confirm, "سحب + AMD");
 assert.ok((amdRows[0]?.target2 ?? 0) > (amdRows[0]?.target1 ?? 0));
+
+const entryBuy = strategyEntryBuy({ symbol: "1120", name: "الراجحي", entry: 26.1, target1: 30, stop: 24.5 });
+assert.equal(entryBuy?.price, 26.1);
+assert.equal(entryBuy?.targetPrice, 30);
+assert.equal(entryBuy?.stopPrice, 24.5);
+assert.equal(strategyEntryBuy({ symbol: "1120", name: "الراجحي", entry: 0, target1: 30, stop: 24 }), null);
 
 assert.equal(strategyPriceTone({ price: 2.4, entry: 2.3, target1: 3.02 }), "entry");
 assert.equal(strategyPriceTone({ price: 3.02, entry: 2.3, target1: 3.02 }), "sell");

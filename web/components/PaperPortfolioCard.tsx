@@ -61,7 +61,7 @@ import {
   type SurgePick,
   type PaperBook,
 } from "@/lib/paperPortfolio";
-import { buildStrategyRows, parseLiquidityBook, strategyPriceTone, type LiquidityPrint } from "@/lib/rizgStrategy";
+import { buildStrategyRows, parseLiquidityBook, strategyEntryBuy, strategyPriceTone, type LiquidityPrint } from "@/lib/rizgStrategy";
 import { catalogueCompanies } from "@/lib/stockCatalogue";
 import { fetchPreOpenScan, type PreOpenRow } from "@/lib/preopen";
 import { collectSurgeQuotes } from "@/lib/notifications";
@@ -1448,13 +1448,12 @@ async function loadStrategyEntries(filter: ShariahFilter): Promise<BalancedPick[
   ]);
   return buildStrategyRows({ bos, fvg, amd, liquidity })
     .filter((row) => strategyPriceTone(row) === "entry" && allowedName(row.symbol, row.name, filter))
-    .map((row) => ({
-      symbol: row.symbol,
-      name: shortCompanyName(row.name) || row.name,
-      price: row.price,
-      targetPrice: row.target1,
-      stopPrice: row.stop,
-    }));
+    .map((row) => {
+      const buy = strategyEntryBuy(row);
+      if (!buy) return null;
+      return { ...buy, name: shortCompanyName(row.name) || row.name };
+    })
+    .filter((row): row is NonNullable<typeof row> => row != null);
 }
 
 async function fetchStrategyLiquidity(): Promise<Map<string, LiquidityPrint>> {

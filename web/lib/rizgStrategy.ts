@@ -88,6 +88,24 @@ export function liquidityKeeps(print: LiquidityPrint | undefined): boolean {
   return true;
 }
 
+/** Paper buy price for an entry signal: the published سعر الدخول, not the last print. */
+export function strategyEntryBuy(row: Pick<StrategyRow, "symbol" | "name" | "entry" | "target1" | "stop">): {
+  symbol: string;
+  name: string;
+  price: number;
+  targetPrice: number;
+  stopPrice: number;
+} | null {
+  if (!(row.entry > 0)) return null;
+  return {
+    symbol: row.symbol,
+    name: row.name,
+    price: row.entry,
+    targetPrice: row.target1,
+    stopPrice: row.stop,
+  };
+}
+
 export function strategyPriceTone(row: Pick<StrategyRow, "price" | "entry" | "target1">): "entry" | "sell" | null {
   if (!(row.price > 0) || !(row.entry > 0)) return null;
   if (row.target1 > 0 && row.price >= row.target1) return "sell";
