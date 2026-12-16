@@ -8,8 +8,10 @@ export const PREOPEN_SOURCE = "توصيات ما قبل الافتتاح";
 export const SURGE_SOURCE = "انطلاقة لحظية";
 export const FOLLOWED_SOURCE = "أسهم المتابعة";
 export const SAFE_SOURCE = "دخول آمن";
+export const CATALOGUE_SOURCE = "قائمة الأسهم";
+export const STRATEGY_SOURCE = "استراتيجية رزق";
 
-export const PAPER_SOURCES = [GIFT_SOURCE, ADVISOR_SOURCE, CLOSE_SOURCE, PREOPEN_SOURCE, FOLLOWED_SOURCE, SAFE_SOURCE, SURGE_SOURCE, "ارتداد"] as const;
+export const PAPER_SOURCES = [GIFT_SOURCE, ADVISOR_SOURCE, CLOSE_SOURCE, PREOPEN_SOURCE, FOLLOWED_SOURCE, SAFE_SOURCE, SURGE_SOURCE, "ارتداد", CATALOGUE_SOURCE, STRATEGY_SOURCE] as const;
 export type PaperSource = (typeof PAPER_SOURCES)[number];
 
 export interface PaperPosition {
@@ -150,6 +152,79 @@ export function planGiftBuys(input: {
   }
   if (orders.length === 0) return { status: "cash", orders: [] };
   return { status: "ok", orders };
+}
+
+export interface BalancedPick extends GiftBuyPick {
+  targetPrice?: number;
+  stopPrice?: number;
+}
+
+export interface BalancedBudgetPlan {
+  status: GiftBuyStatus;
+  orders: TaggedBuy[];
+  allocated: number;
+  remainder: number;
+  total: number;
+}
+
+/**
+ * Split one total budget into equal slices. Share count is floor(slice / price),
+ * so the filled orders cannot spend more than that budget. Does not change planGiftBuys.
+ */
+export function planBalancedBudgetBuys(input: {
+  picks: BalancedPick[];
+  cash: number;
+  totalBudget: number | null;
+  openSymbols: string[];
+}): BalancedBudgetPlan {
+  const blank = (status: GiftBuyStatus, total = 0): BalancedBudgetPlan => ({
+    status,
+    orders: [],
+    allocated: 0,
+    remainder: 0,
+    total,
+  });
+  const open = new Set(input.openSymbols.map((symbol) => symbol.trim().toUpperCase()));
+  const tradable = input.picks.filter((pick) => tradableName(pick.symbol, pick.name) && pick.price > 0);
+  if (tradable.length === 0) return blank("none");
+  const eligible = tradable.filter((pick) => !open.has(pick.symbol.trim().toUpperCase()));
+  if (eligible.length === 0) return blank("open");
+  const cash = roundRiyal(Math.max(0, input.cash));
+  const requested = input.totalBudget != null && input.totalBudget > 0 ? roundRiyal(input.totalBudget) : cash;
+  const total = roundRiyal(Math.min(requested, cash));
+  if (!(total > 0)) return blank("cash", requested);
+  const perStock = total / eligible.length;
+  let remaining = total;
+  const orders: TaggedBuy[] = [];
+  for (const pick of eligible) {
+    const budget = Math.min(perStock, remaining);
+    let qty = Math.floor(budget / pick.price);
+    let cost = roundRiyal(qty * pick.price);
+    while (qty > 0 && cost > remaining) {
+      qty -= 1;
+      cost = roundRiyal(qty * pick.price);
+    }
+    if (qty < 1) continue;
+    orders.push({
+      symbol: pick.symbol.trim().toUpperCase(),
+      name: pick.name,
+      qty,
+      price: pick.price,
+      cost,
+      targetPrice: pick.targetPrice != null && pick.targetPrice > pick.price ? pick.targetPrice : undefined,
+      stopPrice: pick.stopPrice != null && pick.stopPrice > 0 && pick.stopPrice < pick.price ? pick.stopPrice : undefined,
+    });
+    remaining = roundRiyal(remaining - cost);
+  }
+  if (orders.length === 0) return blank("cash", total);
+  const allocated = roundRiyal(orders.reduce((sum, order) => sum + order.cost, 0));
+  return {
+    status: "ok",
+    orders,
+    allocated,
+    remainder: roundRiyal(total - allocated),
+    total,
+  };
 }
 
 export interface PercentBuyPick extends GiftBuyPick {
@@ -507,6 +582,42 @@ export function closePosition(book: PaperBook, id: string, exitPrice: number, no
     ...book,
     positions: book.positions.filter((item) => item.id !== id),
     closed: [closed, ...book.closed],
+  };
+}
+
+/** Manual sale. The full quantity uses closePosition. A smaller quantity uses the same riyal formula on the sold shares only. */
+export function sellQuantity(
+  book: PaperBook,
+  id: string,
+  exitPrice: number,
+  qty: number | null,
+  now = new Date(),
+): { book: PaperBook; status: "ok" | "skip" } {
+  const position = book.positions.find((item) => item.id === id);
+  if (!position || !(exitPrice > 0) || !(position.qty > 0)) return { book, status: "skip" };
+  const requested = qty == null || !Number.isFinite(qty) ? position.qty : qty;
+  const sold = Math.floor(requested + 1e-9);
+  if (sold < 1) return { book, status: "skip" };
+  if (sold >= position.qty) return { book: closePosition(book, id, exitPrice, now), status: "ok" };
+  const realized = roundRiyal((exitPrice - position.entryPrice) * sold);
+  const closed: ClosedTrade = {
+    ...position,
+    id: `${position.id}-sell-${sold}-${now.getTime()}`,
+    qty: sold,
+    sellQty: sold,
+    exitPrice,
+    closedAt: now.toISOString(),
+    realized,
+    exitReason: "بيع",
+  };
+  const remainder: PaperPosition = { ...position, qty: roundRiyal(position.qty - sold) };
+  return {
+    book: {
+      ...book,
+      positions: book.positions.map((item) => (item.id === id ? remainder : item)),
+      closed: [closed, ...book.closed],
+    },
+    status: "ok",
   };
 }
 

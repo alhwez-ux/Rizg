@@ -7,18 +7,22 @@ import {
   applyGiftBuys,
   applyTaggedBuys,
   availableCash,
+  CATALOGUE_SOURCE,
   closePosition,
   removeClosedTrade,
   removePosition,
+  sellQuantity,
   emptyBook,
   marketValue,
   planAdvisorBuys,
   planCloseBuys,
   planPreopenBuys,
   planSurgeBuys,
+  planBalancedBudgetBuys,
   planGiftBuys,
   planPercentBuys,
   SAFE_SOURCE,
+  STRATEGY_SOURCE,
   totalPnl,
   winRate,
 } from "./paperPortfolio";
@@ -260,5 +264,149 @@ const safeBook = applyTaggedBuys(emptyBook(10_000), safePlan.orders, SAFE_SOURCE
 assert.equal(safeBook.positions[0]?.source, "دخول آمن");
 assert.equal(planGiftBuys({ picks: [{ symbol: "4084", name: "دراية", price: 21 }], cash: 10, allocation: null, openSymbols: [] }).status, "cash");
 assert.equal(planGiftBuys({ picks: [], cash: 10_000, allocation: null, openSymbols: [] }).status, "none");
+
+const catalogueLot = anotherLot(emptyBook(10_000), { symbol: "1120", name: "الراجحي", price: 80 }, 800, CATALOGUE_SOURCE);
+assert.equal(catalogueLot.status, "ok");
+assert.equal(catalogueLot.book.positions[0]?.source, "قائمة الأسهم");
+assert.equal(catalogueLot.book.positions[0]?.qty, 10);
+assert.equal(availableCash(catalogueLot.book), 10_000 - 800);
+const catalogueFund = anotherLot(
+  emptyBook(10_000),
+  { symbol: "4701", name: "صندوق الخبير للنمو والدخل المتداول", price: 10 },
+  100,
+  CATALOGUE_SOURCE,
+);
+assert.equal(catalogueFund.status, "none");
+const catalogueSukuk = anotherLot(emptyBook(10_000), { symbol: "1120", name: "صكوك الراجحي", price: 80 }, 800, CATALOGUE_SOURCE);
+assert.equal(catalogueSukuk.status, "none");
+
+const partialSale = sellQuantity(catalogueLot.book, catalogueLot.book.positions[0]!.id, 90, 4, new Date("2026-12-10T12:00:00Z"));
+assert.equal(partialSale.status, "ok");
+assert.equal(partialSale.book.positions[0]?.qty, 6);
+assert.equal(partialSale.book.positions[0]?.entryPrice, 80);
+assert.equal(partialSale.book.closed[0]?.qty, 4);
+assert.equal(partialSale.book.closed[0]?.realized, (90 - 80) * 4);
+assert.equal(partialSale.book.closed[0]?.exitReason, "بيع");
+assert.equal(partialSale.book.closed[0]?.source, "قائمة الأسهم");
+assert.equal(availableCash(partialSale.book), availableCash(catalogueLot.book) + 90 * 4);
+assert.equal(winRate(partialSale.book), 100);
+const fullSale = sellQuantity(partialSale.book, partialSale.book.positions[0]!.id, 70, null, new Date("2026-12-10T12:05:00Z"));
+assert.equal(fullSale.status, "ok");
+assert.equal(fullSale.book.positions.length, 0);
+assert.equal(fullSale.book.closed[0]?.qty, 6);
+assert.equal(fullSale.book.closed[0]?.realized, (70 - 80) * 6);
+assert.equal(fullSale.book.closed[0]?.exitReason, undefined);
+assert.equal(winRate(fullSale.book), 50);
+assert.equal(availableCash(fullSale.book), availableCash(partialSale.book) + 70 * 6);
+const skippedSale = sellQuantity(catalogueLot.book, catalogueLot.book.positions[0]!.id, 90, 0);
+assert.equal(skippedSale.status, "skip");
+assert.equal(skippedSale.book, catalogueLot.book);
+
+const balanced = planBalancedBudgetBuys({
+  picks: [
+    { symbol: "1120", name: "الراجحي", price: 80, targetPrice: 88, stopPrice: 76 },
+    { symbol: "2222", name: "أرامكو", price: 25, targetPrice: 30, stopPrice: 23 },
+  ],
+  cash: 20_000,
+  totalBudget: 10_000,
+  openSymbols: [],
+});
+assert.equal(balanced.status, "ok");
+assert.equal(balanced.total, 10_000);
+assert.equal(balanced.orders[0]?.qty, Math.floor(5_000 / 80));
+assert.equal(balanced.orders[1]?.qty, Math.floor(5_000 / 25));
+assert.equal(balanced.orders[0]?.cost, 62 * 80);
+assert.equal(balanced.orders[1]?.cost, 200 * 25);
+assert.equal(balanced.allocated, 62 * 80 + 200 * 25);
+assert.equal(balanced.remainder, 10_000 - balanced.allocated);
+assert.ok(balanced.allocated <= balanced.total);
+assert.equal(balanced.orders[0]?.targetPrice, 88);
+assert.equal(balanced.orders[0]?.stopPrice, 76);
+
+const balancedBook = applyTaggedBuys(emptyBook(10_000), balanced.orders, STRATEGY_SOURCE, new Date("2026-12-16T08:00:00Z"));
+assert.equal(balancedBook.positions[0]?.source, "استراتيجية رزق");
+assert.equal(balancedBook.positions[0]?.qty, 62);
+assert.equal(balancedBook.positions[0]?.targetPrice, 88);
+assert.equal(availableCash(balancedBook), 10_000 - balanced.allocated);
+
+const blockedBalance = planBalancedBudgetBuys({
+  picks: [
+    { symbol: "4701", name: "صندوق الخبير للنمو والدخل المتداول", price: 10 },
+    { symbol: "1113", name: "صكوك", price: 20 },
+    { symbol: "1120", name: "صكوك الراجحي", price: 80 },
+    { symbol: "2010", name: "صندوق سابك", price: 60 },
+  ],
+  cash: 10_000,
+  totalBudget: 4_000,
+  openSymbols: [],
+});
+assert.equal(blockedBalance.status, "none");
+assert.equal(blockedBalance.orders.length, 0);
+
+const priceyBalance = planBalancedBudgetBuys({
+  picks: [
+    { symbol: "1120", name: "الراجحي", price: 80 },
+    { symbol: "2222", name: "أرامكو", price: 30 },
+  ],
+  cash: 1_000,
+  totalBudget: 100,
+  openSymbols: [],
+});
+assert.equal(priceyBalance.status, "ok");
+assert.deepEqual(
+  priceyBalance.orders.map((order) => order.symbol),
+  ["2222"],
+);
+assert.equal(priceyBalance.orders[0]?.qty, 1);
+assert.equal(priceyBalance.allocated, 30);
+assert.equal(priceyBalance.remainder, 70);
+assert.ok(priceyBalance.allocated + priceyBalance.remainder <= priceyBalance.total);
+
+const poorBalance = planBalancedBudgetBuys({
+  picks: [{ symbol: "1120", name: "الراجحي", price: 80 }],
+  cash: 1_000,
+  totalBudget: 10,
+  openSymbols: [],
+});
+assert.equal(poorBalance.status, "cash");
+assert.equal(poorBalance.allocated, 0);
+
+const cashBalance = planBalancedBudgetBuys({
+  picks: [
+    { symbol: "1120", name: "الراجحي", price: 80 },
+    { symbol: "2222", name: "أرامكو", price: 25 },
+  ],
+  cash: 1_000,
+  totalBudget: null,
+  openSymbols: [],
+});
+assert.equal(cashBalance.total, 1_000);
+assert.equal(cashBalance.orders[0]?.qty, Math.floor(500 / 80));
+assert.equal(cashBalance.orders[1]?.qty, Math.floor(500 / 25));
+assert.ok(cashBalance.allocated <= 1_000);
+assert.ok(Math.abs(cashBalance.allocated + cashBalance.remainder - cashBalance.total) < 0.02);
+
+const cappedBalance = planBalancedBudgetBuys({
+  picks: [{ symbol: "2222", name: "أرامكو", price: 25 }],
+  cash: 100,
+  totalBudget: 10_000,
+  openSymbols: [],
+});
+assert.equal(cappedBalance.total, 100);
+assert.equal(cappedBalance.orders[0]?.qty, 4);
+assert.equal(cappedBalance.allocated, 100);
+assert.equal(cappedBalance.remainder, 0);
+
+const openBalance = planBalancedBudgetBuys({
+  picks: [{ symbol: "1120", name: "الراجحي", price: 80 }],
+  cash: 10_000,
+  totalBudget: 1_000,
+  openSymbols: ["1120"],
+});
+assert.equal(openBalance.status, "open");
+
+const giftStill = planGiftBuys({ picks, cash: 10_000, allocation: 1_000, openSymbols: [] });
+assert.equal(giftStill.orders[0]?.qty, 12);
+assert.equal(giftStill.orders[1]?.qty, 40);
 
 console.log("paper portfolio ok");

@@ -7,7 +7,12 @@ import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { readFollowedCompanies } from "@/hooks/useMarketRadarList";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { fetchAmdRadar } from "@/lib/amdRadar";
+import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
+import { fetchBosQuality } from "@/lib/bosQuality";
+import { fetchFvgRadar } from "@/lib/fvgRadar";
+import { CATALOGUE_ADDITIONS_EVENT, prepareCatalogueAdditions } from "@/lib/catalogueAdditions";
 import { followedGuidance, GUIDANCE_SAFE_ENTRY, type GuidanceReading } from "@/lib/followedGuidance";
 import { fetchLiveRadar } from "@/lib/liveRadar";
 import {
@@ -17,8 +22,8 @@ import {
   applyGiftBuys,
   applyTaggedBuys,
   availableCash,
+  CATALOGUE_SOURCE,
   CLOSE_SOURCE,
-  closePosition,
   removeClosedTrade,
   removePosition,
   DEFAULT_CAPITAL,
@@ -29,6 +34,7 @@ import {
   PAPER_KEY,
   readStoredBook,
   planAdvisorBuys,
+  planBalancedBudgetBuys,
   planCloseBuys,
   planPreopenBuys,
   planSurgeBuys,
@@ -38,27 +44,31 @@ import {
   planPercentBuys,
   readAdvisorOrders,
   roundRiyal,
+  sellQuantity,
+  STRATEGY_SOURCE,
   totalPnl,
   totalPnlPercent,
   winRate,
   type AdvisorBuyOrder,
+  type BalancedPick,
   type ClosePick,
   type GiftBuyPick,
+  type PaperPosition,
   type PreopenPick,
   type SurgePick,
   type PaperBook,
 } from "@/lib/paperPortfolio";
+import { buildStrategyRows, parseLiquidityBook, strategyPriceTone, type LiquidityPrint } from "@/lib/rizgStrategy";
+import { catalogueCompanies } from "@/lib/stockCatalogue";
 import { fetchPreOpenScan, type PreOpenRow } from "@/lib/preopen";
 import { collectSurgeQuotes } from "@/lib/notifications";
 import { fetchMarketRecommendations, type MarketRecommendation } from "@/lib/recommendations";
 import { isPostCloseSession, isPreOpenSession, isSurgeSession } from "@/lib/tasiClock";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
-import { signedClass } from "@/lib/market-tone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { fetchWeeklyGift } from "@/lib/weeklyGift";
 
 const AUTO_EXIT_KEY = "rizg-paper-auto-exit";
-
 function writeBook(book: PaperBook): void {
   try {
     window.localStorage.setItem(PAPER_KEY, JSON.stringify(book));
@@ -104,11 +114,40 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   const [giftRows, setGiftRows] = useState<GiftBuyPick[]>([]);
   const [advisorRows, setAdvisorRows] = useState<AdvisorBuyOrder[]>([]);
   const [safeRows, setSafeRows] = useState<GiftBuyPick[]>([]);
+  const [catalogueQuery, setCatalogueQuery] = useState("");
+  const [catalogueChosen, setCatalogueChosen] = useState<string[]>([]);
+  const [catalogueTick, setCatalogueTick] = useState(0);
+  const [strategyRows, setStrategyRows] = useState<BalancedPick[]>([]);
+  const [strategyChosen, setStrategyChosen] = useState<string[]>([]);
+  const [strategyBalance, setStrategyBalance] = useState<{ allocated: number; remainder: number; total: number } | null>(null);
+  const [sellDraft, setSellDraft] = useState<Record<string, string>>({});
   const { isConnected } = useConnectionGuard();
   const symbols = useMemo(() => book.positions.map((item) => item.symbol), [book.positions]);
+  const catalogue = useMemo(() => {
+    const rows = catalogueCompanies(undefined, shariahFilter === "pure" ? "pure" : "all");
+    return rows.filter((item) => allowedName(item.symbol, item.name, shariahFilter));
+  }, [catalogueTick, shariahFilter]);
+  const catalogueHits = useMemo(() => {
+    const query = catalogueQuery.trim();
+    if (!query) return [];
+    return catalogue
+      .filter((item) => {
+        const name = shortCompanyName(item.name);
+        const needle = latinDigits(query);
+        return item.symbol.includes(needle) || item.name.includes(query) || name.includes(query);
+      })
+      .slice(0, 12);
+  }, [catalogue, catalogueQuery]);
   const quoteSymbols = useMemo(
-    () => [...new Set([...symbols, ...followed.map((item) => item.symbol)])],
-    [followed, symbols],
+    () => [
+      ...new Set([
+        ...symbols,
+        ...followed.map((item) => item.symbol),
+        ...catalogueHits.map((item) => item.symbol),
+        ...catalogueChosen,
+      ]),
+    ],
+    [catalogueChosen, catalogueHits, followed, symbols],
   );
   const marks = useTapeLastPrices(quoteSymbols);
 
@@ -128,6 +167,14 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   useEffect(() => {
     if (ready) writeBook(book);
   }, [book, ready]);
+
+  useEffect(() => {
+    prepareCatalogueAdditions();
+    const refresh = () => setCatalogueTick((value) => value + 1);
+    refresh();
+    window.addEventListener(CATALOGUE_ADDITIONS_EVENT, refresh);
+    return () => window.removeEventListener(CATALOGUE_ADDITIONS_EVENT, refresh);
+  }, []);
 
   useEffect(() => {
     if (!ready) return;
@@ -637,332 +684,695 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     else setNote(`${ar.portfolioSafeOk} 1`);
   };
 
+  const toggleCatalogue = (symbol: string) => {
+    setCatalogueChosen((current) => (current.includes(symbol) ? current.filter((item) => item !== symbol) : [...current, symbol]));
+  };
+
+  const resolvePrice = async (symbol: string) => {
+    const known = marks.get(symbol) ?? 0;
+    if (known > 0) return known;
+    try {
+      const payload = await fetchLiveRadar(symbol);
+      const price = Number(payload?.analysis?.last_price);
+      return Number.isFinite(price) && price > 0 ? price : 0;
+    } catch {
+      return 0;
+    }
+  };
+
+  const buyCatalogue = async () => {
+    setNote("");
+    const pool = catalogue.filter((item) => catalogueChosen.includes(item.symbol));
+    if (pool.length === 0) {
+      setNote(ar.portfolioCataloguePick);
+      return;
+    }
+    setBusy(true);
+    try {
+      const priced: GiftBuyPick[] = [];
+      for (const item of pool) {
+        const price = await resolvePrice(item.symbol);
+        if (price > 0) priced.push({ symbol: item.symbol, name: shortCompanyName(item.name), price });
+      }
+      if (priced.length === 0) {
+        setNote(ar.portfolioCataloguePrice);
+        return;
+      }
+      const typed = Number(allocation.replace(/,/g, ""));
+      const plan = planGiftBuys({
+        picks: priced,
+        cash,
+        allocation: Number.isFinite(typed) && typed > 0 ? typed : null,
+        openSymbols: [],
+      });
+      if (plan.status === "cash") setNote(ar.portfolioCatalogueCash);
+      else if (plan.status !== "ok") setNote(ar.portfolioCataloguePick);
+      else {
+        setBook((current) => applyTaggedBuys(current, plan.orders, CATALOGUE_SOURCE));
+        setNote(`${ar.portfolioCatalogueOk} ${plan.orders.length}`);
+        setCatalogueChosen([]);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const buyCatalogueOne = async (symbol: string) => {
+    if (!acceptOrder(`catalogue:${symbol}`)) return;
+    const item = catalogue.find((row) => row.symbol === symbol);
+    if (!item || !allowedName(item.symbol, item.name, shariahFilter)) return;
+    const price = await resolvePrice(symbol);
+    if (!(price > 0)) {
+      setNote(ar.portfolioCataloguePrice);
+      return;
+    }
+    const name = shortCompanyName(item.name);
+    let status = "";
+    setBook((current) => {
+      const added = anotherLot(current, { symbol, name, price }, lotBudget(), CATALOGUE_SOURCE);
+      status = added.status;
+      return added.status === "ok" ? added.book : current;
+    });
+    if (status === "cash") setNote(ar.portfolioCatalogueCash);
+    else if (status !== "ok") setNote(ar.portfolioCataloguePrice);
+    else setNote(`${ar.portfolioCatalogueOk} 1`);
+  };
+
+  const sellNow = (id: string, price: number) => {
+    if (!acceptOrder(`sell:${id}`)) return;
+    const parsed = readSellQty(sellDraft[id] ?? "");
+    if (parsed === "bad") {
+      setNote(ar.portfolioSellBad);
+      return;
+    }
+    const preview = sellQuantity(book, id, price, parsed);
+    if (preview.status !== "ok") {
+      setNote(ar.portfolioSellBad);
+      return;
+    }
+    setBook((current) => {
+      const sold = sellQuantity(current, id, price, parsed);
+      return sold.status === "ok" ? sold.book : current;
+    });
+    setSellDraft((current) => {
+      if (!(id in current)) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+    setNote(ar.portfolioSoldOk);
+  };
+
+  const budgetAmount = () => {
+    const typed = Number(allocation.replace(/,/g, ""));
+    return Number.isFinite(typed) && typed > 0 ? typed : null;
+  };
+
+  const buyStrategy = async () => {
+    setBusy(true);
+    setNote("");
+    try {
+      const picks = await loadStrategyEntries(shariahFilter);
+      setStrategyRows(picks);
+      const selected = strategyChosen.length ? picks.filter((pick) => strategyChosen.includes(pick.symbol)) : picks;
+      if (picks.length === 0) {
+        setStrategyBalance(null);
+        setNote(ar.portfolioStrategyNone);
+        return;
+      }
+      if (selected.length === 0) {
+        setNote(ar.portfolioStrategyPick);
+        return;
+      }
+      const plan = planBalancedBudgetBuys({
+        picks: selected,
+        cash,
+        totalBudget: budgetAmount(),
+        openSymbols: [],
+      });
+      setStrategyBalance({ allocated: plan.allocated, remainder: plan.remainder, total: plan.total });
+      if (plan.status === "none") setNote(ar.portfolioStrategyNone);
+      else if (plan.status === "cash") setNote(ar.portfolioStrategyCash);
+      else if (plan.status === "open") setNote(ar.portfolioStrategyOpen);
+      else {
+        setBook((current) => applyTaggedBuys(current, plan.orders, STRATEGY_SOURCE));
+        setNote(`${ar.portfolioStrategyOk} ${plan.orders.length}`);
+        setStrategyChosen([]);
+      }
+    } catch {
+      setNote(ar.portfolioStrategyNone);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleStrategy = (symbol: string) => {
+    setStrategyChosen((current) => (current.includes(symbol) ? current.filter((item) => item !== symbol) : [...current, symbol]));
+  };
+
+  const buyStrategyOne = (pick: BalancedPick) => {
+    if (!acceptOrder(`strategy:${pick.symbol}`)) return;
+    const plan = planBalancedBudgetBuys({
+      picks: [pick],
+      cash,
+      totalBudget: budgetAmount(),
+      openSymbols: [],
+    });
+    setStrategyBalance({ allocated: plan.allocated, remainder: plan.remainder, total: plan.total });
+    if (plan.status === "ok") setBook((current) => applyTaggedBuys(current, plan.orders, STRATEGY_SOURCE));
+    if (plan.status === "cash") setNote(ar.portfolioStrategyCash);
+    else if (plan.status !== "ok") setNote(ar.portfolioStrategyNone);
+    else setNote(`${ar.portfolioStrategyOk} 1`);
+  };
+
+  const total = roundRiyal(cash + value);
+  const buyButtons = [
+    { key: "gift", label: ar.portfolioGiftBuy, tone: "bg-emerald-600", run: () => void buyGift() },
+    { key: "advisor", label: ar.portfolioAdvisorBuy, tone: "bg-sky-600", run: buyAdvisor },
+    { key: "close", label: ar.portfolioCloseBuy, tone: "bg-amber-600", run: () => void buyClose() },
+    { key: "preopen", label: ar.portfolioPreopenBuy, tone: "bg-indigo-600", run: () => void buyPreopen() },
+    { key: "surge", label: ar.portfolioSurgeBuy, tone: "bg-cyan-700", run: () => void buySurge() },
+    { key: "followed", label: ar.portfolioFollowedBuy, tone: "bg-teal-700", run: buyFollowed },
+    { key: "safe", label: ar.portfolioSafeBuy, tone: "bg-emerald-800", run: () => void buySafe() },
+    { key: "catalogue", label: ar.portfolioCatalogueBuy, tone: "bg-amber-800", run: () => void buyCatalogue() },
+  ];
+
   return (
-    <section className="mx-auto w-full min-w-0 max-w-4xl overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-950/70 p-4 text-right shadow-xl sm:p-6">
-      <h2 className="text-xl font-bold text-zinc-50">{ar.railPortfolio}</h2>
-      <p className="mt-1 text-sm text-zinc-400">{ar.portfolioHint}</p>
+    <section
+      data-portfolio
+      className="w-full min-w-0 max-w-full overflow-x-hidden rounded-2xl border border-emerald-950 bg-zinc-950 text-center text-zinc-100 shadow-xl shadow-emerald-950/30"
+    >
+      <div className="h-0.5 bg-gradient-to-l from-emerald-800 via-amber-300 to-emerald-950" />
+      <header className="border-b border-zinc-800 px-2 py-2 sm:px-3">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <h2 className="text-lg font-bold leading-6 text-zinc-50">{ar.railPortfolio}</h2>
+          <button type="button" onClick={reset} className="text-xs text-zinc-400 hover:text-rose-200">
+            {ar.portfolioReset}
+          </button>
+        </div>
+        <p className="mx-auto mt-0.5 max-w-3xl text-[11px] leading-4 text-zinc-500">{ar.portfolioHint}</p>
+        <div className="mt-2 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-zinc-800 sm:grid-cols-3 xl:grid-cols-6">
+          <Stat label={ar.portfolioCash} value={money(cash)} />
+          <Stat label={ar.portfolioValue} value={money(value)} />
+          <Stat label={ar.portfolioTotal} value={money(total)} accent />
+          <Stat
+            label={ar.portfolioPnl}
+            value={money(pnl)}
+            detail={pnlPct == null ? "—" : `${money(pnlPct)}%`}
+            tone={pnl > 0 ? "up" : pnl < 0 ? "down" : "flat"}
+          />
+          <Stat label={ar.portfolioWin} value={wins == null ? "—" : `${money(wins)}%`} tone={wins != null && wins > 0 ? "up" : "flat"} />
+          <label className="flex min-w-0 flex-col justify-center bg-zinc-950 px-1.5 py-1.5">
+            <span className="text-[10px] font-bold leading-3 text-zinc-500">{ar.portfolioCapital}</span>
+            <span className="mt-0.5 flex min-w-0 items-center justify-center gap-1">
+              <input
+                value={capitalDraft}
+                onChange={(event) => setCapitalDraft(event.target.value)}
+                inputMode="decimal"
+                aria-label={ar.portfolioCapital}
+                dir="ltr"
+                className="w-full min-w-0 max-w-[6.5rem] bg-transparent text-center font-mono text-sm font-bold text-zinc-50 outline-none"
+              />
+              <button type="button" onClick={saveCapital} className="shrink-0 rounded-lg border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-200">
+                حفظ
+              </button>
+            </span>
+          </label>
+        </div>
+      </header>
 
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Stat label={ar.portfolioCash} value={money(cash)} />
-        <Stat label={ar.portfolioValue} value={money(value)} />
-        <Stat label={ar.portfolioPnl} value={`${money(pnl)} · ${pnlPct == null ? "—" : `${money(pnlPct)}%`}`} tone={pnl > 0 ? "up" : pnl < 0 ? "down" : "flat"} />
-        <Stat label={ar.portfolioWin} value={wins == null ? "—" : `${money(wins)}%`} tone={wins != null && wins > 0 ? "up" : "flat"} />
-        <label className="col-span-2 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3 sm:col-span-2">
-          <span className="block text-[11px] text-zinc-500">{ar.portfolioCapital}</span>
-          <span className="mt-1 flex gap-2">
-            <input
-              value={capitalDraft}
-              onChange={(event) => setCapitalDraft(event.target.value)}
-              inputMode="decimal"
-              className="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100"
-            />
-            <button type="button" onClick={saveCapital} className="rounded-xl border border-zinc-700 px-2 text-xs text-zinc-200">
-              حفظ
-            </button>
-          </span>
-        </label>
-      </div>
-
-      <div className="mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-3">
-        <label className="block text-[11px] text-zinc-400">{ar.portfolioAllocation}</label>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className="min-w-0 space-y-2 px-2 py-2 sm:px-3">
+        <section className="min-w-0 overflow-hidden rounded-xl border border-emerald-900/60 bg-emerald-950/15 p-2">
+          <h3 className="text-sm font-bold leading-5 text-amber-100">{ar.portfolioDesk}</h3>
+          <label className="mt-1.5 block text-[11px] leading-4 text-zinc-400">{ar.portfolioAllocation}</label>
           <input
             value={allocation}
             onChange={(event) => setAllocation(event.target.value)}
             inputMode="decimal"
             placeholder="توزيع النقد بالتساوي"
-            className="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
+            dir="ltr"
+            className="mt-1 w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-center text-base text-zinc-100 sm:text-sm"
           />
           <button
             type="button"
             disabled={busy}
-            onClick={() => void buyGift()}
-            className="max-w-full whitespace-normal rounded-xl bg-emerald-600 px-3 py-2 text-center text-sm font-bold text-white disabled:opacity-60"
+            onClick={() => void buyStrategy()}
+            className="mt-1.5 min-h-9 w-full min-w-0 rounded-lg bg-violet-700 px-2 py-1.5 text-center text-sm font-bold text-white disabled:opacity-60"
           >
-            {ar.portfolioGiftBuy}
+            {ar.portfolioStrategyBuy}
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={buyAdvisor}
-            className="max-w-full whitespace-normal rounded-xl bg-sky-600 px-3 py-2 text-center text-sm font-bold text-white disabled:opacity-60"
-          >
-            {ar.portfolioAdvisorBuy}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void buyClose()}
-            className="max-w-full whitespace-normal rounded-xl bg-amber-600 px-3 py-2 text-center text-sm font-bold text-white disabled:opacity-60"
-          >
-            {ar.portfolioCloseBuy}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void buyPreopen()}
-            className="max-w-full whitespace-normal rounded-xl bg-indigo-600 px-3 py-2 text-center text-sm font-bold text-white disabled:opacity-60"
-          >
-            {ar.portfolioPreopenBuy}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void buySurge()}
-            className="max-w-full whitespace-normal rounded-xl bg-cyan-600 px-3 py-2 text-center text-sm font-bold text-white disabled:opacity-60"
-          >
-            {ar.portfolioSurgeBuy}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={buyFollowed}
-            className="max-w-full whitespace-normal rounded-xl bg-teal-700 px-3 py-2 text-center text-sm font-bold text-white disabled:opacity-60"
-          >
-            {ar.portfolioFollowedBuy}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void buySafe()}
-            className="max-w-full whitespace-normal rounded-xl bg-emerald-800 px-3 py-2 text-center text-sm font-bold text-white disabled:opacity-60"
-          >
-            {ar.portfolioSafeBuy}
-          </button>
-        </div>
-        <div className="mt-2 flex max-w-full justify-center">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={percentMode}
-            onClick={() => setPercentMode((value) => !value)}
-            className={`max-w-full whitespace-normal rounded-full border px-3 py-1 text-center text-[12px] font-bold leading-5 ${
-              percentMode ? "border-teal-300 bg-teal-700 text-white" : "border-zinc-700 bg-zinc-900 text-zinc-300"
-            }`}
-          >
-            {ar.portfolioPercent}
-          </button>
-        </div>
-        {percentMode ? <p className="mt-1 break-words text-center text-[11px] text-zinc-500">{ar.portfolioPercentHint}</p> : null}
-        <p className="mt-1 break-words text-center text-[11px] text-zinc-500">{ar.portfolioDoubleAdd}</p>
-        {giftRows.length ? (
-          <ul className="mt-2 max-h-36 space-y-1 overflow-x-hidden overflow-y-auto">
-            {giftRows.map((pick) => (
-              <BuyLine key={`gift-${pick.symbol}`} name={pick.name} symbol={pick.symbol} badge={ar.portfolioGiftBuy} onBuy={() => buyGiftOne(pick)} />
+          <p className="mt-1 break-words text-[11px] leading-4 text-zinc-500">{ar.portfolioStrategyHint}</p>
+          {strategyBalance ? (
+            <div className="mt-1.5 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-zinc-800">
+              <Stat label={ar.portfolioStrategyBudget} value={money(strategyBalance.total)} />
+              <Stat label={ar.portfolioStrategyAllocated} value={money(strategyBalance.allocated)} tone={strategyBalance.allocated > 0 ? "up" : "flat"} />
+              <Stat label={ar.portfolioStrategyRemainder} value={money(strategyBalance.remainder)} />
+            </div>
+          ) : null}
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {buyButtons.map((button) => (
+              <button
+                key={button.key}
+                type="button"
+                disabled={busy}
+                onClick={button.run}
+                className={`min-h-9 w-full min-w-0 whitespace-normal rounded-lg px-1.5 py-1 text-center text-[12px] font-bold leading-4 text-white disabled:opacity-60 ${button.tone}`}
+              >
+                {button.label}
+              </button>
             ))}
-          </ul>
-        ) : null}
-        {advisorRows.length ? (
-          <ul className="mt-2 max-h-36 space-y-1 overflow-x-hidden overflow-y-auto">
-            {advisorRows.map((order) => (
-              <BuyLine key={`advisor-${order.symbol}`} name={order.name} symbol={order.symbol} badge={ar.portfolioAdvisorBuy} onBuy={() => buyAdvisorOne(order)} />
-            ))}
-          </ul>
-        ) : null}
-        {closeRows.length ? (
-          <ul className="mt-2 max-h-36 space-y-1 overflow-x-hidden overflow-y-auto">
-            {closeRows.map((pick) => (
-              <BuyLine
-                key={`close-${pick.symbol}`}
-                name={pick.name}
-                symbol={pick.symbol}
-                badge={pick.retest ? ar.portfolioCloseMet : ar.portfolioCloseMiss}
-                hot={pick.retest}
-                onBuy={() => buyCloseOne(pick)}
-              />
-            ))}
-          </ul>
-        ) : null}
-        {preopenRows.length ? (
-          <ul className="mt-2 max-h-36 space-y-1 overflow-x-hidden overflow-y-auto">
-            {preopenRows.map((pick) => (
-              <BuyLine
-                key={`preopen-${pick.symbol}`}
-                name={pick.name}
-                symbol={pick.symbol}
-                badge={pick.accumulation ? ar.portfolioPreopenMet : ar.portfolioPreopenMiss}
-                hot={pick.accumulation}
-                onBuy={() => buyPreopenOne(pick)}
-              />
-            ))}
-          </ul>
-        ) : null}
-        {surgeRows.length ? (
-          <ul className="mt-2 max-h-36 space-y-1 overflow-x-hidden overflow-y-auto">
-            {surgeRows.map((pick) => (
-              <BuyLine key={`surge-${pick.symbol}`} name={pick.name} symbol={pick.symbol} badge={ar.portfolioSurgeMet} hot onBuy={() => buySurgeOne(pick)} />
-            ))}
-          </ul>
-        ) : null}
-        {safeRows.length ? (
-          <ul className="mt-2 max-h-36 space-y-1 overflow-x-hidden overflow-y-auto">
-            {safeRows.map((pick) => (
-              <BuyLine key={`safe-${pick.symbol}`} name={pick.name} symbol={pick.symbol} badge={GUIDANCE_SAFE_ENTRY} hot onBuy={() => buySafeOne(pick)} />
-            ))}
-          </ul>
-        ) : null}
-        {followed.length ? (
-          <div className="mt-2 flex max-w-full flex-wrap justify-center gap-1">
-            {followed.filter((item) => allowedName(item.symbol, item.symbolName, shariahFilter)).map((item) => {
-              const on = chosen.includes(item.symbol);
-              return (
-                <span
-                  key={item.symbol}
-                  className={`inline-flex max-w-full items-center gap-1 rounded-full border px-1 py-0.5 ${
-                    on ? "border-teal-300 bg-teal-700 text-white" : "border-zinc-700 bg-zinc-950 text-zinc-300"
-                  }`}
-                >
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={percentMode}
+              onClick={() => setPercentMode((value) => !value)}
+              className={`max-w-full whitespace-normal rounded-full border px-3 py-1 text-center text-[12px] font-bold leading-5 ${
+                percentMode ? "border-teal-300 bg-teal-700 text-white" : "border-zinc-700 bg-zinc-900 text-zinc-300"
+              }`}
+            >
+              {ar.portfolioPercent}
+            </button>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoExit}
+              onClick={() => setAutoExit((value) => !value)}
+              className={`max-w-full whitespace-normal rounded-full border px-3 py-1 text-center text-[12px] font-bold leading-5 ${
+                autoExit ? "border-sky-300 bg-sky-600 text-white" : "border-zinc-700 bg-zinc-900 text-zinc-300"
+              }`}
+            >
+              {ar.portfolioAutoExit} · {autoExit ? ar.portfolioAutoOn : ar.portfolioAutoOff}
+            </button>
+          </div>
+          {percentMode ? <p className="mt-1 break-words text-[11px] leading-4 text-zinc-500">{ar.portfolioPercentHint}</p> : null}
+          <p className="mt-1 break-words text-[11px] leading-4 text-zinc-500">{ar.portfolioDoubleAdd}</p>
+          {strategyRows.length ? (
+            <div className="mt-1.5 flex max-w-full flex-wrap justify-center gap-1">
+              {strategyRows.map((pick) => {
+                const on = strategyChosen.includes(pick.symbol);
+                return (
                   <button
+                    key={pick.symbol}
                     type="button"
                     aria-pressed={on}
                     title={ar.portfolioDoubleAdd}
-                    onClick={() => toggleChosen(item.symbol)}
+                    onClick={() => toggleStrategy(pick.symbol)}
                     onDoubleClick={(event) => {
                       event.preventDefault();
-                      addNamed(item.symbol);
+                      buyStrategyOne(pick);
                     }}
-                    className="max-w-full select-none whitespace-normal px-1 py-0.5 text-center text-[11px] font-bold leading-4"
+                    className={`inline-flex max-w-full select-none flex-wrap items-center justify-center gap-1 rounded-full border px-2 py-0.5 text-center text-[11px] font-bold leading-4 ${
+                      on ? "border-violet-200 bg-violet-700 text-white" : "border-zinc-700 bg-zinc-950 text-zinc-200"
+                    }`}
                   >
-                    {shortCompanyName(item.symbolName)} <span dir="ltr">{item.symbol}</span>
+                    <span className="min-w-0 break-words">{pick.name}</span>
+                    <span dir="ltr" className="font-mono">
+                      {pick.symbol}
+                    </span>
+                    <span dir="ltr" className="font-mono">
+                      {money(pick.price)}
+                    </span>
                   </button>
-                  {on && percentMode ? (
-                    <input
-                      value={percents[item.symbol] ?? ""}
-                      onChange={(event) => setPercents((current) => ({ ...current, [item.symbol]: event.target.value }))}
-                      inputMode="decimal"
-                      aria-label={`${shortCompanyName(item.symbolName)} %`}
-                      placeholder="%"
-                      dir="ltr"
-                      className="w-12 shrink-0 rounded-full border border-white/30 bg-zinc-950 px-1 py-0.5 text-center text-[11px] text-zinc-100"
-                    />
-                  ) : null}
-                </span>
-              );
-            })}
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className="mt-1.5 min-w-0 rounded-lg border border-amber-700/40 bg-zinc-950/80 p-2">
+            <p className="text-[12px] font-bold text-amber-100">{ar.portfolioCatalogueBuy}</p>
+            <input
+              value={catalogueQuery}
+              onChange={(event) => setCatalogueQuery(event.target.value)}
+              placeholder={ar.portfolioCatalogueSearch}
+              aria-label={ar.portfolioCatalogueSearch}
+              className="mt-2 w-full min-w-0 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-center text-base text-zinc-100 sm:text-sm"
+            />
+            {catalogueQuery.trim() && catalogueHits.length === 0 ? (
+              <p className="mt-2 text-[11px] text-zinc-500">{ar.portfolioCatalogueEmpty}</p>
+            ) : null}
+            {catalogueHits.length ? (
+              <ul className="mt-2 grid max-h-44 grid-cols-1 gap-1 overflow-x-hidden overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
+                {catalogueHits.map((item) => {
+                  const on = catalogueChosen.includes(item.symbol);
+                  return (
+                    <li key={item.symbol} className="min-w-0">
+                      <button
+                        type="button"
+                        aria-pressed={on}
+                        title={ar.portfolioDoubleAdd}
+                        onClick={() => toggleCatalogue(item.symbol)}
+                        onDoubleClick={(event) => {
+                          event.preventDefault();
+                          void buyCatalogueOne(item.symbol);
+                        }}
+                        className={`flex w-full min-w-0 select-none flex-wrap items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-center text-[12px] font-bold ${
+                          on ? "border-amber-300 bg-amber-800 text-white" : "border-zinc-800 bg-zinc-950 text-zinc-200"
+                        }`}
+                      >
+                        <span className="min-w-0 break-words">{shortCompanyName(item.name)}</span>
+                        <span dir="ltr" className="font-mono text-zinc-300">
+                          {item.symbol}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
           </div>
-        ) : (
-          <p className="mt-2 text-center text-[11px] text-zinc-500">{ar.portfolioFollowedEmpty}</p>
-        )}
-        {note ? <p className="mt-2 break-words text-center text-xs text-zinc-300">{note}</p> : null}
-        <div className="mt-2 flex max-w-full justify-center">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={autoExit}
-            onClick={() => setAutoExit((value) => !value)}
-            className={`max-w-full whitespace-normal rounded-full border px-3 py-1 text-center text-[12px] font-bold leading-5 ${
-              autoExit ? "border-sky-300 bg-sky-600 text-white" : "border-zinc-700 bg-zinc-900 text-zinc-300"
-            }`}
-          >
-            {ar.portfolioAutoExit} · {autoExit ? ar.portfolioAutoOn : ar.portfolioAutoOff}
-          </button>
-        </div>
-      </div>
 
-      <div className="mt-4 flex justify-end">
-        <button type="button" onClick={reset} className="text-xs text-zinc-400 hover:text-rose-200">
-          {ar.portfolioReset}
-        </button>
-      </div>
+          <div className="mt-1.5 grid min-w-0 gap-1.5 lg:grid-cols-2">
+            {giftRows.length ? (
+              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
+                {giftRows.map((pick) => (
+                  <BuyLine key={`gift-${pick.symbol}`} name={pick.name} symbol={pick.symbol} badge={ar.portfolioGiftBuy} onBuy={() => buyGiftOne(pick)} />
+                ))}
+              </ul>
+            ) : null}
+            {advisorRows.length ? (
+              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
+                {advisorRows.map((order) => (
+                  <BuyLine key={`advisor-${order.symbol}`} name={order.name} symbol={order.symbol} badge={ar.portfolioAdvisorBuy} onBuy={() => buyAdvisorOne(order)} />
+                ))}
+              </ul>
+            ) : null}
+            {closeRows.length ? (
+              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
+                {closeRows.map((pick) => (
+                  <BuyLine
+                    key={`close-${pick.symbol}`}
+                    name={pick.name}
+                    symbol={pick.symbol}
+                    badge={pick.retest ? ar.portfolioCloseMet : ar.portfolioCloseMiss}
+                    hot={pick.retest}
+                    onBuy={() => buyCloseOne(pick)}
+                  />
+                ))}
+              </ul>
+            ) : null}
+            {preopenRows.length ? (
+              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
+                {preopenRows.map((pick) => (
+                  <BuyLine
+                    key={`preopen-${pick.symbol}`}
+                    name={pick.name}
+                    symbol={pick.symbol}
+                    badge={pick.accumulation ? ar.portfolioPreopenMet : ar.portfolioPreopenMiss}
+                    hot={pick.accumulation}
+                    onBuy={() => buyPreopenOne(pick)}
+                  />
+                ))}
+              </ul>
+            ) : null}
+            {surgeRows.length ? (
+              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
+                {surgeRows.map((pick) => (
+                  <BuyLine key={`surge-${pick.symbol}`} name={pick.name} symbol={pick.symbol} badge={ar.portfolioSurgeMet} hot onBuy={() => buySurgeOne(pick)} />
+                ))}
+              </ul>
+            ) : null}
+            {safeRows.length ? (
+              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
+                {safeRows.map((pick) => (
+                  <BuyLine key={`safe-${pick.symbol}`} name={pick.name} symbol={pick.symbol} badge={GUIDANCE_SAFE_ENTRY} hot onBuy={() => buySafeOne(pick)} />
+                ))}
+              </ul>
+            ) : null}
+          </div>
 
-      <h3 className="mt-2 text-sm font-bold text-zinc-100">{ar.portfolioOpen}</h3>
-      {book.positions.length === 0 ? (
-        <p className="py-6 text-center text-sm text-zinc-500">{ar.portfolioEmpty}</p>
-      ) : (
-        <ul className="mt-2 space-y-2">
-          {book.positions.map((item) => {
-            const mark = marks.get(item.symbol);
-            const price = mark != null && mark > 0 ? mark : item.entryPrice;
-            const line = roundRiyal((price - item.entryPrice) * item.qty);
-            return (
-              <li key={item.id} className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CompanyName symbol={item.symbol} name={item.name} align="start" />
-                  <GuidanceBadge report={reports[item.symbol] ?? null} symbol={item.symbol} />
-                </div>
-                <p className="mt-1 text-[11px] text-zinc-400">
-                  {item.source} · {stamp(item.openedAt)}
-                </p>
-                <p className="mt-1 break-words text-xs text-zinc-200">
-                  {ar.portfolioEntry} {money(item.entryPrice)} · {item.qty} · {ar.portfolioNow} {money(price)} ·{" "}
-                  <span dir="ltr" className={`font-mono font-bold ${signedClass(line)}`}>
-                    {money(line)}
+          {followed.length ? (
+            <div className="mt-1.5 flex max-w-full flex-wrap justify-center gap-1">
+              {followed.filter((item) => allowedName(item.symbol, item.symbolName, shariahFilter)).map((item) => {
+                const on = chosen.includes(item.symbol);
+                return (
+                  <span
+                    key={item.symbol}
+                    className={`inline-flex max-w-full items-center gap-1 rounded-full border px-1 py-0.5 ${
+                      on ? "border-teal-300 bg-teal-700 text-white" : "border-zinc-700 bg-zinc-950 text-zinc-300"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      title={ar.portfolioDoubleAdd}
+                      onClick={() => toggleChosen(item.symbol)}
+                      onDoubleClick={(event) => {
+                        event.preventDefault();
+                        addNamed(item.symbol);
+                      }}
+                      className="max-w-full select-none whitespace-normal px-1 py-0.5 text-center text-[11px] font-bold leading-4"
+                    >
+                      {shortCompanyName(item.symbolName)} <span dir="ltr">{item.symbol}</span>
+                    </button>
+                    {on && percentMode ? (
+                      <input
+                        value={percents[item.symbol] ?? ""}
+                        onChange={(event) => setPercents((current) => ({ ...current, [item.symbol]: event.target.value }))}
+                        inputMode="decimal"
+                        aria-label={`${shortCompanyName(item.symbolName)} %`}
+                        placeholder="%"
+                        dir="ltr"
+                        className="w-12 shrink-0 rounded-full border border-white/30 bg-zinc-950 px-1 py-0.5 text-center text-[11px] text-zinc-100"
+                      />
+                    ) : null}
                   </span>
-                </p>
-                {item.targetPrice != null || item.stopPrice != null ? (
-                  <p className="mt-1 break-words text-[11px] text-zinc-300">
-                    {item.targetPrice != null ? (
-                      <span>
-                        {ar.portfolioTarget}{" "}
-                        <span dir="ltr" className="font-mono font-bold num-up">
-                          {money(item.targetPrice)}
-                        </span>
-                        {price >= item.targetPrice ? ` · ${ar.portfolioHitTarget}` : ""}
-                      </span>
-                    ) : null}
-                    {item.stopPrice != null ? (
-                      <span>
-                        {item.targetPrice != null ? " · " : ""}
-                        {ar.portfolioStop}{" "}
-                        <span dir="ltr" className="font-mono font-bold num-down">
-                          {money(item.stopPrice)}
-                        </span>
-                        {price <= item.stopPrice ? ` · ${ar.portfolioHitStop}` : ""}
-                      </span>
-                    ) : null}
-                    {item.sellQty != null ? ` · ${ar.portfolioSellQty} ${item.sellQty}` : ""}
-                  </p>
-                ) : null}
-                <div className="mt-2 flex max-w-full flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setBook((current) => closePosition(current, item.id, price))}
-                    className="rounded-full border border-rose-400/40 px-3 py-1 text-[11px] text-rose-100"
-                  >
-                    {ar.portfolioSell}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBook((current) => removePosition(current, item.id))}
-                    className="rounded-full border border-zinc-600 px-3 py-1 text-[11px] text-zinc-200"
-                  >
-                    {ar.portfolioDelete} {shortCompanyName(item.name)}
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                );
+              })}
+            </div>
+          ) : (
+            <p className="mt-1.5 text-[11px] leading-4 text-zinc-500">{ar.portfolioFollowedEmpty}</p>
+          )}
+          {note ? <p className="mt-2 break-words text-xs text-zinc-200">{note}</p> : null}
+        </section>
 
-      <h3 className="mt-5 text-sm font-bold text-zinc-100">{ar.portfolioClosed}</h3>
-      {book.closed.length === 0 ? (
-        <p className="py-4 text-center text-sm text-zinc-500">{ar.portfolioEmpty}</p>
-      ) : (
-        <ul className="mt-2 space-y-2">
-          {book.closed.map((item) => (
-            <li key={`${item.id}-closed`} className="rounded-2xl border border-zinc-800 px-3 py-2 text-xs text-zinc-300">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <CompanyName symbol={item.symbol} name={item.name} align="start" />
-                <span dir="ltr" className={`font-mono font-bold ${signedClass(item.realized)}`}>
-                  {money(item.realized)}
-                </span>
+        <section className="min-w-0">
+          <h3 className="text-sm font-bold leading-5 text-zinc-100">{ar.portfolioOpen}</h3>
+          <p className="text-[11px] leading-4 text-zinc-500">{ar.portfolioSellHint}</p>
+          {book.positions.length === 0 ? (
+            <p className="py-2 text-sm text-zinc-500">{ar.portfolioEmpty}</p>
+          ) : (
+            <>
+              <div className="mt-1 hidden min-w-0 max-w-full overflow-x-hidden md:block">
+                <table data-portfolio-book className="w-full max-w-full">
+                  <colgroup>
+                    <col className="w-[12%]" />
+                    <col className="w-[7%]" />
+                    <col className="w-[9%]" />
+                    <col className="w-[9%]" />
+                    <col className="w-[8%]" />
+                    <col className="w-[8%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[8%]" />
+                    <col className="w-[7%]" />
+                    <col className="w-[12%]" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      {[
+                        ar.portfolioCompany,
+                        ar.portfolioSymbol,
+                        ar.portfolioGuidance,
+                        ar.portfolioBuyPrice,
+                        ar.portfolioShares,
+                        ar.portfolioNow,
+                        ar.portfolioPnlPct,
+                        ar.portfolioPnlAmount,
+                        ar.portfolioTarget,
+                        ar.portfolioStrict,
+                        ar.portfolioAction,
+                      ].map((label) => (
+                        <th key={label} className="bg-zinc-900 text-[10px] font-bold leading-tight text-zinc-400">
+                          {label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {book.positions.map((item) => {
+                      const view = positionView(item, marks);
+                      return (
+                        <tr key={item.id} className="odd:bg-zinc-900/40">
+                          <td>
+                            <p className="break-words text-[11px] font-bold leading-tight text-zinc-50">{shortCompanyName(item.name)}</p>
+                            <p className="break-words text-[9px] leading-tight text-zinc-500">{item.source}</p>
+                          </td>
+                          <td dir="ltr" className="font-mono text-[11px] text-zinc-300">
+                            {item.symbol}
+                          </td>
+                          <td>
+                            <div className="flex justify-center overflow-hidden">
+                              <GuidanceBadge report={reports[item.symbol] ?? null} symbol={item.symbol} className="max-w-full px-1 text-[9px]" />
+                              {reports[item.symbol] ? null : <span className="text-[11px] text-zinc-600">—</span>}
+                            </div>
+                          </td>
+                          <td dir="ltr" className="font-mono text-[11px] font-bold text-zinc-100">
+                            {money(item.entryPrice)}
+                          </td>
+                          <td className="text-[11px] font-bold text-zinc-100">
+                            <span dir="ltr" className="font-mono">
+                              {item.qty}
+                            </span>
+                            {item.sellQty != null ? (
+                              <p className="text-[9px] font-normal leading-tight text-zinc-500">
+                                {ar.portfolioSellQty} {item.sellQty}
+                              </p>
+                            ) : null}
+                          </td>
+                          <td dir="ltr" className="font-mono text-[11px] font-bold text-zinc-100">
+                            {money(view.price)}
+                          </td>
+                          <td dir="ltr" className={`font-mono text-[11px] font-bold ${pnlTone(view.pnlPct)}`}>
+                            {view.pnlPct == null ? "—" : `${money(view.pnlPct)}%`}
+                          </td>
+                          <td dir="ltr" className={`font-mono text-[11px] font-bold ${pnlTone(view.pnl)}`}>
+                            {money(view.pnl)}
+                          </td>
+                          <td>
+                            <LevelCell value={item.targetPrice} hot={item.targetPrice != null && view.price >= item.targetPrice} hit={ar.portfolioHitTarget} up />
+                          </td>
+                          <td>
+                            <LevelCell value={item.stopPrice} hot={item.stopPrice != null && view.price <= item.stopPrice} hit={ar.portfolioHitStop} />
+                          </td>
+                          <td>
+                            <TradeActions
+                              name={shortCompanyName(item.name)}
+                              draft={sellDraft[item.id] ?? ""}
+                              onDraft={(next) => setSellDraft((current) => ({ ...current, [item.id]: next }))}
+                              onSell={() => sellNow(item.id, view.price)}
+                              onDelete={() => setBook((current) => removePosition(current, item.id))}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-              <p className="mt-1 break-words text-[11px] text-zinc-500">
-                {item.source}
-                {item.exitReason ? ` · ${item.exitReason}` : ""} · {stamp(item.closedAt)}
-              </p>
-              <button
-                type="button"
-                onClick={() => setBook((current) => removeClosedTrade(current, item.id))}
-                className="mt-2 max-w-full whitespace-normal rounded-full border border-zinc-600 px-3 py-1 text-[11px] text-zinc-200"
-              >
-                {ar.portfolioDelete} {shortCompanyName(item.name)}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+              <ul className="mt-1 grid min-w-0 gap-1.5 md:hidden">
+                {book.positions.map((item) => {
+                  const view = positionView(item, marks);
+                  return (
+                    <li key={item.id} className="min-w-0 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950">
+                      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 border-b border-zinc-800 px-1.5 py-1">
+                        <p className="min-w-0 break-words text-[13px] font-bold leading-4 text-zinc-50">{shortCompanyName(item.name)}</p>
+                        <span dir="ltr" className="font-mono text-[11px] text-zinc-400">
+                          {item.symbol}
+                        </span>
+                        <GuidanceBadge report={reports[item.symbol] ?? null} symbol={item.symbol} className="px-1.5 text-[10px]" />
+                      </div>
+                      <div className="grid grid-cols-2 gap-px bg-zinc-800">
+                        <HoldingCell label={ar.portfolioBuyPrice} value={money(item.entryPrice)} />
+                        <HoldingCell label={ar.portfolioShares} value={String(item.qty)} detail={item.sellQty != null ? `${ar.portfolioSellQty} ${item.sellQty}` : undefined} />
+                        <HoldingCell label={ar.portfolioPnlPct} value={view.pnlPct == null ? "—" : `${money(view.pnlPct)}%`} tone={pnlTone(view.pnlPct)} />
+                        <HoldingCell label={ar.portfolioPnlAmount} value={money(view.pnl)} tone={pnlTone(view.pnl)} />
+                        <HoldingCell label={ar.portfolioNow} value={money(view.price)} />
+                        <HoldingCell label={ar.portfolioTarget} value={item.targetPrice == null ? "—" : money(item.targetPrice)} tone={item.targetPrice == null ? undefined : "pnl-up"} />
+                        <HoldingCell label={ar.portfolioStrict} value={item.stopPrice == null ? "—" : money(item.stopPrice)} tone={item.stopPrice == null ? undefined : "pnl-down"} />
+                        <HoldingCell label={ar.portfolioSource} value={item.source} numeric={false} />
+                      </div>
+                      <div className="border-t border-zinc-800 px-1 py-1">
+                        <TradeActions
+                          row
+                          name={shortCompanyName(item.name)}
+                          draft={sellDraft[item.id] ?? ""}
+                          onDraft={(next) => setSellDraft((current) => ({ ...current, [item.id]: next }))}
+                          onSell={() => sellNow(item.id, view.price)}
+                          onDelete={() => setBook((current) => removePosition(current, item.id))}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </section>
+
+        <section className="min-w-0">
+          <h3 className="text-sm font-bold leading-5 text-zinc-100">{ar.portfolioClosed}</h3>
+          {book.closed.length === 0 ? (
+            <p className="py-2 text-sm text-zinc-500">{ar.portfolioEmpty}</p>
+          ) : (
+            <>
+              <div className="mt-1 hidden min-w-0 max-w-full overflow-x-hidden md:block">
+                <table data-portfolio-book className="w-full max-w-full">
+                  <colgroup>
+                    <col className="w-[22%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[24%]" />
+                    <col className="w-[16%]" />
+                    <col className="w-[16%]" />
+                    <col className="w-[10%]" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      {[ar.portfolioCompany, ar.portfolioSymbol, ar.portfolioSource, ar.portfolioPnlAmount, ar.portfolioWhen, ar.portfolioDelete].map((label) => (
+                        <th key={`closed-${label}`} className="bg-zinc-900 text-[10px] font-bold leading-tight text-zinc-400">
+                          {label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {book.closed.map((item) => (
+                      <tr key={`${item.id}-closed`}>
+                        <td className="break-words text-[11px] font-bold text-zinc-50">{shortCompanyName(item.name)}</td>
+                        <td dir="ltr" className="font-mono text-[11px] text-zinc-300">
+                          {item.symbol}
+                        </td>
+                        <td className="break-words text-[10px] leading-tight text-zinc-400">
+                          {item.source}
+                          {item.exitReason ? ` · ${item.exitReason}` : ""}
+                        </td>
+                        <td dir="ltr" className={`font-mono text-[11px] font-bold ${pnlTone(item.realized)}`}>
+                          {money(item.realized)}
+                        </td>
+                        <td className="text-[10px] leading-tight text-zinc-500">{stamp(item.closedAt)}</td>
+                        <td>
+                          <button
+                            type="button"
+                            onClick={() => setBook((current) => removeClosedTrade(current, item.id))}
+                            aria-label={`${ar.portfolioDelete} ${shortCompanyName(item.name)}`}
+                            className="w-full rounded border border-zinc-600 px-1 py-0.5 text-[10px] text-zinc-200"
+                          >
+                            {ar.portfolioDelete}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <ul className="mt-1 space-y-1 md:hidden">
+                {book.closed.map((item) => (
+                  <li key={`${item.id}-closed-card`} className="overflow-hidden rounded-lg border border-zinc-700">
+                    <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-1.5 py-1 text-xs text-zinc-300">
+                      <CompanyName symbol={item.symbol} name={item.name} />
+                      <span dir="ltr" className={`font-mono font-bold ${pnlTone(item.realized)}`}>
+                        {money(item.realized)}
+                      </span>
+                    </div>
+                    <p className="break-words px-1.5 text-[11px] leading-4 text-zinc-500">
+                      {item.source}
+                      {item.exitReason ? ` · ${item.exitReason}` : ""} · {stamp(item.closedAt)}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setBook((current) => removeClosedTrade(current, item.id))}
+                      className="m-1 max-w-full whitespace-normal rounded-full border border-zinc-600 px-2 py-0.5 text-[11px] text-zinc-200"
+                    >
+                      {ar.portfolioDelete} {shortCompanyName(item.name)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      </div>
     </section>
   );
 }
@@ -998,6 +1408,41 @@ function BuyLine({
       </button>
     </li>
   );
+}
+
+async function loadStrategyEntries(filter: ShariahFilter): Promise<BalancedPick[]> {
+  const [bos, fvg, amd, liquidity] = await Promise.all([
+    fetchBosQuality()
+      .then((payload) => payload.data)
+      .catch(() => []),
+    fetchFvgRadar()
+      .then((payload) => payload.data)
+      .catch(() => []),
+    fetchAmdRadar()
+      .then((payload) => payload.data)
+      .catch(() => []),
+    fetchStrategyLiquidity(),
+  ]);
+  return buildStrategyRows({ bos, fvg, amd, liquidity })
+    .filter((row) => strategyPriceTone(row) === "entry" && allowedName(row.symbol, row.name, filter))
+    .map((row) => ({
+      symbol: row.symbol,
+      name: shortCompanyName(row.name) || row.name,
+      price: row.price,
+      targetPrice: row.target1,
+      stopPrice: row.stop,
+    }));
+}
+
+async function fetchStrategyLiquidity(): Promise<Map<string, LiquidityPrint>> {
+  try {
+    const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
+    if (!response.ok) return new Map();
+    const payload = await response.json().catch(() => null);
+    return payload ? parseLiquidityBook(payload) : new Map();
+  } catch {
+    return new Map();
+  }
 }
 
 function giftPicks(
@@ -1105,12 +1550,144 @@ function toClosePick(row: MarketRecommendation): ClosePick {
   };
 }
 
-function Stat({ label, value, tone = "flat" }: { label: string; value: string; tone?: "up" | "down" | "flat" }) {
-  const color = tone === "up" ? "num-up" : tone === "down" ? "num-down" : "num-flat";
+const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+
+function latinDigits(value: string): string {
+  return value.replace(/[٠-٩]/g, (digit) => String(ARABIC_DIGITS.indexOf(digit)));
+}
+
+function readSellQty(raw: string): number | null | "bad" {
+  if (raw.trim() === "") return null;
+  const value = Number(raw.replace(/[,٪%\s]/g, ""));
+  if (!Number.isFinite(value) || value <= 0) return "bad";
+  return value;
+}
+
+function positionView(item: PaperPosition, marks: ReadonlyMap<string, number>) {
+  const mark = marks.get(item.symbol);
+  const price = mark != null && mark > 0 ? mark : item.entryPrice;
+  const pnl = roundRiyal((price - item.entryPrice) * item.qty);
+  const pnlPct = item.entryPrice > 0 ? roundRiyal(((price - item.entryPrice) / item.entryPrice) * 100) : null;
+  return { price, pnl, pnlPct };
+}
+
+function TradeActions({
+  name,
+  draft,
+  onDraft,
+  onSell,
+  onDelete,
+  row = false,
+}: {
+  name: string;
+  draft: string;
+  onDraft: (value: string) => void;
+  onSell: () => void;
+  onDelete: () => void;
+  row?: boolean;
+}) {
+  const fit = row ? "w-16 max-w-full" : "w-full";
   return (
-    <div className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3">
-      <p className="text-[11px] text-zinc-500">{label}</p>
-      <p className={`mt-1 break-words text-sm font-bold ${color}`}>{value}</p>
+    <div className={row ? "flex min-w-0 flex-wrap items-center justify-center gap-1" : "flex min-w-0 flex-col items-stretch gap-0.5"}>
+      <input
+        value={draft}
+        onChange={(event) => onDraft(event.target.value)}
+        inputMode="decimal"
+        placeholder={ar.portfolioSellAll}
+        aria-label={`${ar.portfolioSellQty} ${name}`}
+        dir="ltr"
+        className={`${fit} min-w-0 rounded border border-zinc-700 bg-zinc-950 px-0.5 py-0.5 text-center text-[10px] text-zinc-100`}
+      />
+      <button
+        type="button"
+        onClick={onSell}
+        onDoubleClick={(event) => {
+          event.preventDefault();
+          onSell();
+        }}
+        className={`${fit} min-w-0 rounded bg-rose-700 px-0.5 py-0.5 text-[10px] font-bold leading-4 text-white`}
+      >
+        {ar.portfolioSell}
+      </button>
+      <button
+        type="button"
+        onClick={onDelete}
+        aria-label={`${ar.portfolioDelete} ${name}`}
+        className={`${fit} min-w-0 rounded border border-zinc-600 px-0.5 py-0.5 text-[10px] leading-4 text-zinc-200`}
+      >
+        {ar.portfolioDelete}
+      </button>
+    </div>
+  );
+}
+
+function pnlTone(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value) || value === 0) return "text-zinc-200";
+  return value > 0 ? "pnl-up" : "pnl-down";
+}
+
+function HoldingCell({
+  label,
+  value,
+  detail,
+  tone,
+  numeric = true,
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+  tone?: string;
+  numeric?: boolean;
+}) {
+  return (
+    <div data-holding-cell>
+      <p className="text-[9px] leading-3 text-zinc-500">{label}</p>
+      <p dir={numeric ? "ltr" : undefined} className={`break-words text-[12px] font-bold leading-4 ${numeric ? "font-mono" : ""} ${tone ?? "text-zinc-100"}`}>
+        {value}
+      </p>
+      {detail ? <p className="text-[9px] leading-3 text-zinc-500">{detail}</p> : null}
+    </div>
+  );
+}
+
+function LevelCell({ value, hot, hit, up = false }: { value?: number; hot: boolean; hit: string; up?: boolean }) {
+  if (value == null) return <div className="text-center text-[11px] text-zinc-600">—</div>;
+  const color = up ? "pnl-up" : "pnl-down";
+  return (
+    <div className="text-center">
+      <span dir="ltr" className={`font-mono text-[11px] font-bold ${color}`}>
+        {money(value)}
+      </span>
+      {hot ? <span className={`block text-[9px] leading-3 ${color}`}>{hit}</span> : null}
+    </div>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  detail,
+  tone = "flat",
+  accent = false,
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+  tone?: "up" | "down" | "flat";
+  accent?: boolean;
+}) {
+  const color = tone === "up" ? "pnl-up" : tone === "down" ? "pnl-down" : accent ? "text-amber-100" : "text-zinc-50";
+  return (
+    <div className={`min-w-0 px-1.5 py-1.5 text-center ${accent ? "bg-emerald-950" : "bg-zinc-950"}`}>
+      <p className="text-[10px] font-bold leading-3 text-zinc-500">{label}</p>
+      <p dir="ltr" className={`mt-0.5 break-words font-mono text-[13px] font-bold leading-4 ${color}`}>
+        {value}
+      </p>
+      {detail ? (
+        <p dir="ltr" className={`font-mono text-[11px] font-bold ${color}`}>
+          {detail}
+        </p>
+      ) : null}
     </div>
   );
 }
