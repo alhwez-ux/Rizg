@@ -1,9 +1,9 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, HEAVY_API_TIMEOUT_MS } from "@/lib/api";
 import { isFundName } from "@/lib/purification";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, shariahStatus, type ShariahFilter } from "@/lib/shariah";
 
-const READ_TIMEOUT_MS = 20_000;
+const READ_TIMEOUT_MS = HEAVY_API_TIMEOUT_MS;
 
 const GUIDANCE = new Set(["دخول آمن", "دخول حذر", "مراقبة", "خروج حذر", "خروج كلي"]);
 

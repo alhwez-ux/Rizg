@@ -356,6 +356,9 @@ def evaluate_fast_rebound(
         return None
     recovery, sessions = recovered
     range_score, range_key, range_pct = ranged
+    # Qualifying names are wide. Skip the existing detectors for every other range.
+    if range_key != "wide":
+        return None
     ready = _readiness(taped, bars, symbol=ticker, name=label, live_price=price or bars[-1]["close"])
     if not qualifies_fast_rebound(range_key, str(ready["state"]), str(ready["setup"])):
         return None
