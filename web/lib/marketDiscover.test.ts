@@ -8,6 +8,7 @@ import {
   discoverCloseCapture,
   discoverCompanyLabel,
   discoverFlowSize,
+  orderDiscoverPinsByFlowSize,
   discoverScanMatchesDay,
   discoverSessionDay,
   discoverSessionLive,
@@ -217,6 +218,15 @@ assert.equal(discoverFlowSize(sessionBook.buys[1]?.strength ?? 0), "سيولة �
 assert.equal(discoverFlowSize(999_999), "سيولة قليلة");
 assert.equal(discoverFlowSize(1_000_000), "سيولة متوسطة");
 assert.equal(discoverFlowSize(10_000_000), "سيولة كبيرة");
+const sized = [
+  { symbol: "2222", name: "أرامكو", guidance: "مراقبة" as const, strength: 40_000_000 },
+  { symbol: "1120", name: "الراجحي", guidance: "مراقبة" as const, strength: 4_000_000 },
+  { symbol: "1211", name: "معادن", guidance: "مراقبة" as const, strength: 500_000 },
+  { symbol: "7010", name: "اس تي سي", guidance: "مراقبة" as const, strength: 12_000_000 },
+];
+assert.deepEqual(orderDiscoverPinsByFlowSize(sized, null).map((row) => row.symbol), ["2222", "1120", "1211", "7010"]);
+assert.deepEqual(orderDiscoverPinsByFlowSize(sized, "desc").map((row) => row.symbol), ["2222", "7010", "1120", "1211"]);
+assert.deepEqual(orderDiscoverPinsByFlowSize(sized, "asc").map((row) => row.symbol), ["1211", "1120", "2222", "7010"]);
 const partialTape = pinsFromScreener(
   [screener({ symbol: "2222", name: "أرامكو السعودية", inflow: 20_000_000, outflow: 0, value: 2_400_000_000, change_percent: 1.2, price: 26 })],
   "all",

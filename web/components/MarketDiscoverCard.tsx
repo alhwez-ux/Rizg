@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
+
 import { OpeningBreakoutStrip } from "@/components/OpeningBreakoutStrip";
 import { ar } from "@/lib/ar";
 import { guidanceBadgeClass, type FollowedGuidance } from "@/lib/followedGuidance";
-import { discoverCompanyLabel, discoverFlowSize, type DiscoverPin } from "@/lib/marketDiscover";
+import { discoverCompanyLabel, discoverFlowSize, orderDiscoverPinsByFlowSize, type DiscoverPin } from "@/lib/marketDiscover";
 import type { OpeningBreakoutResponse } from "@/lib/openingBreakout";
 import { isFundName } from "@/lib/purification";
 import { isBlockedSymbol, isDebtInstrument, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
@@ -25,6 +27,9 @@ function flowSizeClass(label: ReturnType<typeof discoverFlowSize>): string {
 }
 
 function DiscoverList({ title, rows }: { title: string; rows: DiscoverPin[] }) {
+  const [sizeSort, setSizeSort] = useState<"asc" | "desc" | null>(null);
+  const ordered = orderDiscoverPinsByFlowSize(rows, sizeSort);
+  const mark = sizeSort === "desc" ? "↓" : sizeSort === "asc" ? "↑" : "↕";
   return (
     <section className="min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-black/20 p-3 text-center">
       <h3 className="text-sm font-bold text-zinc-50">{title}</h3>
@@ -32,7 +37,18 @@ function DiscoverList({ title, rows }: { title: string; rows: DiscoverPin[] }) {
         <p className="mt-3 text-xs text-zinc-500">{ar.discoverEmpty}</p>
       ) : (
         <ul className="mt-3 space-y-2">
-          {rows.map((row) => {
+          <li className="flex min-w-0 justify-center sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setSizeSort((current) => (current === "desc" ? "asc" : current === "asc" ? null : "desc"))}
+              aria-pressed={sizeSort != null}
+              className="inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-bold text-zinc-100"
+            >
+              {ar.discoverFlowSize}
+              <span aria-hidden="true">{mark}</span>
+            </button>
+          </li>
+          {ordered.map((row) => {
             const size = discoverFlowSize(row.strength);
             return (
               <li

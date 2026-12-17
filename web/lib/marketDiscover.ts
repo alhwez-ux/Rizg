@@ -30,6 +30,23 @@ export function discoverFlowSize(strength: number): DiscoverFlowSize {
   return "سيولة قليلة";
 }
 
+const FLOW_SIZE_RANK: Record<DiscoverFlowSize, number> = {
+  "سيولة قليلة": 1,
+  "سيولة متوسطة": 2,
+  "سيولة كبيرة": 3,
+};
+
+/** Display order for the size title. Null keeps the captured high-to-low flow ranking. */
+export function orderDiscoverPinsByFlowSize(rows: DiscoverPin[], direction: "asc" | "desc" | null): DiscoverPin[] {
+  if (!direction) return rows;
+  const sign = direction === "desc" ? -1 : 1;
+  return [...rows].sort((left, right) => {
+    const band = FLOW_SIZE_RANK[discoverFlowSize(left.strength)] - FLOW_SIZE_RANK[discoverFlowSize(right.strength)];
+    if (band !== 0) return band * sign;
+    return right.strength - left.strength || left.symbol.localeCompare(right.symbol);
+  });
+}
+
 export interface DiscoverBook {
   day: string;
   buys: DiscoverPin[];
