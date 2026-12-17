@@ -46,16 +46,18 @@ export interface RecommendationsResponse {
 
 let inflight: Promise<RecommendationsResponse> | null = null;
 
-export async function fetchMarketRecommendations(): Promise<RecommendationsResponse> {
-  if (inflight) return inflight;
-  inflight = pullMarketRecommendations().finally(() => {
-    inflight = null;
+export async function fetchMarketRecommendations(options?: { refresh?: boolean }): Promise<RecommendationsResponse> {
+  if (!options?.refresh && inflight) return inflight;
+  const run = pullMarketRecommendations(options?.refresh === true).finally(() => {
+    if (inflight === run) inflight = null;
   });
-  return inflight;
+  if (!options?.refresh) inflight = run;
+  return run;
 }
 
-async function pullMarketRecommendations(): Promise<RecommendationsResponse> {
-  const response = await apiFetch("/api/v1/market/recommendations", {
+async function pullMarketRecommendations(refresh = false): Promise<RecommendationsResponse> {
+  const path = refresh ? "/api/v1/market/recommendations?refresh=1" : "/api/v1/market/recommendations";
+  const response = await apiFetch(path, {
     timeoutMs: ANALYSIS_TIMEOUT_MS,
   });
   const payload = (await response.json().catch(() => null)) as RecommendationsResponse | null;

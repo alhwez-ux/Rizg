@@ -27,7 +27,9 @@ import {
 } from "@/lib/expectedRatiosTableSort";
 import { formatPrice } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
+import { closedSessionDay, holdClosedRows } from "@/lib/closedListPin";
 import { sessionPollMs } from "@/lib/sessionPoll";
+import { isPostCloseSession } from "@/lib/tasiClock";
 import { isBlockedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
@@ -140,7 +142,11 @@ export function ExpectedRatiosCard({
 
   const source = pin?.rows.length ? pin.rows : (payload?.data ?? []);
   const rows = source.filter((row) => passesShariahFilter(row.symbol, shariahFilter) && !isBlockedSymbol(row.symbol, row.shariahStatus, row.name));
-  const surprises = (payload?.surprises ?? []).filter(
+  const surpriseBook = holdClosedRows("expected-surprises", payload?.surprises ?? [], {
+    closed: isPostCloseSession(new Date(clock)),
+    day: closedSessionDay(new Date(clock)),
+  });
+  const surprises = surpriseBook.filter(
     (row) => passesShariahFilter(row.symbol, shariahFilter) && !rows.some((item) => item.symbol === row.symbol),
   );
   const verified = useMemo(() => {

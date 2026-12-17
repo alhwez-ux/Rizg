@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { stabilizeClosedPayload } from "@/lib/closedListPin";
 import { fetchPullbackDip, type PullbackDipResponse } from "@/lib/pullbackDip";
 import { sessionPollMs } from "@/lib/sessionPoll";
 
@@ -25,7 +26,7 @@ export function usePullbackDip(enabled: boolean) {
       try {
         const next = await fetchPullbackDip();
         if (!alive) return;
-        setPayload(next);
+        setPayload(stabilizeClosedPayload("pullback-dip", next));
         setError(null);
       } catch (err) {
         if (!alive) return;

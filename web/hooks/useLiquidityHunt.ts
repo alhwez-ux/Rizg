@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { stabilizeClosedPayload } from "@/lib/closedListPin";
 import { fetchLiquidityHunt, type LiquidityHuntResponse } from "@/lib/liquidityHunt";
 import { sessionPollMs } from "@/lib/sessionPoll";
 
@@ -25,7 +26,7 @@ export function useLiquidityHunt(enabled: boolean) {
       try {
         const next = await fetchLiquidityHunt();
         if (!alive) return;
-        setPayload(next);
+        setPayload(stabilizeClosedPayload("liquidity-hunt", next));
         setError(null);
       } catch (err) {
         if (!alive) return;

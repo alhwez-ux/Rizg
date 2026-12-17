@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { stabilizeClosedPayload } from "@/lib/closedListPin";
 import { fetchBosQuality, type BosQualityResponse } from "@/lib/bosQuality";
 import { sessionPollMs } from "@/lib/sessionPoll";
 
@@ -25,7 +26,7 @@ export function useBosQuality(enabled: boolean) {
       try {
         const next = await fetchBosQuality();
         if (!alive) return;
-        setPayload(next);
+        setPayload(stabilizeClosedPayload("bos-quality", next));
         setError(null);
       } catch (err) {
         if (!alive) return;

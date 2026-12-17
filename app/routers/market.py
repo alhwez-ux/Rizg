@@ -102,11 +102,27 @@ async def get_market_recommendations(
     background_tasks: BackgroundTasks,
     limit: int = Query(12, ge=1, le=50),
     offset: int = Query(0, ge=0),
+    refresh: bool = Query(False),
 ) -> MarketRecommendationsResponse:
     phase = session_phase(now_riyadh())
     live = phase == "open"
     feed = getattr(request.app.state, "tickchart", None)
     await warm_public_quotes(feed)
+    if refresh and not live and feed is not None:
+        scanned = await asyncio.to_thread(_forced_close_recommendations, feed)
+        rows = keep_long_recommendations(scanned or [])
+        page = rows[offset : offset + limit]
+        return MarketRecommendationsResponse(
+            success=True,
+            count=len(page),
+            total=len(rows),
+            source="TickChart",
+            scan_mode="end_of_day",
+            session_phase=phase,
+            session_label=phase_label(phase),
+            scan_build="smc-long-1",
+            data=page,
+        )
     cached = _cached_recommendation_rows(feed, live=live)
     if cached is not None:
         rows = cached
@@ -289,6 +305,17 @@ def _cached_recommendation_rows(feed, *, live: bool) -> list[dict] | None:
         return None
     rows = lookup(live=live)
     return list(rows) if rows is not None else None
+
+
+def _forced_close_recommendations(feed) -> list[dict]:
+    closer = getattr(feed, "close_recommendations", None)
+    if not callable(closer):
+        return []
+    try:
+        rows = closer(force=True)
+    except TypeError:
+        rows = closer()
+    return list(rows) if rows else []
 
 
 def _refresh_recommendations(feed, live: bool) -> None:

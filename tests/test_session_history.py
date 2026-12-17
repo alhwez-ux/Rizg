@@ -241,6 +241,43 @@ def test_close_recommendations_scan_bundled_tape(tmp_path: Path) -> None:
     assert again == rows
 
 
+def test_a_closed_session_keeps_the_saved_list_when_quotes_change(tmp_path: Path, monkeypatch) -> None:
+    moment = datetime(2026, 12, 17, 20, 0, tzinfo=_RIYADH)
+    monkeypatch.setattr("app.services.tickchart_integration.now_riyadh", lambda: moment)
+    from app.services.eod_scan import scan_end_of_day
+
+    calls = {"n": 0}
+
+    def _counted(snapshots):
+        calls["n"] += 1
+        return scan_end_of_day(snapshots)
+
+    monkeypatch.setattr("app.services.eod_scan.scan_end_of_day", _counted)
+    quotes = LastQuoteBook(tmp_path / "tape.json")
+    quotes.seed_bundled_tape()
+    settings = Settings(
+        _env_file=None,
+        tickchart_enabled=True,
+        tickchart_autosync_enabled=False,
+        tickchart_api_key="",
+        sahmk_api_key="",
+        enable_mock_feed=False,
+    )
+    feed = TickChartFeed(LiquidityRadarEngine(), _Broadcaster(), settings, quotes=quotes)
+    rows = feed.close_recommendations()
+    assert rows
+    assert calls["n"] == 1
+    before = quotes.fingerprint()
+    quotes.remember("1010", 25.0, volume=1_000, session_date=date(2026, 12, 17), market_time="2026-12-17T20:05:00+03:00")
+    assert quotes.fingerprint() != before
+    assert feed.recommendations_stale(live=False) is False
+    again = feed.close_recommendations()
+    assert again == rows
+    assert calls["n"] == 1
+    feed.close_recommendations(force=True)
+    assert calls["n"] == 2
+
+
 def test_history_endpoint_imports_main_market_bars_only(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         "app.services.last_quotes.now_riyadh",

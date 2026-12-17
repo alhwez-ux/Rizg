@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { stabilizeClosedPayload } from "@/lib/closedListPin";
 import { fetchFastRebound, type FastReboundResponse } from "@/lib/fastRebound";
 import { sessionPollMs } from "@/lib/sessionPoll";
 
@@ -25,7 +26,7 @@ export function useFastRebound(enabled: boolean) {
       try {
         const next = await fetchFastRebound();
         if (!alive) return;
-        setPayload(next);
+        setPayload(stabilizeClosedPayload("fast-rebound", next));
         setError(null);
       } catch (err) {
         if (!alive) return;

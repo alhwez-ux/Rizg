@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { stabilizeClosedPayload } from "@/lib/closedListPin";
 import { fetchIntradayScalps, type IntradayScalpResponse } from "@/lib/intradayScalp";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
@@ -16,11 +17,11 @@ export function useIntradayScalp() {
   const alive = useRef(true);
   const { isConnected } = useConnectionGuard();
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
     try {
       const next = await fetchIntradayScalps();
       if (!alive.current) return;
-      setPayload(next);
+      setPayload(stabilizeClosedPayload("intraday-scalp", next, force));
       setError(null);
     } catch (err) {
       if (!alive.current) return;

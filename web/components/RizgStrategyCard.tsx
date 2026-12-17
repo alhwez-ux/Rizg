@@ -31,6 +31,7 @@ import {
 import { nextStrategySort, orderStrategyRows, type StrategySort, type StrategySortColumn } from "@/lib/rizgStrategyTableSort";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { isPostCloseSession } from "@/lib/tasiClock";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const CELL = "overflow-hidden border border-zinc-600 px-0.5 py-1 align-middle text-[10px] leading-tight sm:px-1 sm:text-xs";
@@ -63,25 +64,27 @@ export function RizgStrategyCard({
   const fvg = useFvgRadar(enabled);
   const amd = useAmdRadar(enabled);
   const [liquidity, setLiquidity] = useState<Map<string, LiquidityPrint>>(new Map());
+  const [pinnedLiquidity, setPinnedLiquidity] = useState<Map<string, LiquidityPrint> | null>(null);
   const [ranks, setRanks] = useState<RankingRow[]>([]);
   const [sort, setSort] = useState<StrategySort | null>(null);
   const [earningsSort, setEarningsSort] = useState<StrategySort | null>(null);
   const [earningsFilter, setEarningsFilter] = useState<EarningsFilter>("all");
   const live = enabled && isConnected;
+  const liquidityBook = pinnedLiquidity ?? liquidity;
   const rows = useMemo(
     () =>
       buildStrategyRows({
         bos: bos.rows,
         fvg: fvg.rows,
         amd: amd.rows,
-        liquidity,
+        liquidity: liquidityBook,
       }).filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
-    [amd.rows, bos.rows, fvg.rows, liquidity, shariahFilter],
+    [amd.rows, bos.rows, fvg.rows, liquidityBook, shariahFilter],
   );
   const tableRows = useMemo(() => orderStrategyRows(rows, sort), [rows, sort]);
   const earningsRows = useMemo(
-    () => buildEarningsDiscovery(rows, mergeEarningsPrints(ranks), liquidity).filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
-    [liquidity, ranks, rows, shariahFilter],
+    () => buildEarningsDiscovery(rows, mergeEarningsPrints(ranks), liquidityBook).filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
+    [liquidityBook, ranks, rows, shariahFilter],
   );
   const filteredEarnings = useMemo(
     () => earningsRows.filter((row) => matchesEntryFilter(row.phase, earningsFilter)),
@@ -104,7 +107,13 @@ export function RizgStrategyCard({
         if (!response.ok) return;
         const payload = await response.json().catch(() => null);
         if (!alive || !payload) return;
-        setLiquidity(parseLiquidityBook(payload));
+        const nextBook = parseLiquidityBook(payload);
+        if (isPostCloseSession()) {
+          setPinnedLiquidity((current) => (current && current.size > 0 ? current : nextBook.size > 0 ? nextBook : current));
+          return;
+        }
+        setPinnedLiquidity(null);
+        setLiquidity(nextBook);
       } catch {
         /* a missing tape must not clear a plan already built from structure */
       } finally {

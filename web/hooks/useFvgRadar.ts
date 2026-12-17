@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { stabilizeClosedPayload } from "@/lib/closedListPin";
 import { fetchFvgRadar, type FvgRadarResponse } from "@/lib/fvgRadar";
 import { sessionPollMs } from "@/lib/sessionPoll";
 
@@ -25,7 +26,7 @@ export function useFvgRadar(enabled: boolean) {
       try {
         const next = await fetchFvgRadar();
         if (!alive) return;
-        setPayload(next);
+        setPayload(stabilizeClosedPayload("fvg-radar", next));
         setError(null);
       } catch (err) {
         if (!alive) return;

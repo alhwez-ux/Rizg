@@ -1692,17 +1692,22 @@ class TickChartFeed:
             self._live_reco_cache = (now, rows)
         return list(rows)
 
-    def close_recommendations(self) -> list[dict[str, Any]]:
-        """Scan last close + closing volume, reusing the saved daily summary when it still matches."""
+    def close_recommendations(self, *, force: bool = False) -> list[dict[str, Any]]:
+        """Scan last close + closing volume.
+
+        After the session is closed, the saved list stays put. Quote-count changes
+        must not drop and restore a name. A forced scan is the explicit refresh.
+        """
 
         from app.services.eod_scan import scan_end_of_day
 
         self.ensure_close_book()
         self._ensure_eod_cache_loaded()
-        key = self._eod_cache_key()
+        closed = self._close_list_is_pinned()
+        day = now_riyadh().date().isoformat()
         with self._reco_lock:
             cached = self._eod_reco_cache
-            if cached and cached[0] == key and cached[1]:
+            if not force and cached and cached[1] and self._saved_close_list(cached[0], day, closed):
                 return _without_prohibited(list(cached[1]))
         rows = scan_end_of_day(self._close_snapshots())
         from app.services.entry_snapshot_store import apply_locked_entries, live_last_index
@@ -1720,10 +1725,26 @@ class TickChartFeed:
             last_prices=live_last_index(self._quotes, self._tapes),
         )
         rows = _without_prohibited(rows)
+        key = f"{day}:closed" if closed else self._eod_cache_key()
         with self._reco_lock:
-            self._eod_reco_cache = (key, rows)
-        self._save_eod_summary(key, rows)
+            cached = self._eod_reco_cache
+            if not force and cached and cached[1] and self._saved_close_list(cached[0], day, closed):
+                return _without_prohibited(list(cached[1]))
+            if rows:
+                self._eod_reco_cache = (key, rows)
+        if rows:
+            self._save_eod_summary(key, rows)
         return list(rows)
+
+    def _close_list_is_pinned(self) -> bool:
+        return session_phase(now_riyadh()) not in {"preopen", "open", "auction"}
+
+    def _saved_close_list(self, key: str, day: str, closed: bool) -> bool:
+        """A same-day saved book is final only after the close. Earlier phases still follow the fingerprint."""
+
+        if not closed:
+            return str(key) == self._eod_cache_key()
+        return str(key).startswith(f"{day}:")
 
     def _eod_cache_key(self) -> str:
         """Daily summary key. Live quote timestamps do not force another 10-session scan."""
@@ -1795,9 +1816,12 @@ class TickChartFeed:
                     return True
                 return time.monotonic() - cached[0] >= 5
             cached = self._eod_reco_cache
-            if not cached:
+            if not cached or not cached[1]:
                 return True
-            return cached[0] != self._eod_cache_key()
+            day = now_riyadh().date().isoformat()
+            if self._saved_close_list(str(cached[0]), day, self._close_list_is_pinned()):
+                return False
+            return True
 
     def ensure_close_book(self) -> None:
         """Guarantee a main-market close book exists before scanning (bundled tape)."""

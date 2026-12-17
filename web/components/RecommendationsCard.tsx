@@ -11,6 +11,7 @@ import { CloseRecommendationIcon } from "@/components/CloseRecommendationIcon";
 import { PathBadge } from "@/components/PathBadge";
 import { graduatedTargets } from "@/lib/tradeTargets";
 import { useTasiSession } from "@/hooks/useTasiSession";
+import { closedSessionDay, hasClosedPin, holdClosedRows } from "@/lib/closedListPin";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { ar } from "@/lib/ar";
 import { nextCloseRecoSort, orderCloseRecoRows, type CloseRecoSort, type CloseRecoSortColumn } from "@/lib/closeRecoTableSort";
@@ -100,7 +101,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
     return merged;
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     if (inflight.current) return;
     inflight.current = true;
     if (!loadedRef.current) setLoading(true);
@@ -110,8 +111,13 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       slowTimer.current = window.setTimeout(() => setLate(true), 1_200);
     }
     try {
-      const result = await fetchMarketRecommendations();
-      const data = mergeIncoming(result.data);
+      const closed = !sessionLive;
+      const day = closedSessionDay();
+      const result = await fetchMarketRecommendations({ refresh: force && closed });
+      const data =
+        closed && !force && hasClosedPin("close-recommendations", day)
+          ? holdClosedRows("close-recommendations", result.data, { closed, day })
+          : holdClosedRows("close-recommendations", mergeIncoming(result.data), { closed, day, force });
       rowsRef.current = data;
       setRows(data);
       setCached(result.source === "cached" || (result.source === "fallback" && data.length > 0));
@@ -138,7 +144,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       inflight.current = false;
       setLoading(false);
     }
-  }, [mergeIncoming]);
+  }, [mergeIncoming, sessionLive]);
 
   useEffect(() => {
     if (!isConnected) {
@@ -283,7 +289,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
           <button
             type="button"
             onClick={() => {
-              void load();
+              void load(true);
             }}
             disabled={loading}
             aria-busy={loading}

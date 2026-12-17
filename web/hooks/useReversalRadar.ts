@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { stabilizeClosedPayload } from "@/lib/closedListPin";
 import { fetchReversalRadar, type ReversalRadarResponse } from "@/lib/reversalRadar";
 import { sessionPollMs } from "@/lib/sessionPoll";
 
@@ -25,7 +26,7 @@ export function useReversalRadar(enabled: boolean) {
       try {
         const next = await fetchReversalRadar();
         if (!alive) return;
-        setPayload(next);
+        setPayload(stabilizeClosedPayload("reversal-radar", next));
         setError(null);
       } catch (err) {
         if (!alive) return;
