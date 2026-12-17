@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from app.services.intraday_alert import SurgeCooldown, classify_intraday_surge
+from app.services.intraday_alert import SurgeCooldown, alert_classification_note, classify_intraday_surge
 from app.services.shariah import company_name_for
 
 
@@ -26,6 +26,8 @@ def test_a_break_above_the_open_with_relative_volume_alerts_at_the_onset() -> No
     assert "زخم فوق الافتتاح" in notice["message"]
     assert notice["name"] in notice["message"]
     assert "(1120)" in notice["message"]
+    assert "سيولة" in notice["reason"]
+    assert "الهدف محاذٍ" in notice["reason"]
 
 
 def test_the_trigger_waits_for_the_break_and_rejects_a_move_that_already_stretched() -> None:
@@ -506,3 +508,9 @@ def _row(**overrides: object) -> dict:
         payload.pop("session_high", None)
     payload.update(overrides)
     return payload
+
+
+def test_history_note_names_the_classification_without_changing_the_trigger() -> None:
+    assert "اختراق بعد اختبار" in alert_classification_note("توصية إغلاق — اختراق بعد اختبار 📈", "إغلاق فوق المقاومة")
+    assert "مراقبة" in alert_classification_note("تحت المراقبة", "ارتفاع الحجم")
+    assert alert_classification_note("فرصة دخول") == ""

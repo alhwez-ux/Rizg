@@ -57,6 +57,9 @@ export function TodayAlertsCard({
                     </span>
                   </div>
                   <p className="mt-1 text-xs font-bold text-sky-200">{item.title}</p>
+                  {item.reason ? (
+                    <p className="mt-1 max-w-full break-words text-[11px] leading-5 text-zinc-400">{item.reason}</p>
+                  ) : null}
                   <SurgeAlertFacts alert={item} />
                   <p className="mt-1 text-xs leading-relaxed text-zinc-300">{item.message}</p>
                 </button>

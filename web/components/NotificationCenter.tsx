@@ -324,6 +324,11 @@ export default function NotificationCenter({
   );
 }
 
+function AlertReason({ reason }: { reason?: string }) {
+  if (!reason) return null;
+  return <p className="max-w-full break-words text-[11px] leading-5 text-zinc-400">{reason}</p>;
+}
+
 function visibleAlerts(alerts: MarketAlert[], shariahFilter: ShariahFilter): MarketAlert[] {
   return alerts.filter((item) => passesShariahFilter(item.symbol, shariahFilter));
 }
@@ -344,6 +349,7 @@ function AlertNotice({
     <>
       <CompanyName symbol={item.symbol} name={item.name} align="start" />
       <p className={`mt-1 text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
+      <AlertReason reason={item.reason} />
       <p dir="ltr" className="mt-1 text-right font-mono text-[11px] text-zinc-400">
         {item.time}
       </p>
@@ -373,6 +379,7 @@ function AlertNotice({
         </span>
       </div>
       <p className={`text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
+      <AlertReason reason={item.reason} />
       <SurgeAlertFacts alert={item} />
       <p className="text-xs leading-relaxed text-zinc-300">{alertMessageLine(item.time, item.message)}</p>
     </>

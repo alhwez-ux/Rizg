@@ -1852,6 +1852,7 @@ class TickChartFeed:
             try:
                 if session_phase(now_riyadh()) in {"preopen", "open", "auction"}:
                     await asyncio.to_thread(self.refresh_live_session)
+                    await asyncio.to_thread(self._refresh_live_alert_gates)
                 else:
                     wait = 30.0
             except asyncio.CancelledError:
@@ -2466,6 +2467,61 @@ class TickChartFeed:
         notices.sort(key=lambda item: int(item.get("rank") or 999))
         return notices[:20]
 
+    def _refresh_live_alert_gates(self) -> None:
+        """Advance surge confirmation and watch flags on the session quote cadence."""
+
+        try:
+            self.scan_explosive_watch()
+        except Exception:
+            logger.warning("live watch refresh failed", exc_info=True)
+        try:
+            self._intraday_surge_notices()
+        except Exception:
+            logger.warning("live surge refresh failed", exc_info=True)
+
+    def _open_breakout_notices(self) -> list[dict[str, Any]]:
+        """Publish a breakout the close rules already accept while the session is still open."""
+
+        if session_phase(now_riyadh()) != "open":
+            return []
+        now = time.monotonic()
+        cached = getattr(self, "_open_breakout_cache", None)
+        if cached and now - cached[0] < 15:
+            return list(cached[1])
+        try:
+            from app.services.eod_scan import scan_end_of_day
+
+            rows = scan_end_of_day(self._close_snapshots())
+        except Exception:
+            logger.warning("live breakout scan failed", exc_info=True)
+            rows = []
+        from app.services.intraday_alert import alert_classification_note
+
+        notices: list[dict[str, Any]] = []
+        for row in rows:
+            title = str(row.get("signal_type") or "")
+            if "اختراق" not in title:
+                continue
+            symbol = str(row.get("symbol") or "").strip().upper()
+            if not symbol:
+                continue
+            detail = str(row.get("reason") or "")
+            entry_price = row.get("entry_price") or row.get("close_price")
+            parts = [part for part in (detail, f"الدخول {entry_price}" if entry_price else "") if part]
+            notices.append(
+                {
+                    "id": f"reco-{symbol}-{row.get('signal_kind') or 'entry'}",
+                    "kind": "opportunity",
+                    "symbol": symbol,
+                    "name": row.get("name") or symbol,
+                    "title": title,
+                    "message": " — ".join(parts) or f"{title} على {row.get('name') or symbol}",
+                    "reason": alert_classification_note(title, detail),
+                }
+            )
+        self._open_breakout_cache = (now, notices)
+        return notices
+
     def alerts(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         seen: set[str] = set()
@@ -2479,6 +2535,12 @@ class TickChartFeed:
         for notice in self._genuine_buy_notices():
             symbol = str(notice.get("symbol") or "")
             if not symbol or symbol in seen:
+                continue
+            items.append(notice)
+            seen.add(symbol)
+        for notice in self._open_breakout_notices():
+            symbol = str(notice.get("symbol") or "")
+            if not symbol or symbol in seen or symbol in surged:
                 continue
             items.append(notice)
             seen.add(symbol)
@@ -2519,6 +2581,9 @@ class TickChartFeed:
             reason = str(row.get("reason") or "")
             entry_price = row.get("entry_price") or row.get("close_price")
             parts = [part for part in (reason, f"الدخول {entry_price}" if entry_price else "") if part]
+            from app.services.intraday_alert import alert_classification_note
+
+            note = alert_classification_note(title, reason)
             items.append(
                 {
                     "id": f"reco-{symbol}-{row.get('signal_kind') or 'entry'}",
@@ -2527,6 +2592,7 @@ class TickChartFeed:
                     "name": row.get("name") or symbol,
                     "title": title,
                     "message": " — ".join(parts) or f"توصية / فرصة دخول على {row.get('name') or symbol}",
+                    **({"reason": note} if note else {}),
                 }
             )
             seen.add(symbol)
@@ -2536,6 +2602,8 @@ class TickChartFeed:
                 continue
             flag = str(row.get("flag") or "تحت المراقبة")
             reason = next((item for item in (row.get("reasons") or []) if item != flag), "")
+            from app.services.intraday_alert import alert_classification_note
+
             items.append(
                 {
                     "id": f"watch-{symbol}-{flag}",
@@ -2544,6 +2612,7 @@ class TickChartFeed:
                     "name": row.get("name") or symbol,
                     "title": flag,
                     "message": reason or f"{flag} على {row.get('name') or symbol}",
+                    "reason": alert_classification_note(flag, reason),
                 }
             )
             seen.add(symbol)

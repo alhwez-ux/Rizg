@@ -35,6 +35,22 @@ assert.ok(line.includes("أرامكو السعودية"));
 assert.ok(line.includes("(2222)"));
 assert.ok(line.includes("27.40"));
 assert.equal(first.name, "أرامكو السعودية");
+const explained = parseLiveAlert({
+  ...surge,
+  id: "surge-2222-reason",
+  reason: "انطلاقة مبكرة · سيولة قوية · الهدف محاذٍ للحركة",
+});
+assert.equal(explained?.reason, "انطلاقة مبكرة · سيولة قوية · الهدف محاذٍ للحركة");
+const watched = parseLiveAlert({
+  id: "watch-1120",
+  kind: "opportunity",
+  symbol: "1120",
+  name: "الراجحي",
+  title: "تحت المراقبة",
+  message: "ارتفاع الحجم",
+  reason: "مراقبة · فحص الحجم والزخم اللحظي",
+});
+assert.equal(watched?.reason, "مراقبة · فحص الحجم والزخم اللحظي");
 assert.equal(first.symbol, "2222");
 assert.deepEqual(alertCompanyTarget(first), { symbol: "2222", name: "أرامكو السعودية" });
 assert.equal(first.time, "15:02 · 3 ديسمبر 2026");

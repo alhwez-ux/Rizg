@@ -24,6 +24,7 @@ export interface MarketAlert {
   liquidityState?: "strong" | "absent";
   liquidityMultiple?: number;
   retrace?: boolean;
+  reason?: string;
 }
 
 const KIND_ORDER: Record<AlertKind, number> = { surge: 0, trap: 1, inflow: 2, opportunity: 3 };
@@ -115,6 +116,7 @@ export interface LiveAlertRow {
   liquidity_multiple?: number | string | null;
   liquidity_state?: string | null;
   retrace?: boolean;
+  reason?: string;
 }
 
 export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Date()): MarketAlert | null {
@@ -130,6 +132,7 @@ export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Da
   const rank = Number(row.rank);
   const id = String(row.id || `${kind}-${symbol}`);
   const at = rememberAlertAt(id, row.at, now);
+  const reason = String(row.reason || "").trim();
   const alert = alertBase(
     id,
     kind,
@@ -140,13 +143,14 @@ export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Da
     at,
     Number.isFinite(rank) ? rank : undefined,
   );
-  if (kind !== "surge") return alert;
+  const noted = reason ? { ...alert, reason } : alert;
+  if (kind !== "surge") return noted;
   const alertPrice = finitePrice(row.alert_price ?? row.last_price);
   const targetPrice = finitePrice(row.target_price);
   const multiple = finitePrice(row.liquidity_multiple);
   const state = row.liquidity_state === "strong" || row.liquidity_state === "absent" ? row.liquidity_state : undefined;
   return {
-    ...alert,
+    ...noted,
     ...(alertPrice != null ? { alertPrice } : {}),
     ...(targetPrice != null ? { targetPrice } : {}),
     ...(multiple != null ? { liquidityMultiple: multiple } : {}),

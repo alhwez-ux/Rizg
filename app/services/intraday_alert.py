@@ -43,6 +43,32 @@ RETRACE_NOTE = "تراجع دون سعر الإشارة"
 SURGE_TITLE = "انطلاقة لحظية"
 
 
+def alert_classification_note(title: str, detail: str = "") -> str:
+    """Short history note for a notice the existing rules already accepted."""
+
+    label = str(title or "")
+    if "بعد اختبار" in label:
+        head = "اختراق بعد اختبار · السيولة غير تصريفية والهدف فوق الإغلاق"
+    elif "انطلاقة" in label:
+        head = "انطلاقة مبكرة · زخم فوق الافتتاح والهدف محاذٍ"
+    elif "مراقبة" in label:
+        head = "مراقبة · فحص الحجم والزخم اللحظي"
+    elif "اختراق" in label:
+        head = "اختراق لحظي · الحجم والسيولة يدعمان الحركة"
+    else:
+        return ""
+    extra = " ".join(str(detail or "").split())
+    if not extra or extra in head:
+        return head
+    note = f"{head} — {extra}"
+    return note[:220]
+
+
+def _surge_basis(state: str) -> str:
+    liquidity = "سيولة قوية" if state == "strong" else "السيولة غير متوفرة في القراءة"
+    return f"انطلاقة مبكرة · {liquidity} · الهدف محاذٍ للحركة"
+
+
 def classify_intraday_surge(row: dict[str, Any] | None) -> dict[str, Any] | None:
     """Return one alert payload, or None when the print does not qualify."""
 
@@ -75,12 +101,14 @@ def classify_intraday_surge(row: dict[str, Any] | None) -> dict[str, Any] | None
         return None
     gain = f"+{change:.2f}%"
     liquidity = "سيولة قوية" if state == "strong" else "السيولة غير متوفرة"
+    basis = _surge_basis(state)
     return {
         "kind": "surge",
         "symbol": symbol,
         "name": name,
         "title": SURGE_TITLE,
         "message": f"{name} ({symbol}) — السعر {price:.2f} · {gain} · زخم فوق الافتتاح · الهدف {target:.2f} · {liquidity}",
+        "reason": basis,
         "last_price": round(price, 2),
         "alert_price": round(price, 2),
         "change_percent": round(change, 2),
@@ -180,6 +208,7 @@ class SurgeCooldown:
             "name": name,
             "title": SURGE_TITLE,
             "message": f"{RETRACE_NOTE} {fire_price:.2f} — {name} ({ticker}) — السعر {live:.2f}",
+            "reason": "تراجع دون سعر الإشارة بعد الانطلاقة اللحظية",
             "last_price": round(live, 2),
             "alert_price": round(fire_price, 2),
             "target_price": None if target is None else round(target, 2),
