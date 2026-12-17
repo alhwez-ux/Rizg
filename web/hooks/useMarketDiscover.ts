@@ -23,6 +23,7 @@ import {
   type DiscoverSlotIndicator,
 } from "@/lib/marketDiscover";
 import type { PreOpenRow } from "@/lib/preopen";
+import { parseMarketLiquidity } from "@/lib/marketLiquidity";
 import { parseRow, type ScreenerRow } from "@/lib/screener";
 import type { ShariahFilter } from "@/lib/shariah";
 import { tasiSessionPhase } from "@/lib/tasiClock";
@@ -56,13 +57,22 @@ function rowsFromPayload(payload: { data?: unknown; radar?: unknown; watchlist?:
   return [...tape, ...listed].map((row) => marketRow(row as Record<string, unknown>));
 }
 
+function withSessionTurnover(rows: ScreenerRow[], payload: unknown): ScreenerRow[] {
+  const session = new Map(parseMarketLiquidity(payload).map((row) => [row.symbol, row.value]));
+  return rows.map((row) => {
+    const fuller = session.get(row.symbol);
+    if (fuller == null || !(fuller > (row.value || 0))) return row;
+    return { ...row, value: fuller };
+  });
+}
+
 /** Market tape first, then the lighter quote strip, then the short screener list. */
 async function loadDiscoverRows(): Promise<ScreenerRow[]> {
   for (const path of ["/api/v1/tickchart/market", "/api/v1/tickchart/tape", "/api/v1/screener"]) {
     const response = await apiFetch(path, { timeoutMs: 20_000 });
     if (!response.ok) continue;
     const payload = (await response.json().catch(() => null)) as { data?: unknown; radar?: unknown; watchlist?: unknown } | null;
-    const rows = rowsFromPayload(payload);
+    const rows = withSessionTurnover(rowsFromPayload(payload), payload);
     if (rows.length > 0) return rows;
   }
   return [];

@@ -510,6 +510,32 @@ def _row(**overrides: object) -> dict:
     return payload
 
 
+def test_a_strong_move_still_at_the_high_is_a_launch() -> None:
+    notice = classify_intraday_surge(
+        {
+            "symbol": "1120",
+            "last_price": 10.99,
+            "session_open": 10.00,
+            "session_high": 10.99,
+            "session_low": 9.80,
+            "volume_ratio": 2.4,
+        }
+    )
+    assert notice is not None
+    assert notice["change_percent"] == 9.9
+    assert notice["liquidity_state"] == "strong"
+    faded = classify_intraday_surge(
+        {
+            "symbol": "1120",
+            "last_price": 10.40,
+            "session_open": 10.00,
+            "session_high": 10.99,
+            "volume_ratio": 2.4,
+        }
+    )
+    assert faded is None
+
+
 def test_history_note_names_the_classification_without_changing_the_trigger() -> None:
     assert "اختراق بعد اختبار" in alert_classification_note("توصية إغلاق — اختراق بعد اختبار 📈", "إغلاق فوق المقاومة")
     assert "مراقبة" in alert_classification_note("تحت المراقبة", "ارتفاع الحجم")

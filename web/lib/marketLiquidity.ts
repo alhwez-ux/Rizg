@@ -60,6 +60,20 @@ export function formatLiquidityAmount(total: number): { amount: string; unit: st
 }
 
 /** One print per symbol. Prohibited, unlisted, funds, and debt stay out. */
+/** Market total for إجمالي السيولة. Unlisted names, funds, and debt stay out. Prohibited equities stay in the total because the 4-billion line is the published session. */
+export function sumFullSessionLiquidity(rows: LiquidityPrint[]): number {
+  const seen = new Set<string>();
+  let total = 0;
+  for (const row of rows) {
+    const symbol = row.symbol.trim().toUpperCase();
+    if (seen.has(symbol) || isUnlistedSymbol(symbol) || isDebtInstrument(symbol, row.name) || isFundName(row.name)) continue;
+    if (row.value == null || !(row.value > 0)) continue;
+    seen.add(symbol);
+    total += row.value;
+  }
+  return Math.round(total * 100) / 100;
+}
+
 export function sumMarketLiquidity(rows: LiquidityPrint[], filter: ShariahFilter): number {
   const seen = new Set<string>();
   let total = 0;

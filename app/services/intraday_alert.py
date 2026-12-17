@@ -3,7 +3,7 @@
 The print must be a fresh break above the opening price, or above VWAP when the
 open is missing. Only the extension off that reference is capped, so a gap in the
 day-change figure cannot veto the first push through the open. A session whose
-high has already traveled a multi-percent range is not an onset. The print has to be a real lift off the open
+high has already traveled past a full daily range is not an onset. The print has to be a real lift off the open
 that is still holding the session high and still has a target above it. A down or choppy cloud only qualifies
 when that follow-through is intact. A fade off the high, a dip back through the
 open, or a distributing tape is not an onset. When a volume or flow reading is
@@ -22,7 +22,9 @@ from app.services.tasi_clock import TASI_TZ
 
 # Ignores a one-tick wiggle. It is not the line that separates the session's real lifts.
 MICRO_PUSH = 0.35
-STRETCHED_RANGE = 2.5
+# A print still holding the high inside a normal daily range is still the launch.
+# Past this, the move is no longer the onset.
+STRETCHED_RANGE = 10.0
 # Share of the open-to-high lift given back. Past this the print is no longer at the strength.
 HOLD_GIVEBACK = 0.22
 # A down or choppy cloud must still be sitting on that strength.
@@ -299,9 +301,8 @@ def _failed_breakout(row: dict[str, Any], price: float) -> bool:
     low = _session_low(row)
     trend = _cloud(row)
     weak_cloud = trend in _DOWN_TRENDS or trend in _CHOP_TRENDS
-    if reference is not None and low is not None and low < reference:
-        if weak_cloud or trend not in _UP_TRENDS:
-            return True
+    if reference is not None and low is not None and low < reference and weak_cloud:
+        return True
     if reference is not None and high is not None and high > reference and high + 1e-9 >= price:
         advance = high - reference
         if advance > 0:

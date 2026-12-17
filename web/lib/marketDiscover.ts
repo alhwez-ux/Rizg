@@ -183,12 +183,20 @@ export function pinsFromPreopen(rows: PreOpenRow[], filter: ShariahFilter): { bu
   return { buys: byStrength(buys), sells: byStrength(sells) };
 }
 
+/** A tape measured in shares, or a partial print, sits far below the session turnover. Keep the side and lift it onto that turnover. */
+function reconcileSessionFlow(inflow: number, outflow: number, sessionValue: number): { inflow: number; outflow: number } {
+  const legs = inflow + outflow;
+  if (!(sessionValue > 0) || !(legs > 0) || sessionValue / legs < 20) return { inflow, outflow };
+  const scale = sessionValue / legs;
+  return { inflow: inflow * scale, outflow: outflow * scale };
+}
+
 /** Inflow and outflow for ranking. A positive net fills only the inflow side, and a negative net only the outflow side. */
 function flowAmounts(row: ScreenerRow): { inflow: number; outflow: number } {
   const net = Number.isFinite(row.net_flow) ? row.net_flow : 0;
   const inflow = row.inflow > 0 ? row.inflow : net > 0 ? Math.max(row.buy_volume, net) : Math.max(row.buy_volume, 0);
   const outflow = row.outflow > 0 ? row.outflow : net < 0 ? Math.max(row.sell_volume, Math.abs(net)) : Math.max(row.sell_volume, 0);
-  if (inflow > 0 || outflow > 0) return { inflow, outflow };
+  if (inflow > 0 || outflow > 0) return reconcileSessionFlow(inflow, outflow, row.value);
   const traded = row.value > 0 ? row.value : 0;
   if (!(traded > 0) || !Number.isFinite(row.change_percent) || row.change_percent === 0) return { inflow: 0, outflow: 0 };
   if (row.change_percent > 0) return { inflow: traded, outflow: 0 };

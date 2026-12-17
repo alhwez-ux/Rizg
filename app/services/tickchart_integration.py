@@ -1166,7 +1166,7 @@ class TickChartFeed:
         rows: list[dict[str, Any]] = []
         for symbol in self._universe_symbols():
             ticker = str(symbol).strip().upper()
-            if not is_tasi_main_symbol(ticker) or is_prohibited(ticker) or is_unlisted_symbol(ticker):
+            if not is_tasi_main_symbol(ticker) or is_unlisted_symbol(ticker):
                 continue
             stored = self._quotes.get(ticker) or {}
             name = company_name_for(ticker) or stored.get("name") or ticker
@@ -1180,6 +1180,15 @@ class TickChartFeed:
                 live_value = snap.get("session_value")
                 if _json_number(live_value):
                     published = live_value
+            price = _json_number(stored.get("last_price")) or _json_number(snap.get("last_price"))
+            live_volume = _json_number(snap.get("session_volume")) if in_session else None
+            stored_volume = (
+                _json_number(stored.get("volume"))
+                if str(stored.get("session_date") or "")[:10] == today
+                else None
+            )
+            volume = live_volume or stored_volume
+            share_turnover = price * volume if price and volume and price > 0 and volume > 0 else None
             value = display_session_liquidity(
                 book_value=stored.get("value_traded"),
                 book_day=stored.get("session_date"),
@@ -1187,6 +1196,7 @@ class TickChartFeed:
                 published=published,
                 today=today,
                 in_session=in_session,
+                share_turnover=share_turnover,
             )
             if value <= 0:
                 continue

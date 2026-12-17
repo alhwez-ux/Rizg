@@ -4,14 +4,14 @@ import { useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { apiFetch } from "@/lib/api";
-import { parseMarketLiquidity, sumMarketLiquidity } from "@/lib/marketLiquidity";
+import { parseMarketLiquidity, sumFullSessionLiquidity } from "@/lib/marketLiquidity";
 import { fetchTasiForecast, type TasiForecast } from "@/lib/tasiForecast";
 import type { ShariahFilter } from "@/lib/shariah";
 
 const FORECAST_MS = 5 * 60_000;
 const LIQUIDITY_MS = 20_000;
 
-export function useTasiForecast(enabled: boolean, filter: ShariahFilter) {
+export function useTasiForecast(enabled: boolean, _filter: ShariahFilter) {
   const { isConnected } = useConnectionGuard();
   const [forecast, setForecast] = useState<TasiForecast | null>(null);
   const [liquidity, setLiquidity] = useState<number | null>(null);
@@ -61,7 +61,7 @@ export function useTasiForecast(enabled: boolean, filter: ShariahFilter) {
         const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
         if (response.ok) {
           const payload = await response.json().catch(() => null);
-          if (alive && payload) setLiquidity(sumMarketLiquidity(parseMarketLiquidity(payload), filter));
+          if (alive && payload) setLiquidity(sumFullSessionLiquidity(parseMarketLiquidity(payload)));
         }
       } catch {
         /* keep the last total until the next print */
@@ -74,7 +74,7 @@ export function useTasiForecast(enabled: boolean, filter: ShariahFilter) {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [filter, live]);
+  }, [live]);
 
   return { forecast, liquidity, error, loading };
 }

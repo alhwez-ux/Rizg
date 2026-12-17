@@ -29,16 +29,21 @@ def display_session_liquidity(
     published: Any,
     today: str,
     in_session: bool,
+    share_turnover: Any = None,
 ) -> float:
-    """Fullest same-session turnover among the book, the tape, and the published print."""
+    """Fullest same-session turnover among the book, the tape, the published print, and price × volume.
+
+    A later calendar day keeps the published print and does not mix in an older book.
+    """
 
     shown = _positive(published)
-    if not in_session:
+    same_day = str(book_day or "")[:10] == str(today or "")[:10]
+    if not in_session and not same_day:
         return shown or 0.0
-    book = _positive(book_value)
-    book_today = book if str(book_day or "")[:10] == str(today or "")[:10] else None
+    book = _positive(book_value) if same_day else None
     tape = _positive(tape_value)
-    pool = [value for value in (book_today, tape, shown) if value is not None]
+    shares = _positive(share_turnover)
+    pool = [value for value in (book, tape, shown, shares) if value is not None]
     if not pool:
         return 0.0
     return max(pool)

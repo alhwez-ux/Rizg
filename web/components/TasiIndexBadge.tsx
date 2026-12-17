@@ -9,7 +9,7 @@ import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
 import { formatPercent } from "@/lib/liquidity";
-import { formatLiquidityAmount, marketLiquidityLabel, parseMarketLiquidity, sumMarketLiquidity } from "@/lib/marketLiquidity";
+import { formatLiquidityAmount, marketLiquidityLabel, parseMarketLiquidity, sumFullSessionLiquidity } from "@/lib/marketLiquidity";
 import { signedClass } from "@/lib/market-tone";
 import type { ShariahFilter } from "@/lib/shariah";
 import {
@@ -262,7 +262,7 @@ function LiquidityTotal({ total }: { total: number | null }) {
   );
 }
 
-function useMarketLiquidity(filter: ShariahFilter, enabled: boolean): number | null {
+function useMarketLiquidity(_filter: ShariahFilter, enabled: boolean): number | null {
   const [total, setTotal] = useState<number | null>(null);
   useEffect(() => {
     if (!enabled) {
@@ -276,7 +276,7 @@ function useMarketLiquidity(filter: ShariahFilter, enabled: boolean): number | n
         const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
         if (response.ok) {
           const payload = await response.json().catch(() => null);
-          if (alive && payload) setTotal(sumMarketLiquidity(parseMarketLiquidity(payload), filter));
+          if (alive && payload) setTotal(sumFullSessionLiquidity(parseMarketLiquidity(payload)));
         }
       } catch {
         /* the last total stays until the next print */
@@ -289,7 +289,7 @@ function useMarketLiquidity(filter: ShariahFilter, enabled: boolean): number | n
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [enabled, filter]);
+  }, [enabled]);
   return total;
 }
 
