@@ -18,6 +18,18 @@ export interface DiscoverPin {
   strength: number;
 }
 
+export type DiscoverFlowSize = "سيولة كبيرة" | "سيولة متوسطة" | "سيولة قليلة";
+
+const FLOW_SIZE_LARGE = 10_000_000;
+const FLOW_SIZE_MID = 1_000_000;
+
+/** Display band for the saved inflow or outflow. Ranking still uses the amount itself. */
+export function discoverFlowSize(strength: number): DiscoverFlowSize {
+  if (strength >= FLOW_SIZE_LARGE) return "سيولة كبيرة";
+  if (strength >= FLOW_SIZE_MID) return "سيولة متوسطة";
+  return "سيولة قليلة";
+}
+
 export interface DiscoverBook {
   day: string;
   buys: DiscoverPin[];

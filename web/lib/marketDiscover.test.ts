@@ -7,6 +7,7 @@ import {
   discoverActiveSlot,
   discoverCloseCapture,
   discoverCompanyLabel,
+  discoverFlowSize,
   discoverScanMatchesDay,
   discoverSessionDay,
   discoverSessionLive,
@@ -211,6 +212,11 @@ const sessionBook = pinsFromScreener(
 assert.deepEqual(sessionBook.buys.map((row) => row.symbol), ["7010", "1325"]);
 assert.deepEqual(sessionBook.sells.map((row) => row.symbol), ["2222", "1120"]);
 assert.equal(sessionBook.buys[1]?.strength, 4_548_698);
+assert.equal(discoverFlowSize(sessionBook.buys[0]?.strength ?? 0), "سيولة كبيرة");
+assert.equal(discoverFlowSize(sessionBook.buys[1]?.strength ?? 0), "سيولة متوسطة");
+assert.equal(discoverFlowSize(999_999), "سيولة قليلة");
+assert.equal(discoverFlowSize(1_000_000), "سيولة متوسطة");
+assert.equal(discoverFlowSize(10_000_000), "سيولة كبيرة");
 const partialTape = pinsFromScreener(
   [screener({ symbol: "2222", name: "أرامكو السعودية", inflow: 20_000_000, outflow: 0, value: 2_400_000_000, change_percent: 1.2, price: 26 })],
   "all",

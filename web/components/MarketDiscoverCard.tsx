@@ -3,7 +3,7 @@
 import { OpeningBreakoutStrip } from "@/components/OpeningBreakoutStrip";
 import { ar } from "@/lib/ar";
 import { guidanceBadgeClass, type FollowedGuidance } from "@/lib/followedGuidance";
-import { discoverCompanyLabel, type DiscoverPin } from "@/lib/marketDiscover";
+import { discoverCompanyLabel, discoverFlowSize, type DiscoverPin } from "@/lib/marketDiscover";
 import type { OpeningBreakoutResponse } from "@/lib/openingBreakout";
 import { isFundName } from "@/lib/purification";
 import { isBlockedSymbol, isDebtInstrument, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
@@ -18,6 +18,12 @@ function visiblePins(rows: DiscoverPin[], filter: ShariahFilter): DiscoverPin[] 
   );
 }
 
+function flowSizeClass(label: ReturnType<typeof discoverFlowSize>): string {
+  if (label === "سيولة كبيرة") return "border-emerald-400/40 bg-emerald-500/15 text-emerald-100";
+  if (label === "سيولة متوسطة") return "border-amber-300/40 bg-amber-400/15 text-amber-100";
+  return "border-zinc-500/40 bg-zinc-500/10 text-zinc-200";
+}
+
 function DiscoverList({ title, rows }: { title: string; rows: DiscoverPin[] }) {
   return (
     <section className="min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-black/20 p-3 text-center">
@@ -26,23 +32,37 @@ function DiscoverList({ title, rows }: { title: string; rows: DiscoverPin[] }) {
         <p className="mt-3 text-xs text-zinc-500">{ar.discoverEmpty}</p>
       ) : (
         <ul className="mt-3 space-y-2">
-          {rows.map((row) => (
-            <li
-              key={row.symbol}
-              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-xl border border-white/10 bg-zinc-950/40 px-2 py-2"
-            >
-              <span className="min-w-0 truncate text-sm font-semibold text-zinc-100">{discoverCompanyLabel(row.symbol, row.name)}</span>
-              <span className="font-mono text-xs text-zinc-300" dir="ltr">
-                {row.symbol}
-              </span>
-              <span
-                data-guidance={row.guidance}
-                className={`inline-flex items-center justify-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-bold leading-none ${guidanceBadgeClass(row.guidance as FollowedGuidance)}`}
+          {rows.map((row) => {
+            const size = discoverFlowSize(row.strength);
+            return (
+              <li
+                key={row.symbol}
+                className="min-w-0 space-y-1.5 rounded-xl border border-white/10 bg-zinc-950/40 px-2 py-2 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:items-center sm:gap-2 sm:space-y-0"
               >
-                {row.guidance}
-              </span>
-            </li>
-          ))}
+                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:contents">
+                  <span className="min-w-0 truncate text-sm font-semibold text-zinc-100">{discoverCompanyLabel(row.symbol, row.name)}</span>
+                  <span className="font-mono text-xs text-zinc-300" dir="ltr">
+                    {row.symbol}
+                  </span>
+                </div>
+                <div className="flex min-w-0 flex-wrap items-center justify-center gap-1.5 sm:contents">
+                  <span
+                    data-guidance={row.guidance}
+                    className={`inline-flex items-center justify-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-bold leading-none ${guidanceBadgeClass(row.guidance as FollowedGuidance)}`}
+                  >
+                    {row.guidance}
+                  </span>
+                  <span
+                    data-flow-size={size}
+                    title={ar.discoverFlowSize}
+                    className={`inline-flex items-center justify-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold leading-none ${flowSizeClass(size)}`}
+                  >
+                    {size}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

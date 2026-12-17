@@ -495,6 +495,7 @@ export const ar = {
   discoverNext: "القادم",
   discoverPinned: "مثبت بعد الإغلاق",
   discoverEmpty: "لا توجد أسماء ملتقطة في هذه النافذة.",
+  discoverFlowSize: "حجم السيولة",
   railAdvisor: "المستشار الذكي",
   advisorTitle: "المستشار الذكي",
   advisorIntro:
