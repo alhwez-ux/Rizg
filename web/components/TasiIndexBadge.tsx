@@ -9,7 +9,7 @@ import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
 import { formatPercent } from "@/lib/liquidity";
-import { displaySessionLiquidity, formatLiquidityAmount, marketLiquidityLabel } from "@/lib/marketLiquidity";
+import { formatLiquidityAmount, loadDisplayedLiquidity, marketLiquidityLabel } from "@/lib/marketLiquidity";
 import { signedClass } from "@/lib/market-tone";
 import type { ShariahFilter } from "@/lib/shariah";
 import {
@@ -274,10 +274,9 @@ function useMarketLiquidity(_filter: ShariahFilter, enabled: boolean): number | 
     const pull = async () => {
       try {
         const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
-        if (response.ok) {
-          const payload = await response.json().catch(() => null);
-          if (alive && payload) setTotal(displaySessionLiquidity(payload));
-        }
+        const payload = response.ok ? await response.json().catch(() => null) : null;
+        const total = await loadDisplayedLiquidity(payload);
+        if (alive && total > 0) setTotal(total);
       } catch {
         /* the last total stays until the next print */
       } finally {

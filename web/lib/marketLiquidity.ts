@@ -86,6 +86,14 @@ export function sumMarketLiquidity(rows: LiquidityPrint[], filter: ShariahFilter
   return Math.round(total * 100) / 100;
 }
 
+/** The market summary publishes session turnover on `value`. Share volume is a different field. */
+export function turnoverFromMarketSummary(payload: unknown): number | null {
+  if (!payload || typeof payload !== "object") return null;
+  const value = finite((payload as { value?: unknown }).value);
+  if (value == null || value < 1_000_000) return null;
+  return value;
+}
+
 /** Published قيمة التداول for the whole session. A missing print falls back to the stock sum. */
 export function publishedSessionTurnover(payload: unknown): number | null {
   if (!payload || typeof payload !== "object") return null;
@@ -98,6 +106,25 @@ export function displaySessionLiquidity(payload: unknown): number {
   const published = publishedSessionTurnover(payload);
   if (published != null) return published;
   return sumFullSessionLiquidity(parseMarketLiquidity(payload));
+}
+
+/** Prefer the published session value. The stock sum is only the fallback when that print is missing. */
+export async function loadDisplayedLiquidity(marketPayload: unknown): Promise<number> {
+  const published = publishedSessionTurnover(marketPayload);
+  if (published != null) return published;
+  if (typeof fetch === "function") {
+    try {
+      const response = await fetch("/api/session-turnover");
+      if (response.ok) {
+        const body = (await response.json()) as unknown;
+        const value = publishedSessionTurnover(body);
+        if (value != null) return value;
+      }
+    } catch {
+      /* keep the stock-sum fallback */
+    }
+  }
+  return displaySessionLiquidity(marketPayload ?? {});
 }
 
 export function marketLiquidityLabel(total: number): "إيجابي" | "سلبي" | "" {

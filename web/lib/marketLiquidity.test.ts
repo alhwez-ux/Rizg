@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { MARKET_LIQUIDITY_LINE, displaySessionLiquidity, formatLiquidityAmount, marketLiquidityLabel, parseMarketLiquidity, publishedSessionTurnover, sumFullSessionLiquidity, sumMarketLiquidity } from "./marketLiquidity";
+import { MARKET_LIQUIDITY_LINE, displaySessionLiquidity, formatLiquidityAmount, marketLiquidityLabel, parseMarketLiquidity, publishedSessionTurnover, sumFullSessionLiquidity, sumMarketLiquidity, turnoverFromMarketSummary } from "./marketLiquidity";
 
 const rows = parseMarketLiquidity({
   data: [
@@ -55,6 +55,9 @@ assert.equal(displaySessionLiquidity(partialBook), official);
 assert.equal(marketLiquidityLabel(displaySessionLiquidity(partialBook)), "إيجابي");
 assert.equal(displaySessionLiquidity({ liquidity: [{ symbol: "1120", name: "الراجحي", session_liquidity: 2_900_000_000 }] }), 2_900_000_000);
 assert.equal(publishedSessionTurnover({ session_turnover: 0 }), null);
+assert.equal(turnoverFromMarketSummary({ value: official, total_volume: 203_560_856 }), official);
+assert.equal(turnoverFromMarketSummary({ total_volume: 203_560_856 }), null);
+assert.equal(marketLiquidityLabel(official), "إيجابي");
 
 const millions = formatLiquidityAmount(626_770_000);
 assert.equal(millions?.amount.includes("626.77"), true);
