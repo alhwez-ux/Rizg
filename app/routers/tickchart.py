@@ -1,4 +1,5 @@
 from typing import Any
+import asyncio
 import os
 
 from fastapi import APIRouter, File, Header, Request, UploadFile
@@ -11,6 +12,7 @@ from app.models.schemas import (
     TickChartUploadText,
 )
 from app.services.shariah import company_name_for, resolve_listed_company, search_listed_companies
+from app.services.session_turnover import published_session_turnover
 from app.services.tickchart_autosync import parse_export_text
 from app.services.tickchart_integration import warm_public_quotes
 
@@ -44,7 +46,15 @@ async def tickchart_market(request: Request) -> dict[str, Any]:
     await warm_public_quotes(feed)
     rows = feed.market_rows() if feed is not None else []
     liquidity = feed.session_liquidity_rows() if feed is not None and hasattr(feed, "session_liquidity_rows") else []
-    return {"success": True, "source": "TickChart", "count": len(rows), "data": rows, "liquidity": liquidity}
+    turnover = await asyncio.to_thread(published_session_turnover)
+    return {
+        "success": True,
+        "source": "TickChart",
+        "count": len(rows),
+        "data": rows,
+        "liquidity": liquidity,
+        "session_turnover": turnover,
+    }
 
 
 @router.get("/opportunities")

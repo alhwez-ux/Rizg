@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { apiFetch } from "@/lib/api";
-import { parseMarketLiquidity, sumFullSessionLiquidity } from "@/lib/marketLiquidity";
+import { displaySessionLiquidity } from "@/lib/marketLiquidity";
 import { fetchTasiForecast, type TasiForecast } from "@/lib/tasiForecast";
 import type { ShariahFilter } from "@/lib/shariah";
 
@@ -61,7 +61,7 @@ export function useTasiForecast(enabled: boolean, _filter: ShariahFilter) {
         const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
         if (response.ok) {
           const payload = await response.json().catch(() => null);
-          if (alive && payload) setLiquidity(sumFullSessionLiquidity(parseMarketLiquidity(payload)));
+          if (alive && payload) setLiquidity(displaySessionLiquidity(payload));
         }
       } catch {
         /* keep the last total until the next print */

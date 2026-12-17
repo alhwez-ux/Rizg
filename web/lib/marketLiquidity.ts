@@ -59,8 +59,7 @@ export function formatLiquidityAmount(total: number): { amount: string; unit: st
   return { amount: formatCompact(total), unit: "ريال" };
 }
 
-/** One print per symbol. Prohibited, unlisted, funds, and debt stay out. */
-/** Market total for إجمالي السيولة. Unlisted names, funds, and debt stay out. Prohibited equities stay in the total because the 4-billion line is the published session. */
+/** Stock-sum fallback. Unlisted names, funds, and debt stay out. Prohibited equities stay in because the 4-billion line is the published session. */
 export function sumFullSessionLiquidity(rows: LiquidityPrint[]): number {
   const seen = new Set<string>();
   let total = 0;
@@ -85,6 +84,20 @@ export function sumMarketLiquidity(rows: LiquidityPrint[], filter: ShariahFilter
     total += row.value;
   }
   return Math.round(total * 100) / 100;
+}
+
+/** Published قيمة التداول for the whole session. A missing print falls back to the stock sum. */
+export function publishedSessionTurnover(payload: unknown): number | null {
+  if (!payload || typeof payload !== "object") return null;
+  const value = finite((payload as { session_turnover?: unknown }).session_turnover);
+  if (value == null || !(value > 0)) return null;
+  return value;
+}
+
+export function displaySessionLiquidity(payload: unknown): number {
+  const published = publishedSessionTurnover(payload);
+  if (published != null) return published;
+  return sumFullSessionLiquidity(parseMarketLiquidity(payload));
 }
 
 export function marketLiquidityLabel(total: number): "إيجابي" | "سلبي" | "" {
