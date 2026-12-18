@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 
 import type { FastReboundRow } from "./fastRebound";
 import { aggregateUnrealizedLoss, portfolioLossGap, recoveryAlternatives, recoveryLoss, recoveryPercentValue, recoveryTargetAmount, unrealizedLossView } from "./recoveryAlternatives";
+import { roundRiyal } from "./paperPortfolio";
+
+function roundSum(values: number[]): number {
+  return roundRiyal(values.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0));
+}
 import type { ReversalRow } from "./reversalRadar";
 import type { StrategySources } from "./rizgStrategy";
 
@@ -111,8 +116,13 @@ const rows = recoveryAlternatives({
 
 assert.deepEqual(
   rows.map((row) => row.symbol),
-  ["1211", "1140", "2222"],
+  ["1140", "2222", "1211"],
 );
+assert.equal(new Set(rows.map((row) => row.sector)).size, 3);
+assert.equal(rows.every((row) => row.reasons.includes("قطاع مختلف")), true);
+assert.equal(rows.find((row) => row.symbol === "1140")?.reasons.includes("تصنيف قوي"), true);
+assert.equal(rows.find((row) => row.symbol === "1211")?.reasons.includes("تصنيف قوي"), false);
+assert.equal(rows.some((row) => row.reasons.some((reason) => reason.startsWith("سيولة"))), false);
 assert.equal(rows.some((row) => row.symbol === "1120" || row.symbol === "2010" || row.symbol === "4701" || row.symbol === "1180" || row.symbol === "1113"), false);
 assert.equal(rows.some((row) => row.symbol === "1140"), true);
 
@@ -132,9 +142,50 @@ assert.equal(pureRows.some((row) => row.symbol === "2222" || row.symbol === "121
 const aramco = rows.find((row) => row.symbol === "2222");
 assert.equal(aramco?.guidance, "دخول حذر");
 assert.deepEqual(aramco?.tags, ["الارتداد السريع بعد التصحيح"]);
-assert.equal(aramco?.shares, 50);
-assert.equal(aramco?.allocation, 1250);
-assert.equal(aramco?.partialShares, 25);
+assert.equal(aramco?.slice, 33.33);
+assert.equal(aramco?.shares, 17);
+assert.equal(aramco?.allocation, 425);
+assert.equal(aramco?.partialShares, 9);
+assert.equal(Number.isFinite(aramco?.slice) && Number.isFinite(aramco?.shares), true);
+assert.equal(roundSum(rows.map((row) => row.slice)), 100);
+
+const liquidRows = recoveryAlternatives({
+  loss: 100,
+  excludeSymbol: "1120",
+  filter: "all",
+  strategy: {
+    ...emptyStrategy,
+    liquidity: new Map([
+      ["2222", { value: 12_000_000, inflow: 12_000_000, outflow: 0 }],
+      ["1140", { value: 500_000, inflow: 500_000, outflow: 0 }],
+    ]),
+  },
+  rebound: [rebound, pureBank],
+  reversal: [],
+});
+assert.deepEqual(
+  liquidRows.map((row) => row.symbol),
+  ["2222", "1140"],
+);
+assert.equal(liquidRows[0]?.reasons.includes("سيولة كبيرة"), true);
+assert.equal(liquidRows[1]?.reasons.includes("سيولة قليلة"), true);
+
+const diversified = recoveryAlternatives({
+  loss: 100,
+  excludeSymbol: "1120",
+  filter: "pure",
+  strategy: emptyStrategy,
+  rebound: [
+    pureBank,
+    { ...pureBank, symbol: "1150", name: "الإنماء", score: 70 },
+    { ...pureBank, symbol: "1182", name: "أم القرى", score: 60 },
+  ],
+  reversal: [],
+});
+assert.equal(diversified[0]?.symbol, "1140");
+assert.equal(diversified.some((row) => row.symbol === "1182"), true);
+assert.equal(diversified.findIndex((row) => row.symbol === "1182") < diversified.findIndex((row) => row.symbol === "1150"), true);
+assert.equal(diversified.every((row) => row.reasons.includes("قطاع مختلف")), true);
 
 const halfRows = recoveryAlternatives({
   loss: 100,

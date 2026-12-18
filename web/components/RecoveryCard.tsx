@@ -115,6 +115,19 @@ function AlternativeCard({
           </span>
         ))}
       </div>
+      {row.reasons.length ? (
+        <div className="mt-2 flex max-w-full flex-wrap justify-center gap-1">
+          {row.reasons.map((reason) => (
+            <span
+              key={reason}
+              className="max-w-full break-words rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-100"
+            >
+              {reason}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {row.sector ? <p className="mt-2 break-words text-[11px] text-zinc-500">{row.sector}</p> : null}
       <div className="mt-3">
         <PlanPrices entry={row.entry} target={row.target} stop={row.stop} />
         <p className="mt-1 font-mono text-xs text-zinc-400" dir="ltr">
@@ -123,6 +136,12 @@ function AlternativeCard({
           {ar.recoveryStopGap} {Number.isFinite(row.entry - row.stop) ? formatPrice(row.entry - row.stop) : "—"}
         </p>
       </div>
+      <p className="mt-3 text-xs text-zinc-300">
+        {ar.recoverySlice}
+        <span className="mt-1 block font-mono text-sm text-cyan-100" dir="ltr">
+          {Number.isFinite(row.slice) && row.slice > 0 ? formatMoney(row.slice) : "—"}
+        </span>
+      </p>
       <p className="mt-3 text-xs text-zinc-300">
         {ar.recoverySizedCover}
         <span className="mt-1 block font-mono text-sm text-cyan-100" dir="ltr">

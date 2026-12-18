@@ -1,5 +1,8 @@
 import type { FastReboundRow } from "@/lib/fastRebound";
+import { FAST_REBOUND_STRONG_SCORE } from "@/lib/fastRebound";
+import { discoverFlowSize, type DiscoverFlowSize } from "@/lib/marketDiscover";
 import { roundRiyal, type PaperPosition } from "@/lib/paperPortfolio";
+import { TASI_COMPLIANCE_UNIVERSE } from "@/prisma/tasiUniverse";
 import { isFundName } from "@/lib/purification";
 import type { ReversalRow } from "@/lib/reversalRadar";
 import { buildStrategyRows, planSwing, type StrategySources } from "@/lib/rizgStrategy";
@@ -8,6 +11,17 @@ import { holdingPnl } from "@/lib/targetNotice";
 
 const EXIT_GUIDANCE = new Set(["خروج حذر", "خروج كلي"]);
 const LIMIT = 6;
+const GUIDANCE_RANK: Record<string, number> = {
+  "دخول آمن": 4,
+  "دخول حذر": 3,
+  مراقبة: 2,
+};
+const LIQUIDITY_RANK: Record<DiscoverFlowSize, number> = {
+  "سيولة قليلة": 1,
+  "سيولة متوسطة": 2,
+  "سيولة كبيرة": 3,
+};
+const SECTOR_BY_SYMBOL = new Map(TASI_COMPLIANCE_UNIVERSE.map((row) => [row.symbol.trim().toUpperCase(), row.sector.trim()]));
 
 export interface RecoveryAlternative {
   symbol: string;
@@ -22,6 +36,10 @@ export interface RecoveryAlternative {
   partialShares: number;
   partialAllocation: number;
   partialGain: number;
+  sector: string;
+  liquidityTier: DiscoverFlowSize;
+  slice: number;
+  reasons: string[];
 }
 
 interface Seed {
@@ -32,6 +50,8 @@ interface Seed {
   entry: number;
   target: number;
   stop: number;
+  score: number;
+  sector: string;
 }
 
 export function recoveryLoss(entry: number, quantity: number, price: number | null | undefined): number {
@@ -182,6 +202,8 @@ export function recoveryAlternatives(input: {
     }
     if (!current.tags.includes(seed.tag)) current.tags.push(seed.tag);
     if (!current.guidance && seed.guidance) current.guidance = seed.guidance;
+    if (seed.score > current.score) current.score = seed.score;
+    if (!current.sector && seed.sector) current.sector = seed.sector;
   };
 
   for (const row of buildStrategyRows(input.strategy)) {
@@ -193,6 +215,8 @@ export function recoveryAlternatives(input: {
       entry: row.entry,
       target: row.target1,
       stop: row.stop,
+      score: 0,
+      sector: sectorFor(row.symbol, ""),
     });
     if (row.confirm.includes("BOS")) {
       accept({
@@ -203,6 +227,8 @@ export function recoveryAlternatives(input: {
         entry: row.entry,
         target: row.target1,
         stop: row.stop,
+        score: 0,
+        sector: sectorFor(row.symbol, ""),
       });
     }
     const flow = row.liquidity === "strong" ? "سيولة قوية" : "بانتظار السيولة";
@@ -214,6 +240,8 @@ export function recoveryAlternatives(input: {
       entry: row.entry,
       target: row.target1,
       stop: row.stop,
+      score: 0,
+      sector: sectorFor(row.symbol, ""),
     });
   }
   for (const row of input.strategy.bos) {
@@ -228,6 +256,8 @@ export function recoveryAlternatives(input: {
       entry: built.entry,
       target: built.target1,
       stop: built.stop,
+      score: 0,
+      sector: sectorFor(row.symbol, row.sector),
     });
   }
   for (const row of input.rebound) {
@@ -240,6 +270,8 @@ export function recoveryAlternatives(input: {
       entry: row.entry,
       target: row.target,
       stop: row.stop,
+      score: Number.isFinite(row.score) ? row.score : 0,
+      sector: sectorFor(row.symbol, row.sector),
     });
   }
   for (const row of input.reversal) {
@@ -252,13 +284,28 @@ export function recoveryAlternatives(input: {
       entry: row.lastPrice,
       target: row.upper,
       stop: row.stop,
+      score: 0,
+      sector: sectorFor(row.symbol, row.sector),
     });
   }
 
+  const ranked = [...merged.values()]
+    .filter((seed) => sizeLot(targetLoss, seed.entry, seed.target))
+    .map((seed) => {
+      const liquidity = liquidityReading(seed.symbol, input.strategy.liquidity);
+      return { ...seed, liquidityTier: liquidity.tier, liquidityKnown: liquidity.known };
+    })
+    .sort(compareRecoveryStrength);
+  const picked = diversifySectors(ranked, LIMIT);
   const rows: RecoveryAlternative[] = [];
-  for (const seed of merged.values()) {
-    const full = sizeLot(targetLoss, seed.entry, seed.target);
-    const partial = sizeLot(recoveryTargetAmount(input.loss, 50), seed.entry, seed.target);
+  let remaining = targetLoss;
+  for (let index = 0; index < picked.length; index += 1) {
+    const seed = picked[index];
+    const slice = index === picked.length - 1 ? remaining : roundRiyal(targetLoss / picked.length);
+    remaining = roundRiyal(Math.max(0, remaining - (Number.isFinite(slice) ? slice : 0)));
+    const budget = slice > 0 && Number.isFinite(slice) ? slice : 0;
+    const full = sizeLot(budget, seed.entry, seed.target);
+    const partial = sizeLot(recoveryTargetAmount(budget, 50), seed.entry, seed.target);
     if (!full || !partial) continue;
     rows.push({
       symbol: seed.symbol,
@@ -273,11 +320,84 @@ export function recoveryAlternatives(input: {
       partialShares: partial.shares,
       partialAllocation: partial.allocation,
       partialGain: partial.gain,
+      sector: seed.sector,
+      liquidityTier: seed.liquidityTier,
+      slice: budget,
+      reasons: selectionReasons(seed, picked),
     });
   }
-  return rows
-    .sort((left, right) => (right.target - right.entry) / right.entry - (left.target - left.entry) / left.entry || left.symbol.localeCompare(right.symbol))
-    .slice(0, LIMIT);
+  return rows;
+}
+
+function sectorFor(symbol: string, fallback: string): string {
+  const listed = SECTOR_BY_SYMBOL.get(symbol.trim().toUpperCase());
+  if (listed) return listed;
+  return fallback.trim();
+}
+
+function liquidityReading(
+  symbol: string,
+  book: StrategySources["liquidity"],
+): { tier: DiscoverFlowSize; known: boolean } {
+  const print = book?.get(symbol.trim().toUpperCase());
+  const amount = print?.inflow ?? print?.value;
+  if (amount == null || !Number.isFinite(amount) || !(amount > 0)) return { tier: "سيولة قليلة", known: false };
+  return { tier: discoverFlowSize(amount), known: true };
+}
+
+function selectionReasons(
+  seed: Seed & { tags: string[]; liquidityTier: DiscoverFlowSize; liquidityKnown: boolean },
+  picked: Array<Seed & { tags: string[] }>,
+): string[] {
+  const reasons: string[] = [];
+  const sector = seed.sector.trim();
+  const otherSector = picked.some((row) => {
+    if (row.symbol === seed.symbol) return false;
+    const other = row.sector.trim();
+    return Boolean(sector && other && other !== sector);
+  });
+  if (otherSector) reasons.push("قطاع مختلف");
+  if (seed.guidance === "دخول آمن" || seed.guidance === "دخول حذر" || seed.score >= FAST_REBOUND_STRONG_SCORE) {
+    reasons.push("تصنيف قوي");
+  }
+  if (seed.liquidityKnown) reasons.push(seed.liquidityTier);
+  return reasons;
+}
+
+function compareRecoveryStrength(
+  left: Seed & { tags: string[]; liquidityTier: DiscoverFlowSize },
+  right: Seed & { tags: string[]; liquidityTier: DiscoverFlowSize },
+): number {
+  const guidance = (GUIDANCE_RANK[right.guidance ?? ""] ?? 0) - (GUIDANCE_RANK[left.guidance ?? ""] ?? 0);
+  if (guidance !== 0) return guidance;
+  if (right.score !== left.score) return right.score - left.score;
+  if (right.tags.length !== left.tags.length) return right.tags.length - left.tags.length;
+  const liquidity = LIQUIDITY_RANK[right.liquidityTier] - LIQUIDITY_RANK[left.liquidityTier];
+  if (liquidity !== 0) return liquidity;
+  return left.symbol.localeCompare(right.symbol);
+}
+
+/** Keep one name per sector while another sector is still available, then fill the remaining slots. */
+function diversifySectors<T extends { symbol: string; sector: string }>(rows: T[], limit: number): T[] {
+  const picked: T[] = [];
+  const used = new Set<string>();
+  const sectors = new Set<string>();
+  for (const row of rows) {
+    if (picked.length >= limit) break;
+    const sector = row.sector.trim() || row.symbol;
+    if (sectors.has(sector)) continue;
+    picked.push(row);
+    used.add(row.symbol);
+    sectors.add(sector);
+  }
+  if (picked.length >= limit) return picked;
+  for (const row of rows) {
+    if (picked.length >= limit) break;
+    if (used.has(row.symbol)) continue;
+    picked.push(row);
+    used.add(row.symbol);
+  }
+  return picked;
 }
 
 function sizeLot(loss: number, entry: number, target: number): { shares: number; allocation: number; gain: number } | null {
