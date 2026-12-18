@@ -2231,6 +2231,18 @@ class TickChartFeed:
         ready = sum(1 for symbol in symbols if len(self._quotes.close_history(symbol)) >= need)
         return ready, len(symbols)
 
+    def daily_closes(self, symbol: str) -> list[dict[str, Any]]:
+        """Dated daily closes already stored for one symbol. Display input only."""
+
+        bars: list[dict[str, Any]] = []
+        for row in self._quotes.close_history(symbol):
+            day = str(row.get("date") or "")[:10]
+            price = _json_number(row.get("close"))
+            if len(day) < 10 or price is None or price <= 0:
+                continue
+            bars.append({"date": day, "close": price})
+        return bars
+
     async def _hydrate_close_history(self) -> None:
         try:
             await asyncio.to_thread(self.hydrate_main_market_history)

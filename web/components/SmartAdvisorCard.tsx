@@ -6,13 +6,15 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { useIntradayScalp } from "@/hooks/useIntradayScalp";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
-import { isAudioUnlocked, playAdvisorCue, unlockAudio } from "@/lib/audio";
+import { AdvisorStructurePanel } from "@/components/AdvisorStructurePanel";
+import { isAudioUnlocked, playAdvisorCue, playSoftCue, unlockAudio } from "@/lib/audio";
 import type { DailyOpportunityRow } from "@/lib/dailyOpportunities";
 import { listedNameFor } from "@/lib/listedCompanies";
 import { signedClass } from "@/lib/market-tone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
-import { writeAdvisorOrders, type AdvisorBuyOrder } from "@/lib/paperPortfolio";
+import { emptyBook, readStoredBook, writeAdvisorOrders, type AdvisorBuyOrder, type PaperBook } from "@/lib/paperPortfolio";
 import {
+  advisorEligible,
   alertLevels,
   buildAdvisorPlan,
   customProfitPercent,
@@ -26,6 +28,8 @@ import {
   type TargetLatch,
 } from "@/lib/smartAdvisor";
 import type { ShariahFilter } from "@/lib/shariah";
+import { holdingPnl, portfolioTickers, shouldDispatchTargetAlert, targetNoticeBody } from "@/lib/targetNotice";
+import { nearFirstTarget } from "@/lib/wadaaniStructure";
 
 const CAPITAL_KEY = "rizg-advisor-capital";
 const HORIZON_KEY = "rizg-advisor-horizon";
@@ -80,6 +84,10 @@ export function SmartAdvisorCard({
   const [horizon, setHorizon] = useState<AdvisorHorizon>("intraday");
   const [ready, setReady] = useState(false);
   const [soundOn, setSoundOn] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [screenNotice, setScreenNotice] = useState<"off" | "on" | "denied" | "unsupported">("off");
+  const [book, setBook] = useState<PaperBook>(() => emptyBook());
+  const [targetBanner, setTargetBanner] = useState<string | null>(null);
   const [profitDraft, setProfitDraft] = useState<Record<string, string>>({});
   const [sellMode, setSellMode] = useState<Record<string, SellMode>>({});
   const [partialDraft, setPartialDraft] = useState<Record<string, string>>({});
@@ -95,7 +103,19 @@ export function SmartAdvisorCard({
       /* this visit still accepts what the trader types */
     }
     setSoundOn(isAudioUnlocked());
+    setBook(readStoredBook());
+    setScreenNotice(readNoticePermission());
     setReady(true);
+  }, []);
+
+  useEffect(() => {
+    const pull = () => setBook(readStoredBook());
+    window.addEventListener("storage", pull);
+    const timer = window.setInterval(pull, 8_000);
+    return () => {
+      window.removeEventListener("storage", pull);
+      window.clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -118,7 +138,10 @@ export function SmartAdvisorCard({
   );
   const capital = readCapital(capitalText);
   const plan = useMemo(() => buildAdvisorPlan(candidates, capital, shariahFilter), [candidates, capital, shariahFilter]);
-  const symbols = useMemo(() => plan.positions.map((row) => row.symbol), [plan.positions]);
+  const symbols = useMemo(() => {
+    const held = book.positions.map((row) => row.symbol);
+    return [...new Set([...plan.positions.map((row) => row.symbol), ...held])];
+  }, [book.positions, plan.positions]);
   const livePrices = useTapeLastPrices(symbols);
 
   useEffect(() => {
@@ -141,6 +164,48 @@ export function SmartAdvisorCard({
     }
     if (cue) playAdvisorCue();
   }, [livePrices, plan.positions, profitDraft]);
+
+  const held = useMemo(() => portfolioTickers(book.positions), [book.positions]);
+  const nearTargets = useMemo(() => {
+    const rows: { symbol: string; name: string; target: number }[] = [];
+    const seen = new Set<string>();
+    const planned = new Map(plan.positions.map((row) => [row.symbol, row]));
+    for (const position of book.positions) {
+      const symbol = position.symbol.trim().toUpperCase();
+      const target = position.targetPrice ?? planned.get(symbol)?.target;
+      if (!symbol || seen.has(symbol) || target == null || !(target > 0)) continue;
+      if (!advisorEligible({ symbol, name: position.name, sector: "", status: null }, shariahFilter)) continue;
+      const price = livePrices.get(symbol);
+      if (!nearFirstTarget(price, target)) continue;
+      seen.add(symbol);
+      rows.push({ symbol, name: position.name, target });
+    }
+    for (const position of plan.positions) {
+      if (seen.has(position.symbol) || !nearFirstTarget(livePrices.get(position.symbol), position.target)) continue;
+      seen.add(position.symbol);
+      rows.push({ symbol: position.symbol, name: position.name, target: position.target });
+    }
+    const owned = portfolioTickers(book.positions);
+    return rows.sort((left, right) => Number(owned.has(right.symbol)) - Number(owned.has(left.symbol)));
+  }, [book.positions, livePrices, plan.positions, shariahFilter]);
+
+  useEffect(() => {
+    if (!nearTargets.length) {
+      setTargetBanner(null);
+      return;
+    }
+    const first = nearTargets[0];
+    const pnl = holdingPnl(book.positions, first.symbol, livePrices.get(first.symbol));
+    setTargetBanner(targetNoticeBody(first.name, first.symbol, pnl));
+    if (muted || !isAudioUnlocked() || document.visibilityState !== "visible") return;
+    for (const row of nearTargets) {
+      if (!shouldDispatchTargetAlert(held.has(row.symbol), true)) continue;
+      const key = `rizg-target-near:${row.symbol}:${row.target.toFixed(2)}`;
+      if (!claimNotice(key)) continue;
+      playSoftCue();
+      void pushTargetNotice(targetNoticeBody(row.name, row.symbol, holdingPnl(book.positions, row.symbol, livePrices.get(row.symbol))), key);
+    }
+  }, [book.positions, held, livePrices, muted, nearTargets]);
 
   const loading = horizon === "intraday" ? scalp.loading : dailyLoading;
   const error = horizon === "intraday" ? scalp.error : dailyError;
@@ -222,18 +287,46 @@ export function SmartAdvisorCard({
           </div>
         </div>
 
-        {soundOn ? (
-          <p className="text-[11px] text-emerald-200/90">{ar.advisorSoundOn}</p>
-        ) : (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {soundOn ? (
+            <p className="text-[11px] text-emerald-200/90">{ar.advisorSoundOn}</p>
+          ) : (
+            <button
+              type="button"
+              onClick={armSound}
+              className="max-w-full rounded-full border border-amber-300/40 bg-amber-400/10 px-4 py-2 text-sm font-bold text-amber-100"
+            >
+              {ar.advisorSound}
+            </button>
+          )}
           <button
             type="button"
-            onClick={armSound}
-            className="max-w-full rounded-full border border-amber-300/40 bg-amber-400/10 px-4 py-2 text-sm font-bold text-amber-100"
+            aria-pressed={muted}
+            onClick={() => setMuted((current) => !current)}
+            className="max-w-full rounded-full border border-zinc-700 px-4 py-2 text-sm font-bold text-zinc-200"
           >
-            {ar.advisorSound}
+            {muted ? ar.advisorUnmute : ar.advisorMute}
           </button>
-        )}
+          <button
+            type="button"
+            onClick={() => {
+              void enableScreenNotice().then(setScreenNotice);
+            }}
+            className="max-w-full rounded-full border border-sky-300/40 bg-sky-500/10 px-4 py-2 text-sm font-bold text-sky-50"
+          >
+            {screenNotice === "on" ? ar.advisorScreenOn : ar.advisorScreenNotice}
+          </button>
+        </div>
+        {screenNotice === "denied" || screenNotice === "unsupported" ? (
+          <p className="max-w-full text-xs text-amber-100">{ar.advisorScreenDenied}</p>
+        ) : null}
       </div>
+      {targetBanner ? (
+        <p className="mx-auto mt-4 w-fit max-w-full break-words rounded-full border border-emerald-300/40 bg-emerald-400/10 px-3 py-1 text-xs font-bold text-emerald-50">
+          {targetBanner}
+        </p>
+      ) : null}
+      <AdvisorStructurePanel shariahFilter={shariahFilter} muted={muted} />
 
       <p className="mx-auto mt-4 max-w-3xl text-[11px] leading-6 text-zinc-500">{ar.advisorExclude}</p>
 
@@ -285,6 +378,11 @@ export function SmartAdvisorCard({
                     {reached ? (
                       <p className="mx-auto mt-3 w-fit max-w-full rounded-full border border-emerald-300/40 bg-emerald-400/15 px-3 py-1 text-xs font-bold text-emerald-100">
                         {ar.advisorHit}
+                      </p>
+                    ) : null}
+                    {nearFirstTarget(live, sell) ? (
+                      <p className="mx-auto mt-3 w-fit max-w-full rounded-full border border-emerald-300/40 bg-emerald-400/10 px-3 py-1 text-xs font-bold text-emerald-50">
+                        {ar.advisorNearTarget}
                       </p>
                     ) : null}
                     <div className="mt-3 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3">
@@ -380,6 +478,54 @@ export function SmartAdvisorCard({
       </div>
     </section>
   );
+}
+
+function claimNotice(key: string): boolean {
+  try {
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, "1");
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function readNoticePermission(): "off" | "on" | "denied" | "unsupported" {
+  if (typeof Notification === "undefined") return "unsupported";
+  if (Notification.permission === "granted") return "on";
+  if (Notification.permission === "denied") return "denied";
+  return "off";
+}
+
+async function enableScreenNotice(): Promise<"off" | "on" | "denied" | "unsupported"> {
+  if (typeof Notification === "undefined") return "unsupported";
+  if (Notification.permission === "granted") return "on";
+  if (Notification.permission === "denied") return "denied";
+  try {
+    const permission = await Notification.requestPermission();
+    return permission === "granted" ? "on" : "denied";
+  } catch {
+    return "denied";
+  }
+}
+
+async function pushTargetNotice(body: string, tag: string): Promise<void> {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const title = "اقتراب من الهدف الأول";
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (registration) {
+      await registration.showNotification(title, { body, tag, dir: "rtl", lang: "ar" });
+      return;
+    }
+  } catch {
+    /* the page notification below is the fallback */
+  }
+  try {
+    new Notification(title, { body, tag, dir: "rtl", lang: "ar" });
+  } catch {
+    /* the on-screen banner stays */
+  }
 }
 
 function Field({ label, value, tone = "plain" }: { label: string; value: string; tone?: "plain" | "exit" }) {

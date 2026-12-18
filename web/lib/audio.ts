@@ -63,3 +63,10 @@ export function playAdvisorCue(): void {
   tone(ctx, 988, now + 0.1, 0.1, 0.12);
   tone(ctx, 1175, now + 0.21, 0.14, 0.1);
 }
+
+/** A single soft tone for an early warning. It does not repeat by itself. */
+export function playSoftCue(): void {
+  const ctx = context();
+  if (!ctx || ctx.state !== "running") return;
+  tone(ctx, 520, ctx.currentTime, 0.16, 0.045);
+}

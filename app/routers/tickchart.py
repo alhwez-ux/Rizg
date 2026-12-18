@@ -32,6 +32,20 @@ async def tickchart_status(request: Request) -> TickChartStatusResponse:
     return TickChartStatusResponse.model_validate(payload)
 
 
+@router.get("/closes/{symbol}")
+async def tickchart_symbol_closes(symbol: str, request: Request) -> dict[str, Any]:
+    feed = getattr(request.app.state, "tickchart", None)
+    reader = getattr(feed, "daily_closes", None)
+    bars = reader(symbol) if callable(reader) else []
+    return {
+        "success": True,
+        "symbol": str(symbol or "").strip().upper(),
+        "timeframe": "daily",
+        "count": len(bars),
+        "bars": bars,
+    }
+
+
 @router.get("/tape")
 async def tickchart_tape(request: Request) -> dict[str, Any]:
     feed = getattr(request.app.state, "tickchart", None)

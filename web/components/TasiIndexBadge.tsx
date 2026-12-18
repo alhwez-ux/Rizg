@@ -25,6 +25,7 @@ import {
   type IndexStructure,
 } from "@/lib/indexStructure";
 import { anchorIndexLevel, correctionLamp, indexAlertState, type TasiCorrectionState } from "@/lib/tasiCorrection";
+import { indexSwingScenario, rsiNote } from "@/lib/wadaaniStructure";
 
 const LAMP_LABEL: Record<TasiCorrectionState, string> = {
   safe: ar.tasiLampSafe,
@@ -201,9 +202,21 @@ export function TasiIndexBadge({ shariahFilter = "all" }: { shariahFilter?: Shar
           {shownStructure && !(showResistance && shownStructure.side === "up") ? <StructureLine row={shownStructure} /> : null}
           {showResistance && resistanceLevel != null ? <ResistanceLine level={resistanceLevel} /> : null}
           <PathLine path={shownPath} />
+          <ScenarioLine live={quote.value} />
         </div>
       </div>
     </>
+  );
+}
+
+function ScenarioLine({ live }: { live: number | null }) {
+  const scenario = indexSwingScenario(live);
+  if (!scenario) return null;
+  return (
+    <p data-index-scenario className="max-w-full text-balance break-words text-[10px] font-bold leading-tight text-amber-100">
+      {scenario.label}
+      <span className="mt-0.5 block font-semibold text-zinc-300">{rsiNote(null)}</span>
+    </p>
   );
 }
 
