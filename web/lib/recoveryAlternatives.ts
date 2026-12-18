@@ -47,6 +47,100 @@ export function portfolioLossGap(positions: PaperPosition[], symbol: string, pri
   return amount != null && amount < 0 ? Math.abs(amount) : 0;
 }
 
+export interface UnrealizedLossView {
+  amount: number | null;
+  percent: number | null;
+  loss: number;
+}
+
+/** Same mark math as محفظة رزق. Missing price or zero shares stays blank instead of NaN. */
+export function unrealizedLossView(entry: number, quantity: number, price: number | null | undefined): UnrealizedLossView {
+  if (!(entry > 0) || !(quantity > 0) || !Number.isFinite(entry) || !Number.isFinite(quantity)) {
+    return { amount: null, percent: null, loss: 0 };
+  }
+  if (price == null || !Number.isFinite(price) || !(price > 0)) {
+    return { amount: null, percent: null, loss: 0 };
+  }
+  const amount = roundRiyal((price - entry) * quantity);
+  const percent = roundRiyal(((price - entry) / entry) * 100);
+  if (!Number.isFinite(amount) || !Number.isFinite(percent)) return { amount: null, percent: null, loss: 0 };
+  return { amount, percent, loss: amount < 0 ? Math.abs(amount) : 0 };
+}
+
+export const RECOVERY_MANUAL_KEY = "rizg-recovery-manual";
+
+export interface ManualRecoveryDraft {
+  id: string;
+  query: string;
+  symbol: string;
+  name: string;
+  qty: string;
+  avg: string;
+  selected: boolean;
+}
+
+export function emptyManualRow(id: string): ManualRecoveryDraft {
+  return { id, query: "", symbol: "", name: "", qty: "", avg: "", selected: true };
+}
+
+export function readManualRecoveryRows(): ManualRecoveryDraft[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(RECOVERY_MANUAL_KEY) || "null") as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map((item, index) => parseManualRow(item, index))
+      .filter((item): item is ManualRecoveryDraft => item != null);
+  } catch {
+    return [];
+  }
+}
+
+export function writeManualRecoveryRows(rows: ManualRecoveryDraft[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(RECOVERY_MANUAL_KEY, JSON.stringify(rows));
+  } catch {
+    /* the open page still keeps the rows of this visit */
+  }
+}
+
+/** Net unrealized result of the priced rows. Incomplete rows stay out of the total. */
+export function aggregateUnrealizedLoss(
+  rows: { entry: number; quantity: number; price: number | null | undefined }[],
+): UnrealizedLossView {
+  let amount = 0;
+  let cost = 0;
+  let used = 0;
+  for (const row of rows) {
+    const view = unrealizedLossView(row.entry, row.quantity, row.price);
+    if (view.amount == null) continue;
+    amount += view.amount;
+    cost += row.entry * row.quantity;
+    used += 1;
+  }
+  if (!(used > 0) || !(cost > 0)) return { amount: null, percent: null, loss: 0 };
+  const total = roundRiyal(amount);
+  const percent = roundRiyal((total / cost) * 100);
+  if (!Number.isFinite(total) || !Number.isFinite(percent)) return { amount: null, percent: null, loss: 0 };
+  return { amount: total, percent, loss: total < 0 ? Math.abs(total) : 0 };
+}
+
+function parseManualRow(raw: unknown, index: number): ManualRecoveryDraft | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const id = String(row.id ?? `row-${index}`).trim() || `row-${index}`;
+  return {
+    id,
+    query: String(row.query ?? ""),
+    symbol: String(row.symbol ?? "").trim().toUpperCase(),
+    name: String(row.name ?? ""),
+    qty: String(row.qty ?? ""),
+    avg: String(row.avg ?? ""),
+    selected: row.selected !== false,
+  };
+}
+
 /** Clamp a recovery percent. Invalid, empty, or non-finite input falls back to 100. */
 export function recoveryPercentValue(raw: unknown): number {
   const parsed = typeof raw === "number" ? raw : Number(String(raw ?? "").trim().replace("%", ""));
@@ -64,6 +158,7 @@ export function recoveryTargetAmount(loss: number, percent: unknown): number {
 export function recoveryAlternatives(input: {
   loss: number;
   excludeSymbol: string;
+  excludeSymbols?: string[];
   filter: ShariahFilter;
   recoveryPercent?: number;
   strategy: StrategySources;
@@ -72,10 +167,12 @@ export function recoveryAlternatives(input: {
 }): RecoveryAlternative[] {
   const targetLoss = recoveryTargetAmount(input.loss, input.recoveryPercent ?? 100);
   if (!(targetLoss > 0)) return [];
-  const exclude = input.excludeSymbol.trim().toUpperCase();
+  const exclude = new Set(
+    [input.excludeSymbol, ...(input.excludeSymbols ?? [])].map((symbol) => symbol.trim().toUpperCase()).filter(Boolean),
+  );
   const merged = new Map<string, Seed & { tags: string[] }>();
   const accept = (seed: Seed) => {
-    if (!eligible(seed.symbol, seed.name, input.filter) || seed.symbol === exclude) return;
+    if (!eligible(seed.symbol, seed.name, input.filter) || exclude.has(seed.symbol)) return;
     if (seed.guidance && EXIT_GUIDANCE.has(seed.guidance)) return;
     if (!(seed.target > seed.entry && seed.entry > seed.stop && seed.stop > 0)) return;
     const current = merged.get(seed.symbol);

@@ -13,11 +13,23 @@ import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
 import { guidanceBadgeClass, type FollowedGuidance } from "@/lib/followedGuidance";
-import { listedNameFor } from "@/lib/listedCompanies";
+import { listedNameFor, resolveListedCompany, searchListedCompanies } from "@/lib/listedCompanies";
 import { formatMoney, formatPercent, formatPrice } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
 import { emptyBook, readStoredBook, roundRiyal, type PaperBook, type PaperPosition } from "@/lib/paperPortfolio";
-import { portfolioLossGap, recoveryAlternatives, recoveryPercentValue, recoveryTargetAmount, type RecoveryAlternative } from "@/lib/recoveryAlternatives";
+import {
+  aggregateUnrealizedLoss,
+  emptyManualRow,
+  portfolioLossGap,
+  readManualRecoveryRows,
+  recoveryAlternatives,
+  recoveryPercentValue,
+  recoveryTargetAmount,
+  unrealizedLossView,
+  writeManualRecoveryRows,
+  type ManualRecoveryDraft,
+  type RecoveryAlternative,
+} from "@/lib/recoveryAlternatives";
 import { parseLiquidityBook, type LiquidityPrint } from "@/lib/rizgStrategy";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
@@ -37,6 +49,21 @@ interface LosingHolding {
   pnlPct: number | null;
   marketValue: number;
   cost: number;
+}
+
+function parsePositive(raw: string): number {
+  const value = Number(String(raw).trim().replace(/,/g, "").replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit))));
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function moneyOrDash(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return formatMoney(value);
+}
+
+function percentOrDash(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return formatPercent(value);
 }
 
 function PlanPrices({ entry, target, stop }: { entry: number; target: number; stop: number }) {
@@ -147,6 +174,16 @@ function losingHoldings(positions: PaperPosition[], marks: ReadonlyMap<string, n
   return rows;
 }
 
+function rowCompany(row: ManualRecoveryDraft): { symbol: string; name: string } | null {
+  const resolved = resolveListedCompany(row.query || row.symbol);
+  if (resolved) return resolved;
+  const symbol = row.symbol.trim().toUpperCase();
+  const name = listedNameFor(symbol) || row.name;
+  if (!/^\d{4}$/.test(symbol) || !name) return null;
+  if (isUnlistedSymbol(symbol) || isBlockedSymbol(symbol, null, name) || isDebtInstrument(symbol, name) || isFundName(name)) return null;
+  return { symbol, name };
+}
+
 export function RecoveryCard({
   shariahFilter = "all",
   onOpenSymbol,
@@ -156,7 +193,9 @@ export function RecoveryCard({
 }) {
   const { isConnected } = useConnectionGuard();
   const [book, setBook] = useState<PaperBook>(emptyBook);
-  const [selected, setSelected] = useState("");
+  const [rows, setRows] = useState<ManualRecoveryDraft[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+  const [openSearch, setOpenSearch] = useState("");
   const [candidateFilter, setCandidateFilter] = useState<ShariahFilter>("pure");
   const [recoveryPercent, setRecoveryPercent] = useState(100);
   const [customPercent, setCustomPercent] = useState("");
@@ -174,23 +213,55 @@ export function RecoveryCard({
     };
   }, []);
 
-  const symbols = useMemo(
+  useEffect(() => {
+    const stored = readManualRecoveryRows();
+    setRows(stored.length ? stored : [emptyManualRow("row-1")]);
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    writeManualRecoveryRows(rows);
+  }, [hydrated, rows]);
+
+  const bookSymbols = useMemo(
     () => [...new Set(book.positions.map((item) => item.symbol.trim().toUpperCase()).filter((symbol) => /^\d{4}$/.test(symbol)))],
     [book.positions],
   );
-  const marks = useTapeLastPrices(symbols);
+  const rowSymbols = useMemo(
+    () => [...new Set(rows.map((row) => rowCompany(row)?.symbol).filter((symbol): symbol is string => Boolean(symbol)))],
+    [rows],
+  );
+  const marks = useTapeLastPrices([...new Set([...bookSymbols, ...rowSymbols])]);
   const losers = useMemo(() => losingHoldings(book.positions, marks, shariahFilter), [book.positions, marks, shariahFilter]);
-  const holding = losers.find((row) => row.symbol === selected) ?? losers[0] ?? null;
 
-  useEffect(() => {
-    if (!holding) {
-      if (selected) setSelected("");
-      return;
-    }
-    if (selected !== holding.symbol) setSelected(holding.symbol);
-  }, [holding, selected]);
+  const pricedRows = useMemo(() => {
+    return rows.map((row) => {
+      const company = rowCompany(row);
+      const qty = parsePositive(row.qty);
+      const entry = parsePositive(row.avg);
+      const price = company ? marks.get(company.symbol) : undefined;
+      const view = unrealizedLossView(entry, qty, price);
+      return { row, company, qty, entry, price: price != null && price > 0 ? price : null, view };
+    });
+  }, [marks, rows]);
 
-  const scansOn = Boolean(holding) && isConnected;
+  const allLoss = useMemo(
+    () => aggregateUnrealizedLoss(pricedRows.map((item) => ({ entry: item.entry, quantity: item.qty, price: item.price }))),
+    [pricedRows],
+  );
+  const selectedPriced = useMemo(() => pricedRows.filter((item) => item.row.selected), [pricedRows]);
+  const selectedLoss = useMemo(
+    () => aggregateUnrealizedLoss(selectedPriced.map((item) => ({ entry: item.entry, quantity: item.qty, price: item.price }))),
+    [selectedPriced],
+  );
+  const selectedCount = rows.filter((row) => row.selected).length;
+  const excludeSymbols = useMemo(
+    () => pricedRows.map((item) => item.company?.symbol).filter((symbol): symbol is string => Boolean(symbol)),
+    [pricedRows],
+  );
+
+  const scansOn = selectedLoss.loss > 0 && isConnected;
   const bos = useBosQuality(scansOn);
   const fvg = useFvgRadar(scansOn);
   const amd = useAmdRadar(scansOn);
@@ -229,23 +300,59 @@ export function RecoveryCard({
   }, [scansOn]);
 
   const activeCandidateFilter: ShariahFilter = shariahFilter === "pure" ? "pure" : candidateFilter;
-  const targetAmount = holding ? recoveryTargetAmount(holding.loss, recoveryPercent) : 0;
+  const targetAmount = recoveryTargetAmount(selectedLoss.loss, recoveryPercent);
 
   const alternatives = useMemo(() => {
-    if (!holding) return [];
+    if (!(selectedLoss.loss > 0)) return [];
     return recoveryAlternatives({
-      loss: holding.loss,
-      excludeSymbol: holding.symbol,
+      loss: selectedLoss.loss,
+      excludeSymbol: "",
+      excludeSymbols,
       filter: activeCandidateFilter,
       recoveryPercent,
       strategy: { bos: bos.rows, fvg: fvg.rows, amd: amd.rows, liquidity: liquidityBook },
       rebound: rebound.rows,
       reversal: reversal.rows,
     });
-  }, [activeCandidateFilter, amd.rows, bos.rows, fvg.rows, holding, liquidityBook, rebound.rows, recoveryPercent, reversal.rows]);
+  }, [activeCandidateFilter, amd.rows, bos.rows, excludeSymbols, fvg.rows, liquidityBook, rebound.rows, recoveryPercent, reversal.rows, selectedLoss.loss]);
 
-  const loading = Boolean(holding) && alternatives.length === 0 && (bos.loading || fvg.loading || amd.loading || rebound.loading || reversal.loading);
+  const loading = selectedLoss.loss > 0 && alternatives.length === 0 && (bos.loading || fvg.loading || amd.loading || rebound.loading || reversal.loading);
   const scanError = alternatives.length === 0 ? bos.error || fvg.error || amd.error || rebound.error || reversal.error : null;
+
+  function patchRow(id: string, patch: Partial<ManualRecoveryDraft>) {
+    setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  }
+
+  function applyQuery(id: string, query: string) {
+    const resolved = resolveListedCompany(query);
+    patchRow(id, {
+      query,
+      symbol: resolved?.symbol ?? "",
+      name: resolved?.name ?? "",
+    });
+    setOpenSearch(id);
+  }
+
+  function importLosers() {
+    if (!losers.length) return;
+    setRows((current) => {
+      const kept = current.filter((row) => row.query.trim() || row.qty.trim() || row.avg.trim() || row.symbol);
+      const have = new Set(kept.map((row) => rowCompany(row)?.symbol).filter(Boolean));
+      const added = losers
+        .filter((item) => !have.has(item.symbol))
+        .map((item, index) => ({
+          id: `import-${item.symbol}-${Date.now()}-${index}`,
+          query: `${item.name} ${item.symbol}`,
+          symbol: item.symbol,
+          name: item.name,
+          qty: String(item.qty),
+          avg: String(roundRiyal(item.entry)),
+          selected: true,
+        }));
+      const next = [...kept, ...added];
+      return next.length ? next : [emptyManualRow("row-1")];
+    });
+  }
 
   return (
     <section className="overflow-x-hidden rounded-2xl border border-cyan-500/25 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
@@ -281,30 +388,178 @@ export function RecoveryCard({
         </div>
       </div>
 
-      {losers.length ? (
-        <div className="mx-auto flex max-w-3xl flex-wrap justify-center gap-2">
-          <p className="w-full text-[11px] text-zinc-500">{ar.recoveryPick}</p>
-          {losers.map((row) => (
-            <button
-              key={row.symbol}
-              type="button"
-              onClick={() => setSelected(row.symbol)}
-              className={`min-h-11 rounded-xl border px-3 text-sm ${
-                holding?.symbol === row.symbol
-                  ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-50"
-                  : "border-zinc-800 bg-zinc-900 text-zinc-200"
-              }`}
-            >
-              <span className="break-words">{row.name}</span>{" "}
-              <span className="font-mono text-xs text-zinc-400" dir="ltr">
-                {row.symbol}
-              </span>
-            </button>
-          ))}
+      <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2">
+        <button
+          type="button"
+          onClick={() => setRows((current) => current.map((row) => ({ ...row, selected: true })))}
+          className="min-h-11 rounded-xl border border-cyan-400/40 bg-cyan-500/10 px-3 text-sm text-cyan-50"
+        >
+          {ar.recoverySelectAll}
+        </button>
+        <button
+          type="button"
+          onClick={() => setRows((current) => current.map((row) => ({ ...row, selected: false })))}
+          className="min-h-11 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-200"
+        >
+          {ar.recoveryClearSelect}
+        </button>
+        <button
+          type="button"
+          onClick={() => setRows((current) => [...current, emptyManualRow(`row-${Date.now()}`)])}
+          className="min-h-11 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-200"
+        >
+          {ar.recoveryAddRow}
+        </button>
+        <button
+          type="button"
+          onClick={importLosers}
+          disabled={!losers.length}
+          className="min-h-11 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-200 disabled:opacity-40"
+        >
+          {ar.recoveryImportLosers}
+        </button>
+      </div>
+
+      {!hydrated ? (
+        <div className="mt-4">
+          <DataSkeleton kind="table" rows={2} />
         </div>
       ) : (
-        <p className="mt-2 text-sm text-zinc-500">{ar.recoveryNoBook}</p>
+        <div className="mx-auto mt-4 grid max-w-3xl gap-3">
+          {pricedRows.map((item) => {
+            const matches = openSearch === item.row.id ? searchListedCompanies(item.row.query, 6) : [];
+            return (
+              <div key={item.row.id} className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-950/40 p-3 text-right">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex min-h-11 items-center gap-2 text-sm text-zinc-200">
+                    <input
+                      type="checkbox"
+                      checked={item.row.selected}
+                      onChange={(event) => patchRow(item.row.id, { selected: event.target.checked })}
+                      aria-label={ar.recoverySelectRow}
+                      className="h-4 w-4 accent-cyan-400"
+                    />
+                    <span>{ar.recoverySelectRow}</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRows((current) => {
+                        const next = current.filter((row) => row.id !== item.row.id);
+                        return next.length ? next : [emptyManualRow("row-1")];
+                      })
+                    }
+                    className="min-h-11 rounded-xl border border-rose-500/30 px-3 text-sm text-rose-100"
+                  >
+                    {ar.recoveryRemoveRow}
+                  </button>
+                </div>
+                <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                  <label className="block min-w-0 text-xs text-zinc-400">
+                    {ar.recoveryCompany}
+                    <input
+                      value={item.row.query}
+                      onChange={(event) => applyQuery(item.row.id, event.target.value)}
+                      onFocus={() => setOpenSearch(item.row.id)}
+                      onBlur={() => window.setTimeout(() => setOpenSearch((current) => (current === item.row.id ? "" : current)), 150)}
+                      className="mt-1 min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none"
+                    />
+                  </label>
+                  <label className="block min-w-0 text-xs text-zinc-400">
+                    {ar.recoveryQty}
+                    <input
+                      value={item.row.qty}
+                      onChange={(event) => patchRow(item.row.id, { qty: event.target.value })}
+                      inputMode="decimal"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-center font-mono text-sm text-zinc-100 outline-none"
+                      dir="ltr"
+                    />
+                  </label>
+                  <label className="block min-w-0 text-xs text-zinc-400">
+                    {ar.recoveryAvg}
+                    <input
+                      value={item.row.avg}
+                      onChange={(event) => patchRow(item.row.id, { avg: event.target.value })}
+                      inputMode="decimal"
+                      className="mt-1 min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-center font-mono text-sm text-zinc-100 outline-none"
+                      dir="ltr"
+                    />
+                  </label>
+                </div>
+                {matches.length ? (
+                  <div className="mt-2 flex flex-wrap justify-center gap-1">
+                    {matches.map((company) => (
+                      <button
+                        key={company.symbol}
+                        type="button"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                          patchRow(item.row.id, {
+                            query: `${company.name} ${company.symbol}`,
+                            symbol: company.symbol,
+                            name: company.name,
+                          });
+                          setOpenSearch("");
+                        }}
+                        className="min-h-11 max-w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-xs text-zinc-100"
+                      >
+                        <span className="break-words">{company.name}</span>{" "}
+                        <span className="font-mono text-zinc-400" dir="ltr">
+                          {company.symbol}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  <p className="text-xs text-zinc-400">
+                    {ar.recoveryLast}
+                    <span className="mt-1 block font-mono text-sm text-zinc-100" dir="ltr">
+                      {item.price == null ? "—" : formatPrice(item.price)}
+                    </span>
+                    {item.company && item.price == null ? <span className="mt-1 block text-[11px] text-zinc-500">{ar.recoveryPriceMissing}</span> : null}
+                  </p>
+                  <p className="text-xs text-zinc-400">
+                    {ar.recoveryUnrealizedPct}
+                    <span className={`mt-1 block font-mono text-sm ${signedClass(item.view.percent ?? 0)}`} dir="ltr">
+                      {percentOrDash(item.view.percent)}
+                    </span>
+                  </p>
+                  <p className="text-xs text-zinc-400">
+                    {ar.recoveryUnrealizedAmt}
+                    <span className={`mt-1 block font-mono text-sm ${signedClass(item.view.amount ?? 0)}`} dir="ltr">
+                      {moneyOrDash(item.view.amount)}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/40 p-4">
+          <p className="text-[11px] text-zinc-500">{ar.recoveryTotalAll}</p>
+          <p className={`mt-1 font-mono text-lg ${signedClass(allLoss.amount ?? 0)}`} dir="ltr">
+            {moneyOrDash(allLoss.amount)}
+          </p>
+          <p className={`mt-1 font-mono text-sm ${signedClass(allLoss.percent ?? 0)}`} dir="ltr">
+            {percentOrDash(allLoss.percent)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4">
+          <p className="text-[11px] text-zinc-500">{ar.recoverySelectedLoss}</p>
+          <p className={`mt-1 font-mono text-lg ${signedClass(selectedLoss.amount ?? 0)}`} dir="ltr">
+            {moneyOrDash(selectedLoss.amount)}
+          </p>
+          <p className={`mt-1 font-mono text-sm ${signedClass(selectedLoss.percent ?? 0)}`} dir="ltr">
+            {percentOrDash(selectedLoss.percent)}
+          </p>
+        </div>
+      </div>
+
+      {selectedCount === 0 ? <p className="mt-3 text-sm text-zinc-500">{ar.recoveryNoneSelected}</p> : null}
 
       {scanError ? (
         <p className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{scanError}</p>
@@ -349,51 +604,14 @@ export function RecoveryCard({
         <p className="mt-3 text-xs text-zinc-400">
           {ar.recoveryTargetAmount}
           <span className="mt-1 block font-mono text-lg text-cyan-100" dir="ltr">
-            {holding && Number.isFinite(targetAmount) ? formatMoney(targetAmount) : "—"}
+            {selectedLoss.loss > 0 && Number.isFinite(targetAmount) ? formatMoney(targetAmount) : "—"}
           </span>
         </p>
       </div>
 
-      {holding ? (
+      {selectedLoss.loss > 0 ? (
         <>
-          <div className="mt-6 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/40 p-4">
-              <p className="text-[11px] text-zinc-500">{ar.recoveryLast}</p>
-              <p className="mt-1 font-mono text-lg text-zinc-50" dir="ltr">
-                {formatPrice(holding.price)}
-              </p>
-              <p className="mt-1 text-xs text-zinc-400">
-                {holding.name} ·{" "}
-                <span className="font-mono" dir="ltr">
-                  {holding.symbol}
-                </span>
-              </p>
-            </div>
-            <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4">
-              <p className="text-[11px] text-zinc-500">{ar.recoveryLossGap}</p>
-              <p className={`mt-1 font-mono text-lg ${signedClass(-holding.loss)}`} dir="ltr">
-                {formatMoney(-holding.loss)}
-              </p>
-              <p className={`mt-1 font-mono text-sm ${signedClass(holding.pnlPct ?? 0)}`} dir="ltr">
-                {holding.pnlPct == null ? "—" : formatPercent(holding.pnlPct)}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/40 p-4">
-              <p className="text-[11px] text-zinc-500">{ar.recoveryValue}</p>
-              <p className="mt-1 font-mono text-lg text-zinc-50" dir="ltr">
-                {formatMoney(holding.marketValue)}
-              </p>
-              <p className="mt-1 text-xs text-zinc-500">
-                {ar.recoveryCost}{" "}
-                <span className="font-mono" dir="ltr">
-                  {formatMoney(holding.cost)}
-                </span>
-              </p>
-            </div>
-          </div>
-
           <p className="mt-4 rounded-xl border border-cyan-500/20 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100">{ar.recoveryNoAverage}</p>
-
           {alternatives.length ? (
             <div className="mt-6">
               <h3 className="mb-3 text-sm font-bold text-zinc-100">{ar.recoveryAllocTitle}</h3>
@@ -411,9 +629,9 @@ export function RecoveryCard({
             <p className="mt-4 text-sm text-zinc-500">{ar.recoveryEmptyAlts}</p>
           )}
         </>
-      ) : losers.length === 0 ? (
+      ) : (
         <p className="mt-6 text-sm text-zinc-500">{ar.recoveryIdle}</p>
-      ) : null}
+      )}
 
       <p className="mt-4 text-xs leading-relaxed text-zinc-500">{ar.recoveryHint}</p>
     </section>
