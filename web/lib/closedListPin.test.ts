@@ -26,6 +26,21 @@ assert.equal(stillHeld.length, 4);
 const emptyTick = holdClosedRows("close-recommendations", [], { closed: true, day });
 assert.equal(emptyTick.length, 4);
 
+const corrected = holdClosedRows(
+  "close-recommendations",
+  [
+    { symbol: "1325", name: "حديد وطني", close_price: 2.95, change_percent: 0 },
+    { symbol: "1120", name: "الراجحي", close_price: 58.85, change_percent: 0.86 },
+  ],
+  { closed: true, day },
+);
+assert.deepEqual(
+  corrected.map((row) => row.symbol),
+  ["7020", "1120", "2222", "1211"],
+);
+assert.equal(corrected.find((row) => row.symbol === "1120")?.close_price, 58.85);
+assert.equal(corrected.find((row) => row.symbol === "7020")?.close_price, undefined);
+
 const rescanned = holdClosedRows("close-recommendations", flickered, { closed: true, day, force: true });
 assert.deepEqual(rescanned.map((row) => row.symbol), ["1120", "2222", "1211"]);
 

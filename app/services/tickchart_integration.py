@@ -1708,7 +1708,13 @@ class TickChartFeed:
         with self._reco_lock:
             cached = self._eod_reco_cache
             if not force and cached and cached[1] and self._saved_close_list(cached[0], day, closed):
-                return _without_prohibited(list(cached[1]))
+                pinned = list(cached[1])
+                pinned_key = str(cached[0])
+            else:
+                pinned = None
+                pinned_key = ""
+        if pinned is not None:
+            return _without_prohibited(self._align_saved_closes(pinned, pinned_key))
         rows = scan_end_of_day(self._close_snapshots())
         from app.services.entry_snapshot_store import apply_locked_entries, live_last_index
         from app.services.signals import keep_long_recommendations
@@ -1729,12 +1735,80 @@ class TickChartFeed:
         with self._reco_lock:
             cached = self._eod_reco_cache
             if not force and cached and cached[1] and self._saved_close_list(cached[0], day, closed):
-                return _without_prohibited(list(cached[1]))
-            if rows:
-                self._eod_reco_cache = (key, rows)
+                pinned = list(cached[1])
+                pinned_key = str(cached[0])
+            else:
+                pinned = None
+                pinned_key = ""
+                if rows:
+                    self._eod_reco_cache = (key, rows)
+        if pinned is not None:
+            return _without_prohibited(self._align_saved_closes(pinned, pinned_key))
+        rows = self._align_saved_closes(rows, key)
         if rows:
             self._save_eod_summary(key, rows)
         return list(rows)
+
+    def _align_saved_closes(self, rows: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+        """After the close, every recommendation uses the same official close as the followed list.
+
+        A saved row can keep an earlier print, such as the previous session close,
+        after the completed close is stored. Membership stays. The close, the
+        change, and a plan whose entry was that stale close are rewritten.
+        """
+
+        if session_phase(now_riyadh()) in {"preopen", "open", "auction"}:
+            return list(rows)
+        from app.services.close_board import _plan
+
+        day = now_riyadh().date().isoformat()
+        aligned: list[dict[str, Any]] = []
+        changed = False
+        for raw in rows:
+            row = dict(raw)
+            symbol = str(row.get("symbol") or "").strip().upper()
+            official = self._quotes.official_close(symbol)
+            current = _json_number(row.get("close_price") or row.get("last_price"))
+            if not symbol or official is None or current is None or abs(float(official) - current) < 0.005:
+                aligned.append(row)
+                continue
+            official_price = round(float(official), 2)
+            changed = True
+            row["close_price"] = official_price
+            row["last_price"] = official_price
+            measured = self._quotes.session_change(symbol, official_price)
+            if measured is not None:
+                row["change_percent"] = round(float(measured), 2)
+            entry = _json_number(row.get("entry_price"))
+            if entry is not None and abs(entry - current) <= 0.011:
+                plan = _plan(official_price)
+                if plan is not None:
+                    entry_price, target, stop = plan
+                    row["entry_price"] = f"{entry_price:.2f}"
+                    row["target_price"] = f"{target:.2f}"
+                    row["stop_loss"] = f"{stop:.2f}"
+                    replace = getattr(self._entry_store, "replace_levels", None)
+                    if callable(replace):
+                        replace(
+                            symbol=symbol,
+                            scan_mode="end_of_day",
+                            session_date=day,
+                            entry_price=entry_price,
+                            target_price=target,
+                            stop_loss=stop,
+                        )
+            aligned.append(row)
+        if changed and aligned:
+            cache_key = key
+            with self._reco_lock:
+                cached = self._eod_reco_cache
+                if cached and cached[1]:
+                    cache_key = cache_key or str(cached[0])
+                if cache_key:
+                    self._eod_reco_cache = (cache_key, aligned)
+            if cache_key:
+                self._save_eod_summary(cache_key, aligned)
+        return aligned
 
     def _close_list_is_pinned(self) -> bool:
         return session_phase(now_riyadh()) not in {"preopen", "open", "auction"}
@@ -1804,7 +1878,12 @@ class TickChartFeed:
             else:
                 cached = self._eod_reco_cache
                 rows = list(cached[1]) if cached else None
-        return None if rows is None else keep_long_recommendations(rows)
+        if rows is None:
+            return None
+        kept = keep_long_recommendations(rows)
+        if live:
+            return kept
+        return self._align_saved_closes(kept, "")
 
     def recommendations_stale(self, *, live: bool) -> bool:
         if not live:
@@ -2332,13 +2411,14 @@ class TickChartFeed:
             if in_session:
                 last = live.get("last_price") or self._quotes.display_price(symbol) or ranked_price
             else:
-                last = self._quotes.display_price(symbol)
+                last = self._quotes.official_close(symbol) or self._quotes.display_price(symbol)
                 bars_for_day = history.get(symbol) or []
                 close_day = str(stored.get("session_date") or "")[:10]
                 if len(close_day) < 10 and bars_for_day:
                     close_day = str(bars_for_day[-1].get("date") or "")[:10]
                 stale_close = len(close_day) >= 10 and close_day < completed_day
-                if ranked_price and (last is None or stale_close):
+                # A ranking print may fill a missing close. It must not replace the official close.
+                if last is None and ranked_price and stale_close:
                     last = ranked_price
                 elif not last:
                     last = ranked_price

@@ -149,6 +149,7 @@ export function reconcileFollowed(
   remoteRemoved: Set<string> = new Set(),
 ): { companies: RadarCompany[]; removed: Set<string>; pendingAdd: Set<string>; pendingDelete: Set<string> } {
   const remoteSymbols = new Set(remote.map((item) => item.symbol));
+  const localSymbols = new Set(local.map((item) => item.symbol));
   const nextRemoved = new Set(removed);
   const nextAdd = new Set(pendingAdd);
   const nextDelete = new Set(pendingDelete);
@@ -158,7 +159,14 @@ export function reconcileFollowed(
     nextDelete.delete(symbol);
   }
   for (const symbol of remoteRemoved) {
-    if (nextAdd.has(symbol)) continue;
+    if (nextAdd.has(symbol) || nextDelete.has(symbol)) continue;
+    // A server tombstone does not drop a name that is still on this screen.
+    // Only the delete button records the removal on this device.
+    if (localSymbols.has(symbol)) {
+      nextRemoved.delete(symbol);
+      nextAdd.add(symbol);
+      continue;
+    }
     nextRemoved.add(symbol);
   }
 

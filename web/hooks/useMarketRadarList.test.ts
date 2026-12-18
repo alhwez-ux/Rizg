@@ -57,10 +57,24 @@ const deletedOnServer = reconcileFollowed(
 );
 assert.deepEqual(
   deletedOnServer.companies.map((item) => item.symbol),
+  ["1120", "2222"],
+);
+assert.equal(deletedOnServer.removed.has("1120"), false);
+assert.equal(deletedOnServer.pendingAdd.has("1120"), true);
+
+const absentTombstone = reconcileFollowed(
+  [kept("2222")],
+  [kept("2222")],
+  new Set(),
+  new Set(),
+  new Set(),
+  new Set(["1120"]),
+);
+assert.deepEqual(
+  absentTombstone.companies.map((item) => item.symbol),
   ["2222"],
 );
-assert.equal(deletedOnServer.removed.has("1120"), true);
-assert.equal(deletedOnServer.pendingAdd.has("1120"), false);
+assert.equal(absentTombstone.removed.has("1120"), true);
 
 const readded = reconcileFollowed(
   [kept("1120"), kept("2222")],

@@ -29,7 +29,7 @@ import {
 } from "@/lib/recommendations";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
-import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { tapeShownChange, useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
@@ -213,6 +213,16 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
         ? overlay.last_price != null && recommendationResolved(overlay, overlay.last_price)
         : recommendationResolved(overlay, overlay.close_price);
       if (resolved) continue;
+      if (!sessionLive && last != null && Math.abs(last - row.close_price) >= 0.005) {
+        const change = tapeShownChange(key);
+        next.push({
+          ...overlay,
+          close_price: last,
+          last_price: last,
+          change_percent: change ?? overlay.change_percent,
+        });
+        continue;
+      }
       next.push(overlay);
     }
     return next;

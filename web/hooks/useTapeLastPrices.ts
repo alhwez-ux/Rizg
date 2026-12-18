@@ -8,6 +8,7 @@ import { sessionPollMs } from "@/lib/sessionPoll";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 
 const radarPrices = new Map<string, number>();
+const tapeChanges = new Map<string, number>();
 const radarListeners = new Set<() => void>();
 
 export function publishRadarShownPrice(symbol: string, price: number | null | undefined) {
@@ -20,6 +21,10 @@ export function publishRadarShownPrice(symbol: string, price: number | null | un
 
 export function radarShownPrice(symbol: string): number | undefined {
   return radarPrices.get(symbol.trim().toUpperCase());
+}
+
+export function tapeShownChange(symbol: string): number | undefined {
+  return tapeChanges.get(symbol.trim().toUpperCase());
 }
 
 export function clearRadarShownPrice(symbol: string) {
@@ -62,11 +67,13 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
         const batch = new Map<string, number>();
         for (const item of payload.data) {
           if (!item || typeof item !== "object") continue;
-          const row = item as { symbol?: unknown; last_price?: unknown; price?: unknown };
+          const row = item as { symbol?: unknown; last_price?: unknown; price?: unknown; price_change_pct?: unknown };
           const symbol = String(row.symbol || "").trim().toUpperCase();
           const price = Number(row.last_price ?? row.price);
           if (!wantedRef.current.has(symbol) || !Number.isFinite(price) || price <= 0) continue;
           batch.set(symbol, price);
+          const change = Number(row.price_change_pct);
+          if (Number.isFinite(change)) tapeChanges.set(symbol, change);
         }
         if (batch.size === 0) return;
         setLive((prev) => {

@@ -20,13 +20,17 @@ function visiblePins(rows: DiscoverPin[], filter: ShariahFilter): DiscoverPin[] 
   );
 }
 
-function flowSizeClass(label: ReturnType<typeof discoverFlowSize>): string {
-  if (label === "سيولة كبيرة") return "border-emerald-400/40 bg-emerald-500/15 text-emerald-100";
+function flowSizeClass(label: ReturnType<typeof discoverFlowSize>, side: "buy" | "sell"): string {
+  if (label === "سيولة كبيرة") {
+    return side === "sell"
+      ? "border-rose-400/40 bg-rose-500/15 text-rose-100"
+      : "border-emerald-400/40 bg-emerald-500/15 text-emerald-100";
+  }
   if (label === "سيولة متوسطة") return "border-amber-300/40 bg-amber-400/15 text-amber-100";
   return "border-zinc-500/40 bg-zinc-500/10 text-zinc-200";
 }
 
-function DiscoverList({ title, rows }: { title: string; rows: DiscoverPin[] }) {
+function DiscoverList({ title, rows, side }: { title: string; rows: DiscoverPin[]; side: "buy" | "sell" }) {
   const [sizeSort, setSizeSort] = useState<"asc" | "desc" | null>(null);
   const ordered = orderDiscoverPinsByFlowSize(rows, sizeSort);
   const mark = sizeSort === "desc" ? "↓" : sizeSort === "asc" ? "↑" : "↕";
@@ -71,7 +75,7 @@ function DiscoverList({ title, rows }: { title: string; rows: DiscoverPin[] }) {
                   <span
                     data-flow-size={size}
                     title={ar.discoverFlowSize}
-                    className={`inline-flex items-center justify-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold leading-none ${flowSizeClass(size)}`}
+                    className={`inline-flex items-center justify-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold leading-none ${flowSizeClass(size, side)}`}
                   >
                     {size}
                   </span>
@@ -137,8 +141,8 @@ export function MarketDiscoverCard({
         <p className="mx-auto mt-2 max-w-xl text-xs leading-6 text-zinc-400">{ar.discoverHint}</p>
       </header>
       <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
-        <DiscoverList title={ar.discoverBuy} rows={buyRows} />
-        <DiscoverList title={ar.discoverSell} rows={sellRows} />
+        <DiscoverList title={ar.discoverBuy} rows={buyRows} side="buy" />
+        <DiscoverList title={ar.discoverSell} rows={sellRows} side="sell" />
       </div>
       {showOpening ? (
         <OpeningBreakoutStrip payload={openingPayload} loading={openingLoading} error={openingError} shariahFilter={shariahFilter} />

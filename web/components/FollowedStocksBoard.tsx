@@ -617,6 +617,7 @@ export function FollowedStocksBoard({
     <section
       className="min-w-0 max-w-full space-y-3 overflow-x-hidden text-start"
       data-followed-board
+      data-followed-screen="single"
       data-board={mobileColumns}
       data-grid={gridLines ? "on" : "off"}
       onPointerDown={notePointer}

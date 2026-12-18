@@ -540,6 +540,68 @@ def test_overlay_replaces_a_print_sized_volume_with_the_session_close() -> None:
     assert bare[0]["volume"] is None
 
 
+def test_saved_close_recommendation_uses_the_official_close(tmp_path: Path, monkeypatch) -> None:
+    moment = datetime(2026, 12, 18, 16, 0, tzinfo=_RIYADH)
+    monkeypatch.setattr("app.services.tickchart_integration.now_riyadh", lambda: moment)
+    monkeypatch.setattr("app.services.tickchart_integration.session_phase", lambda moment=None: "closed")
+    monkeypatch.setattr("app.services.last_quotes.now_riyadh", lambda: moment)
+    monkeypatch.setattr("app.services.last_quotes.latest_completed_session", lambda moment=None: date(2026, 12, 17))
+    quotes = LastQuoteBook(tmp_path / "tape.json")
+    quotes.apply_closes(
+        [
+            {
+                "symbol": "1325",
+                "last_price": 3.21,
+                "session_date": date(2026, 12, 16),
+                "volume": 1_000,
+                "prev_close": 2.92,
+                "change_percent": 9.93,
+            }
+        ]
+    )
+    quotes.merge_history(
+        [
+            {"symbol": "1325", "date": "2026-12-16", "close": 2.95, "volume": 1_000},
+            {"symbol": "1325", "date": "2026-12-17", "close": 2.95, "volume": 4_157_766},
+        ]
+    )
+    settings = Settings(
+        _env_file=None,
+        tickchart_enabled=True,
+        tickchart_autosync_enabled=False,
+        tickchart_api_key="",
+        sahmk_api_key="",
+        enable_mock_feed=False,
+    )
+    feed = TickChartFeed(LiquidityRadarEngine(), _Broadcaster(), settings, quotes=quotes)
+    feed._eod_reco_cache = (
+        "2026-12-18:closed",
+        [
+            {
+                "symbol": "1325",
+                "name": "حديد وطني",
+                "close_price": 3.21,
+                "last_price": 3.21,
+                "entry_price": "3.21",
+                "target_price": "3.27",
+                "stop_loss": "3.17",
+                "change_percent": 9.93,
+                "signal_type": "الأكثر تجميعاً",
+                "signal_kind": "bounce",
+                "confidence": "60%",
+                "confidence_score": 60,
+                "entry_rule": "close_session",
+            }
+        ],
+    )
+    rows = feed.cached_recommendations(live=False)
+    assert rows is not None and len(rows) == 1
+    assert rows[0]["close_price"] == 2.95
+    assert rows[0]["entry_price"] == "2.95"
+    assert rows[0]["change_percent"] == 0
+    assert feed._quotes.official_close("1325") == 2.95
+
+
 def test_one_symbol_does_not_wait_behind_the_market_fetch() -> None:
     assert _FETCH_LOCK.acquire(blocking=False)
     try:

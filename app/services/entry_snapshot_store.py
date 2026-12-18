@@ -91,6 +91,38 @@ class EntrySnapshotStore:
             self._save()
             return dict(row)
 
+    def replace_levels(
+        self,
+        *,
+        symbol: str,
+        scan_mode: str,
+        session_date: str,
+        entry_price: Any,
+        target_price: Any,
+        stop_loss: Any,
+    ) -> None:
+        """Rewrite a lock that was built from a close later replaced by the official close."""
+
+        ticker = str(symbol or "").strip().upper()
+        mode = str(scan_mode or "live").strip() or "live"
+        day = str(session_date or "").strip()
+        entry = _positive(entry_price)
+        target = _positive(target_price)
+        stop = _positive(stop_loss)
+        if not ticker or not day or entry is None or not is_valid_long_plan(entry, target, stop):
+            return
+        token = _key(mode, day, ticker)
+        with self._guard:
+            row = self._rows.get(token)
+            if not row:
+                return
+            row["entry_price"] = round(entry, 4)
+            row["target_price"] = round(float(target), 4)
+            row["stop_loss"] = round(float(stop), 4)
+            row["status"] = "open"
+            row.pop("completed_at", None)
+            self._save()
+
     def complete(self, *, symbol: str, scan_mode: str, session_date: str) -> None:
         ticker = str(symbol or "").strip().upper()
         mode = str(scan_mode or "live").strip() or "live"

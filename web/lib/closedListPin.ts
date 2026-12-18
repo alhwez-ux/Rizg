@@ -57,6 +57,42 @@ function clearStored(section: string, day: string, filter: string): void {
   }
 }
 
+const CLOSE_PRICE_FIELDS = ["close_price", "last_price", "change_percent", "entry_price", "target_price", "stop_loss"] as const;
+
+/** Keep the pinned names, and copy a corrected close onto the same symbol. */
+function refreshClosePrices<T extends { symbol: string }>(
+  section: string,
+  day: string,
+  filter: string,
+  saved: T[],
+  incoming: T[],
+): T[] {
+  if (incoming.length === 0) return saved;
+  const bySymbol = new Map(incoming.map((row) => [row.symbol.trim().toUpperCase(), row]));
+  let changed = false;
+  const next = saved.map((row) => {
+    const fresh = bySymbol.get(row.symbol.trim().toUpperCase());
+    if (!fresh) return row;
+    const current = row as T & Record<string, unknown>;
+    const update = fresh as T & Record<string, unknown>;
+    const patch: Record<string, unknown> = {};
+    let rowChanged = false;
+    for (const field of CLOSE_PRICE_FIELDS) {
+      if (update[field] === undefined || update[field] === current[field]) continue;
+      patch[field] = update[field];
+      rowChanged = true;
+    }
+    const merged = { ...current, ...patch };
+    if (!rowChanged) return row;
+    changed = true;
+    return merged as T;
+  });
+  if (!changed) return saved;
+  memory.set(pinId(section, filter), { day, filter, rows: next });
+  writeStored(section, day, filter, next);
+  return next;
+}
+
 function savedRows<T extends { symbol: string }>(section: string, day: string, filter: string): T[] | null {
   const current = memory.get(pinId(section, filter)) as PinRecord<T> | undefined;
   if (current && current.day === day && current.filter === filter && current.rows.length > 0) return current.rows;
@@ -89,7 +125,10 @@ export function holdClosedRows<T extends { symbol: string }>(
     return incoming;
   }
   const saved = savedRows<T>(section, options.day, filter);
-  if (saved) return saved;
+  if (saved) {
+    if (section === "close-recommendations") return refreshClosePrices(section, options.day, filter, saved, incoming);
+    return saved;
+  }
   if (incoming.length === 0) return incoming;
   memory.set(id, { day: options.day, filter, rows: incoming });
   writeStored(section, options.day, filter, incoming);
