@@ -1001,7 +1001,14 @@ function DashboardShell() {
             />
           </PanelBoundary>
         ) : null}
-        {!watchOpen && focus === "recovery" && visible.toolRecovery ? <PanelBoundary><RecoveryCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} /></PanelBoundary> : null}
+        {!watchOpen && focus === "recovery" && visible.toolRecovery ? (
+          <PanelBoundary>
+            <div className="grid min-w-0 gap-4 overflow-x-hidden">
+              <RecoveryCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
+              {visible.toolPurify ? <PurificationCard shariahFilter={shariahFilter} /> : null}
+            </div>
+          </PanelBoundary>
+        ) : null}
         {!watchOpen && focus === "purify" && visible.toolPurify ? <PanelBoundary><PurificationCard shariahFilter={shariahFilter} /></PanelBoundary> : null}
         {!watchOpen && focus === "todayAlerts" ? <PanelBoundary><TodayAlertsCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} /></PanelBoundary> : null}
         {!watchOpen && focus === "advisor" && visible.toolAdvisor ? (

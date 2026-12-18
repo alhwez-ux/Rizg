@@ -1,15 +1,43 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { useAmdRadar } from "@/hooks/useAmdRadar";
+import { useBosQuality } from "@/hooks/useBosQuality";
+import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useFastRebound } from "@/hooks/useFastRebound";
+import { useFvgRadar } from "@/hooks/useFvgRadar";
+import { useReversalRadar } from "@/hooks/useReversalRadar";
+import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
+import { guidanceBadgeClass, type FollowedGuidance } from "@/lib/followedGuidance";
+import { listedNameFor } from "@/lib/listedCompanies";
 import { formatMoney, formatPercent, formatPrice } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
-import { listedNameFor, searchListedCompanies, type ListedCompany } from "@/lib/listedCompanies";
-import { type RecoveryAllocation } from "@/lib/recovery";
-import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
-import { useRecoveryPlan } from "@/hooks/useRecoveryPlan";
+import { emptyBook, readStoredBook, roundRiyal, type PaperBook, type PaperPosition } from "@/lib/paperPortfolio";
+import { portfolioLossGap, recoveryAlternatives, recoveryPercentValue, recoveryTargetAmount, type RecoveryAlternative } from "@/lib/recoveryAlternatives";
+import { parseLiquidityBook, type LiquidityPrint } from "@/lib/rizgStrategy";
+import { sessionPollMs } from "@/lib/sessionPoll";
+import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { isFundName } from "@/lib/purification";
+import { holdingPnl } from "@/lib/targetNotice";
+import { isPostCloseSession } from "@/lib/tasiClock";
+
+const GUIDANCE = new Set<string>(["دخول آمن", "دخول حذر", "مراقبة", "خروج حذر", "خروج كلي"]);
+
+interface LosingHolding {
+  symbol: string;
+  name: string;
+  qty: number;
+  entry: number;
+  price: number;
+  loss: number;
+  pnlPct: number | null;
+  marketValue: number;
+  cost: number;
+}
 
 function PlanPrices({ entry, target, stop }: { entry: number; target: number; stop: number }) {
   return (
@@ -27,26 +55,30 @@ function PlanPrices({ entry, target, stop }: { entry: number; target: number; st
   );
 }
 
-function AllocationCard({
+function AlternativeCard({
   row,
   onOpen,
 }: {
-  row: RecoveryAllocation;
+  row: RecoveryAlternative;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
+  const guidance = row.guidance && GUIDANCE.has(row.guidance) ? (row.guidance as FollowedGuidance) : null;
   return (
     <button
       type="button"
       onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-      className="w-full rounded-2xl border border-cyan-500/20 bg-zinc-950/50 p-4 text-center transition hover:border-cyan-400/40"
+      className="w-full min-w-0 rounded-2xl border border-cyan-500/20 bg-zinc-950/50 p-4 text-center transition hover:border-cyan-400/40"
     >
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <span className="font-bold text-zinc-50">{row.name}</span>
+        <span className="break-words font-bold text-zinc-50">{row.name}</span>
         <span className="font-mono text-xs text-zinc-400" dir="ltr">
           {row.symbol}
         </span>
       </div>
       <div className="mt-2 flex flex-wrap justify-center gap-1">
+        {guidance ? (
+          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${guidanceBadgeClass(guidance)}`}>{guidance}</span>
+        ) : null}
         {row.tags.map((tag) => (
           <span
             key={tag}
@@ -56,14 +88,63 @@ function AllocationCard({
           </span>
         ))}
       </div>
-      <p className="mt-3 font-mono text-sm text-cyan-100" dir="ltr">
-        {formatMoney(row.allocation)} · {row.shares} {ar.recoveryShares}
-      </p>
-      <div className="mt-2">
+      <div className="mt-3">
         <PlanPrices entry={row.entry} target={row.target} stop={row.stop} />
+        <p className="mt-1 font-mono text-xs text-zinc-400" dir="ltr">
+          {ar.recoveryUpside} {Number.isFinite(row.target - row.entry) ? formatPrice(row.target - row.entry) : "—"}
+          {" · "}
+          {ar.recoveryStopGap} {Number.isFinite(row.entry - row.stop) ? formatPrice(row.entry - row.stop) : "—"}
+        </p>
       </div>
+      <p className="mt-3 text-xs text-zinc-300">
+        {ar.recoverySizedCover}
+        <span className="mt-1 block font-mono text-sm text-cyan-100" dir="ltr">
+          {Number.isFinite(row.allocation) ? formatMoney(row.allocation) : "—"} · {Number.isFinite(row.shares) ? row.shares : "—"} {ar.recoveryShares}
+        </span>
+      </p>
     </button>
   );
+}
+
+function losingHoldings(positions: PaperPosition[], marks: ReadonlyMap<string, number>, filter: ShariahFilter): LosingHolding[] {
+  const seen = new Set<string>();
+  const rows: LosingHolding[] = [];
+  for (const item of positions) {
+    const symbol = item.symbol.trim().toUpperCase();
+    if (seen.has(symbol)) continue;
+    seen.add(symbol);
+    const name = listedNameFor(symbol) || item.name || symbol;
+    if (!/^\d{4}$/.test(symbol)) continue;
+    if (isUnlistedSymbol(symbol) || isBlockedSymbol(symbol, null, name) || isDebtInstrument(symbol, name) || isFundName(name)) continue;
+    if (!passesShariahFilter(symbol, filter)) continue;
+    const mark = marks.get(symbol);
+    const pnl = holdingPnl(positions, symbol, mark);
+    const loss = portfolioLossGap(positions, symbol, mark);
+    if (!(loss > 0) || pnl.amount == null) continue;
+    let qty = 0;
+    let cost = 0;
+    for (const lot of positions) {
+      if (lot.symbol.trim().toUpperCase() !== symbol) continue;
+      if (!(lot.qty > 0) || !(lot.entryPrice > 0)) continue;
+      qty += lot.qty;
+      cost += lot.qty * lot.entryPrice;
+    }
+    if (!(qty > 0) || !(cost > 0)) continue;
+    const entry = cost / qty;
+    const price = mark != null && mark > 0 ? mark : entry;
+    rows.push({
+      symbol,
+      name,
+      qty,
+      entry,
+      price,
+      loss,
+      pnlPct: pnl.percent,
+      marketValue: roundRiyal(price * qty),
+      cost: roundRiyal(cost),
+    });
+  }
+  return rows;
 }
 
 export function RecoveryCard({
@@ -73,274 +154,268 @@ export function RecoveryCard({
   shariahFilter?: ShariahFilter;
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
-  const { payload, error, loading, calculate } = useRecoveryPlan();
-  const [symbol, setSymbol] = useState("");
-  const [quantity, setQuantity] = useState("");
-  const [avgPrice, setAvgPrice] = useState("");
-  const [suggestions, setSuggestions] = useState<ListedCompany[]>([]);
+  const { isConnected } = useConnectionGuard();
+  const [book, setBook] = useState<PaperBook>(emptyBook);
+  const [selected, setSelected] = useState("");
+  const [candidateFilter, setCandidateFilter] = useState<ShariahFilter>("pure");
+  const [recoveryPercent, setRecoveryPercent] = useState(100);
+  const [customPercent, setCustomPercent] = useState("");
+  const [liquidity, setLiquidity] = useState<Map<string, LiquidityPrint>>(new Map());
+  const [pinnedLiquidity, setPinnedLiquidity] = useState<Map<string, LiquidityPrint> | null>(null);
 
-  const visible = useMemo(() => {
-    const rows = payload?.data ?? [];
-    return rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter));
-  }, [payload, shariahFilter]);
+  useEffect(() => {
+    const refresh = () => setBook(readStoredBook());
+    refresh();
+    window.addEventListener("storage", refresh);
+    const timer = window.setInterval(refresh, 8_000);
+    return () => {
+      window.removeEventListener("storage", refresh);
+      window.clearInterval(timer);
+    };
+  }, []);
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    const ticker = symbol.trim().toUpperCase();
-    const qty = Number(quantity);
-    const avg = Number(avgPrice);
-    if (!/^\d{4}$/.test(ticker) || !(qty > 0) || !(avg > 0)) return;
-    try {
-      await calculate({ symbol: ticker, quantity: qty, avg_price: avg });
-    } catch {
-      /* error state is set by the hook */
+  const symbols = useMemo(
+    () => [...new Set(book.positions.map((item) => item.symbol.trim().toUpperCase()).filter((symbol) => /^\d{4}$/.test(symbol)))],
+    [book.positions],
+  );
+  const marks = useTapeLastPrices(symbols);
+  const losers = useMemo(() => losingHoldings(book.positions, marks, shariahFilter), [book.positions, marks, shariahFilter]);
+  const holding = losers.find((row) => row.symbol === selected) ?? losers[0] ?? null;
+
+  useEffect(() => {
+    if (!holding) {
+      if (selected) setSelected("");
+      return;
     }
-  }
+    if (selected !== holding.symbol) setSelected(holding.symbol);
+  }, [holding, selected]);
 
-  const position = payload?.position ?? null;
-  const loss = Boolean(position?.in_loss);
+  const scansOn = Boolean(holding) && isConnected;
+  const bos = useBosQuality(scansOn);
+  const fvg = useFvgRadar(scansOn);
+  const amd = useAmdRadar(scansOn);
+  const rebound = useFastRebound(scansOn);
+  const reversal = useReversalRadar(scansOn);
+  const liquidityBook = pinnedLiquidity ?? liquidity;
+
+  useEffect(() => {
+    if (!scansOn) return;
+    let alive = true;
+    let timer = 0;
+    const pull = async () => {
+      try {
+        const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
+        if (!response.ok) return;
+        const payload = await response.json().catch(() => null);
+        if (!alive || !payload) return;
+        const nextBook = parseLiquidityBook(payload);
+        if (isPostCloseSession()) {
+          setPinnedLiquidity((current) => (current && current.size > 0 ? current : nextBook.size > 0 ? nextBook : current));
+          return;
+        }
+        setPinnedLiquidity(null);
+        setLiquidity(nextBook);
+      } catch {
+        /* a missing tape must not clear a plan already built from structure */
+      } finally {
+        if (alive) timer = window.setTimeout(pull, sessionPollMs(60_000));
+      }
+    };
+    void pull();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [scansOn]);
+
+  const activeCandidateFilter: ShariahFilter = shariahFilter === "pure" ? "pure" : candidateFilter;
+  const targetAmount = holding ? recoveryTargetAmount(holding.loss, recoveryPercent) : 0;
+
+  const alternatives = useMemo(() => {
+    if (!holding) return [];
+    return recoveryAlternatives({
+      loss: holding.loss,
+      excludeSymbol: holding.symbol,
+      filter: activeCandidateFilter,
+      recoveryPercent,
+      strategy: { bos: bos.rows, fvg: fvg.rows, amd: amd.rows, liquidity: liquidityBook },
+      rebound: rebound.rows,
+      reversal: reversal.rows,
+    });
+  }, [activeCandidateFilter, amd.rows, bos.rows, fvg.rows, holding, liquidityBook, rebound.rows, recoveryPercent, reversal.rows]);
+
+  const loading = Boolean(holding) && alternatives.length === 0 && (bos.loading || fvg.loading || amd.loading || rebound.loading || reversal.loading);
+  const scanError = alternatives.length === 0 ? bos.error || fvg.error || amd.error || rebound.error || reversal.error : null;
 
   return (
-    <section className="rounded-2xl border border-cyan-500/25 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
+    <section className="overflow-x-hidden rounded-2xl border border-cyan-500/25 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
       <div className="mb-5 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{ar.recoveryTitle}</h2>
         <p className="mt-1 text-xs text-zinc-400">{ar.recoveryHint}</p>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-100">
+            {activeCandidateFilter === "pure" ? ar.cataloguePure : ar.catalogueAll}
+          </span>
+          <div role="group" aria-label={ar.recoveryCandidateFilter} className="flex min-w-0 max-w-full flex-wrap items-center justify-center gap-1">
+            <button
+              type="button"
+              onClick={() => setCandidateFilter("pure")}
+              className={`min-h-11 rounded-xl border px-3 text-sm ${
+                activeCandidateFilter === "pure" ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-50" : "border-zinc-800 bg-zinc-900 text-zinc-200"
+              }`}
+            >
+              {ar.cataloguePure}
+            </button>
+            {shariahFilter === "pure" ? null : (
+              <button
+                type="button"
+                onClick={() => setCandidateFilter("all")}
+                className={`min-h-11 rounded-xl border px-3 text-sm ${
+                  activeCandidateFilter === "all" ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-50" : "border-zinc-800 bg-zinc-900 text-zinc-200"
+                }`}
+              >
+                {ar.catalogueAll}
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
-      <form onSubmit={onSubmit} className="mx-auto grid max-w-3xl gap-3 sm:grid-cols-4">
-        <div className="relative sm:col-span-2">
-          <label className="mb-1 block text-[11px] text-zinc-500">{ar.recoverySymbol}</label>
-          <input
-            value={symbol}
-            onChange={(event) => {
-              const next = event.target.value;
-              setSymbol(next);
-              setSuggestions(searchListedCompanies(next, 6));
-            }}
-            placeholder={ar.tickchartSymbolPlaceholder}
-            autoComplete="off"
-            className="min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none ring-cyan-500/40 placeholder:text-zinc-500 focus:ring-2"
-          />
-          {suggestions.length ? (
-            <ul className="absolute z-20 mt-1 max-h-52 w-full overflow-auto rounded-xl border border-zinc-800 bg-zinc-950 py-1 text-start shadow-lg">
-              {suggestions.map((item) => (
-                <li key={item.symbol}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSymbol(item.symbol);
-                      setSuggestions([]);
-                    }}
-                    className="flex w-full items-center justify-between gap-3 px-3 py-2 text-sm text-zinc-200 hover:bg-cyan-500/15"
-                  >
-                    <span>{item.name}</span>
-                    <span className="font-mono text-xs text-zinc-500" dir="ltr">
-                      {item.symbol}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+      {losers.length ? (
+        <div className="mx-auto flex max-w-3xl flex-wrap justify-center gap-2">
+          <p className="w-full text-[11px] text-zinc-500">{ar.recoveryPick}</p>
+          {losers.map((row) => (
+            <button
+              key={row.symbol}
+              type="button"
+              onClick={() => setSelected(row.symbol)}
+              className={`min-h-11 rounded-xl border px-3 text-sm ${
+                holding?.symbol === row.symbol
+                  ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-50"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200"
+              }`}
+            >
+              <span className="break-words">{row.name}</span>{" "}
+              <span className="font-mono text-xs text-zinc-400" dir="ltr">
+                {row.symbol}
+              </span>
+            </button>
+          ))}
         </div>
-        <div>
-          <label className="mb-1 block text-[11px] text-zinc-500">{ar.recoveryQty}</label>
-          <input
-            value={quantity}
-            onChange={(event) => setQuantity(event.target.value)}
-            inputMode="decimal"
-            className="min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 font-mono text-sm text-zinc-100 outline-none ring-cyan-500/40 focus:ring-2"
-            dir="ltr"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-[11px] text-zinc-500">{ar.recoveryAvg}</label>
-          <input
-            value={avgPrice}
-            onChange={(event) => setAvgPrice(event.target.value)}
-            inputMode="decimal"
-            className="min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 font-mono text-sm text-zinc-100 outline-none ring-cyan-500/40 focus:ring-2"
-            dir="ltr"
-          />
-        </div>
-        <div className="sm:col-span-4">
-          <button
-            type="submit"
-            disabled={loading}
-            className="min-h-11 rounded-xl bg-cyan-600 px-6 text-sm font-bold text-white transition hover:bg-cyan-500 disabled:opacity-50"
-          >
-            {loading ? ar.recoveryLoading : ar.recoverySubmit}
-          </button>
-        </div>
-      </form>
+      ) : (
+        <p className="mt-2 text-sm text-zinc-500">{ar.recoveryNoBook}</p>
+      )}
 
-      {error ? (
-        <p className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
+      {scanError ? (
+        <p className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{scanError}</p>
       ) : null}
 
-      {position ? (
+      <div className="mt-4">
+        <p className="text-[11px] text-zinc-500">{ar.recoveryPercentLabel}</p>
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+          {[50, 100].map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => {
+                setRecoveryPercent(preset);
+                setCustomPercent("");
+              }}
+              className={`min-h-11 rounded-xl border px-3 text-sm ${
+                recoveryPercent === preset && customPercent === ""
+                  ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-50"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200"
+              }`}
+            >
+              {preset}%
+            </button>
+          ))}
+          <label className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-200">
+            <span>{ar.recoveryPercentCustom}</span>
+            <input
+              value={customPercent}
+              onChange={(event) => {
+                const next = event.target.value;
+                setCustomPercent(next);
+                if (next.trim()) setRecoveryPercent(recoveryPercentValue(next));
+              }}
+              inputMode="decimal"
+              aria-label={ar.recoveryPercentCustom}
+              className="w-16 bg-transparent text-center font-mono text-sm text-zinc-100 outline-none"
+              dir="ltr"
+            />
+          </label>
+        </div>
+        <p className="mt-3 text-xs text-zinc-400">
+          {ar.recoveryTargetAmount}
+          <span className="mt-1 block font-mono text-lg text-cyan-100" dir="ltr">
+            {holding && Number.isFinite(targetAmount) ? formatMoney(targetAmount) : "—"}
+          </span>
+        </p>
+      </div>
+
+      {holding ? (
         <>
           <div className="mt-6 grid gap-3 sm:grid-cols-3">
             <div className="rounded-2xl border border-zinc-800 bg-zinc-950/40 p-4">
               <p className="text-[11px] text-zinc-500">{ar.recoveryLast}</p>
               <p className="mt-1 font-mono text-lg text-zinc-50" dir="ltr">
-                {formatPrice(position.last_price)}
+                {formatPrice(holding.price)}
               </p>
               <p className="mt-1 text-xs text-zinc-400">
-                {position.name || listedNameFor(position.symbol)} ·{" "}
+                {holding.name} ·{" "}
                 <span className="font-mono" dir="ltr">
-                  {position.symbol}
+                  {holding.symbol}
                 </span>
               </p>
             </div>
-            <div
-              className={`rounded-2xl border p-4 ${
-                loss ? "border-rose-500/30 bg-rose-500/10" : "border-emerald-500/30 bg-emerald-500/10"
-              }`}
-            >
-              <p className="text-[11px] text-zinc-500">{ar.recoveryPnl}</p>
-              <p className={`mt-1 font-mono text-lg ${signedClass(position.unrealized_pnl)}`} dir="ltr">
-                {formatMoney(position.unrealized_pnl)}
+            <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4">
+              <p className="text-[11px] text-zinc-500">{ar.recoveryLossGap}</p>
+              <p className={`mt-1 font-mono text-lg ${signedClass(-holding.loss)}`} dir="ltr">
+                {formatMoney(-holding.loss)}
               </p>
-              <p className={`mt-1 font-mono text-sm ${signedClass(position.pnl_pct)}`} dir="ltr">
-                {formatPercent(position.pnl_pct)}
+              <p className={`mt-1 font-mono text-sm ${signedClass(holding.pnlPct ?? 0)}`} dir="ltr">
+                {holding.pnlPct == null ? "—" : formatPercent(holding.pnlPct)}
               </p>
             </div>
             <div className="rounded-2xl border border-zinc-800 bg-zinc-950/40 p-4">
               <p className="text-[11px] text-zinc-500">{ar.recoveryValue}</p>
               <p className="mt-1 font-mono text-lg text-zinc-50" dir="ltr">
-                {formatMoney(position.market_value)}
+                {formatMoney(holding.marketValue)}
               </p>
               <p className="mt-1 text-xs text-zinc-500">
                 {ar.recoveryCost}{" "}
                 <span className="font-mono" dir="ltr">
-                  {formatMoney(position.cost_basis)}
+                  {formatMoney(holding.cost)}
                 </span>
               </p>
             </div>
           </div>
 
-          <p className="mt-4 rounded-xl border border-cyan-500/20 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100">
-            {payload?.stance_label}
-          </p>
+          <p className="mt-4 rounded-xl border border-cyan-500/20 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100">{ar.recoveryNoAverage}</p>
 
-          {payload?.averaging ? (
-            <div className="mt-4 rounded-2xl border border-indigo-500/25 bg-indigo-500/10 p-4">
-              <h3 className="text-sm font-bold text-indigo-100">{ar.recoveryAverageTitle}</h3>
-              <p className="mt-1 text-xs text-zinc-400">{payload.averaging.reason}</p>
-              <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                <p className="text-xs text-zinc-300">
-                  {ar.recoveryExtraQty}:{" "}
-                  <span className="font-mono" dir="ltr">
-                    {payload.averaging.extra_quantity}
-                  </span>
-                </p>
-                <p className="text-xs text-zinc-300">
-                  {ar.recoveryNewAvg}:{" "}
-                  <span className="font-mono" dir="ltr">
-                    {formatPrice(payload.averaging.new_avg_price)}
-                  </span>
-                </p>
-                <PlanPrices
-                  entry={payload.averaging.entry}
-                  target={payload.averaging.target}
-                  stop={payload.averaging.stop}
-                />
-              </div>
-            </div>
-          ) : null}
-
-          {visible.length ? (
+          {alternatives.length ? (
             <div className="mt-6">
-              <div className="mb-3 flex flex-wrap items-center justify-center gap-3 text-xs text-zinc-400">
-                <span>
-                  {ar.recoveryBudget}:{" "}
-                  <span className="font-mono text-cyan-100" dir="ltr">
-                    {formatMoney(payload?.rotation_budget ?? 0)}
-                  </span>
-                </span>
-                <span>
-                  {ar.recoveryCover}:{" "}
-                  <span className={`font-mono ${signedClass(payload?.expected_recovery ?? 0)}`} dir="ltr">
-                    {formatMoney(payload?.expected_recovery ?? 0)}
-                  </span>
-                  {" · "}
-                  <span className={`font-mono ${signedClass(payload?.cover_pct ?? 0)}`} dir="ltr">
-                    {(payload?.cover_pct ?? 0).toFixed(0)}%
-                  </span>
-                </span>
-              </div>
               <h3 className="mb-3 text-sm font-bold text-zinc-100">{ar.recoveryAllocTitle}</h3>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:hidden">
-                {visible.map((row) => (
-                  <AllocationCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {alternatives.map((row) => (
+                  <AlternativeCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
                 ))}
               </div>
-              <div className="hidden overflow-x-auto lg:block">
-                <table className="w-full min-w-[960px] border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b border-zinc-800 text-xs text-zinc-500">
-                      <th className="p-3 font-medium">{ar.recoveryColCompany}</th>
-                      <th className="p-3 font-medium">{ar.recoveryColTag}</th>
-                      <th className="p-3 font-medium">{ar.recoveryColAlloc}</th>
-                      <th className="p-3 font-medium">{ar.recoveryColPlan}</th>
-                      <th className="p-3 font-medium">{ar.recoveryColGain}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-800/60">
-                    {visible.map((row) => (
-                      <tr
-                        key={row.symbol}
-                        className="cursor-pointer hover:bg-zinc-950/40"
-                        onClick={() => onOpenSymbol?.({ symbol: row.symbol, name: row.name })}
-                      >
-                        <td className="p-3 text-center">
-                          <span className="font-bold text-zinc-50">{row.name}</span>
-                          <p className="mt-0.5 font-mono text-[11px] text-zinc-400" dir="ltr">
-                            {row.symbol}
-                          </p>
-                        </td>
-                        <td className="p-3 text-center">
-                          <div className="flex flex-wrap justify-center gap-1">
-                            {row.tags.map((tag) => (
-                              <span
-                                key={tag}
-                                className="rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] text-cyan-100"
-                              >
-                                {tag}
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="p-3 text-center font-mono text-cyan-100" dir="ltr">
-                          {formatMoney(row.allocation)}
-                          <p className="text-[11px] text-zinc-500">
-                            {row.shares} · {row.weight_pct.toFixed(0)}%
-                          </p>
-                        </td>
-                        <td className="p-3 text-center">
-                          <PlanPrices entry={row.entry} target={row.target} stop={row.stop} />
-                        </td>
-                        <td className={`p-3 text-center font-mono ${signedClass(row.expected_gain)}`} dir="ltr">
-                          {formatMoney(row.expected_gain)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
             </div>
-          ) : payload && loss ? (
+          ) : loading ? (
+            <div className="mt-6">
+              <DataSkeleton kind="table" rows={3} />
+            </div>
+          ) : (
             <p className="mt-4 text-sm text-zinc-500">{ar.recoveryEmptyAlts}</p>
-          ) : null}
+          )}
         </>
-      ) : loading ? (
-        <div className="mt-6"><DataSkeleton kind="table" rows={3} /></div>
-      ) : (
+      ) : losers.length === 0 ? (
         <p className="mt-6 text-sm text-zinc-500">{ar.recoveryIdle}</p>
-      )}
+      ) : null}
 
-      <p className="mt-4 text-xs leading-relaxed text-zinc-500">{payload?.hint || ar.recoveryHint}</p>
+      <p className="mt-4 text-xs leading-relaxed text-zinc-500">{ar.recoveryHint}</p>
     </section>
   );
 }
