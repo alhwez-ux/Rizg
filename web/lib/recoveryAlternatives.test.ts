@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import type { FastReboundRow } from "./fastRebound";
-import { aggregateUnrealizedLoss, portfolioLossGap, recoveryAlternatives, recoveryLoss, recoveryPercentValue, recoveryTargetAmount, unrealizedLossView } from "./recoveryAlternatives";
+import { aggregateUnrealizedLoss, formatRecoverySar, freezeRecoveryPlan, portfolioLossGap, recoveryAlternatives, recoveryLoss, recoveryPercentValue, recoveryTargetAmount, sizeLot, unrealizedLossView } from "./recoveryAlternatives";
 import { roundRiyal } from "./paperPortfolio";
 
 function roundSum(values: number[]): number {
@@ -106,7 +106,7 @@ const reversal = {
 
 const emptyStrategy: StrategySources = { bos: [], fvg: [], amd: [] };
 const rows = recoveryAlternatives({
-  loss: 100,
+  loss: 300,
   excludeSymbol: "1120",
   filter: "all",
   strategy: emptyStrategy,
@@ -142,12 +142,20 @@ assert.equal(pureRows.some((row) => row.symbol === "2222" || row.symbol === "121
 const aramco = rows.find((row) => row.symbol === "2222");
 assert.equal(aramco?.guidance, "دخول حذر");
 assert.deepEqual(aramco?.tags, ["الارتداد السريع بعد التصحيح"]);
-assert.equal(aramco?.slice, 33.33);
-assert.equal(aramco?.shares, 17);
-assert.equal(aramco?.allocation, 425);
-assert.equal(aramco?.partialShares, 9);
+assert.equal(aramco?.slice, 100);
+assert.equal(aramco?.shares, 4);
+assert.equal(aramco?.allocation, 100);
+assert.equal(aramco?.partialShares, 2);
+assert.equal(aramco?.allocation, roundRiyal((aramco?.shares ?? 0) * (aramco?.entry ?? 0)));
+assert.equal((aramco?.allocation ?? 0) <= (aramco?.slice ?? 0), true);
 assert.equal(Number.isFinite(aramco?.slice) && Number.isFinite(aramco?.shares), true);
-assert.equal(roundSum(rows.map((row) => row.slice)), 100);
+assert.deepEqual(sizeLot(336.67, 2.95, 3.04), { shares: 114, allocation: 336.3, gain: 10.26 });
+assert.equal(sizeLot(336.67, 2.95, 3.04)?.shares, Math.floor(336.67 / 2.95));
+assert.equal(sizeLot(33.33, 50, 56), null);
+assert.equal(formatRecoverySar(336.3), "336.30 ر.س");
+assert.equal(formatRecoverySar(Number.NaN), "—");
+assert.equal(formatRecoverySar(Number.POSITIVE_INFINITY), "—");
+assert.equal(roundSum(rows.map((row) => row.slice)), 300);
 
 const liquidRows = recoveryAlternatives({
   loss: 100,
@@ -209,8 +217,13 @@ const halfOpen = recoveryAlternatives({
   reversal: [],
 });
 assert.equal(halfOpen[0]?.symbol, "1140");
-assert.equal(halfOpen[0]?.shares, 25);
-assert.equal(halfOpen[0]?.allocation, 625);
+assert.equal(halfOpen[0]?.shares, 2);
+assert.equal(halfOpen[0]?.allocation, 50);
 assert.equal(Number.isFinite(halfOpen[0]?.shares) && Number.isFinite(halfOpen[0]?.allocation), true);
+
+const locked = freezeRecoveryPlan(null, rows, 300);
+const drifted = rows.map((row) => ({ ...row, entry: row.entry + 1, shares: 99, allocation: 1 }));
+assert.equal(freezeRecoveryPlan(locked, drifted, 140).rows[0]?.entry, locked.rows[0]?.entry);
+assert.equal(freezeRecoveryPlan(locked, drifted, 140, true).rows[0]?.entry, drifted[0]?.entry);
 
 console.log("recovery alternatives ok");

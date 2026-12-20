@@ -290,7 +290,7 @@ export function recoveryAlternatives(input: {
   }
 
   const ranked = [...merged.values()]
-    .filter((seed) => sizeLot(targetLoss, seed.entry, seed.target))
+    .filter((seed) => seed.target > seed.entry && seed.entry > seed.stop && sizeLot(targetLoss, seed.entry, seed.target))
     .map((seed) => {
       const liquidity = liquidityReading(seed.symbol, input.strategy.liquidity);
       return { ...seed, liquidityTier: liquidity.tier, liquidityKnown: liquidity.known };
@@ -306,7 +306,7 @@ export function recoveryAlternatives(input: {
     const budget = slice > 0 && Number.isFinite(slice) ? slice : 0;
     const full = sizeLot(budget, seed.entry, seed.target);
     const partial = sizeLot(recoveryTargetAmount(budget, 50), seed.entry, seed.target);
-    if (!full || !partial) continue;
+    if (!full) continue;
     rows.push({
       symbol: seed.symbol,
       name: seed.name,
@@ -317,9 +317,9 @@ export function recoveryAlternatives(input: {
       stop: seed.stop,
       shares: full.shares,
       allocation: full.allocation,
-      partialShares: partial.shares,
-      partialAllocation: partial.allocation,
-      partialGain: partial.gain,
+      partialShares: partial?.shares ?? 0,
+      partialAllocation: partial?.allocation ?? 0,
+      partialGain: partial?.gain ?? 0,
       sector: seed.sector,
       liquidityTier: seed.liquidityTier,
       slice: budget,
@@ -400,18 +400,38 @@ function diversifySectors<T extends { symbol: string; sector: string }>(rows: T[
   return picked;
 }
 
-function sizeLot(loss: number, entry: number, target: number): { shares: number; allocation: number; gain: number } | null {
-  if (!(loss > 0) || !Number.isFinite(loss) || !(target > entry) || !(entry > 0)) return null;
-  const upside = target - entry;
-  if (!(upside > 0) || !Number.isFinite(upside)) return null;
-  const rawShares = loss / upside;
-  if (!Number.isFinite(rawShares) || !(rawShares > 0)) return null;
-  const shares = Math.ceil(rawShares - 1e-9);
+/** Whole shares the slice can buy at the locked entry. Amount is shares × entry, never above the slice. */
+export function sizeLot(budget: number, entry: number, target: number): { shares: number; allocation: number; gain: number } | null {
+  if (!(budget > 0) || !Number.isFinite(budget) || !(target > entry) || !(entry > 0) || !Number.isFinite(entry) || !Number.isFinite(target)) {
+    return null;
+  }
+  const shares = Math.floor(budget / entry);
   if (!(shares >= 1) || !Number.isFinite(shares)) return null;
   const allocation = roundRiyal(shares * entry);
-  const gain = roundRiyal(shares * upside);
-  if (!Number.isFinite(allocation) || !Number.isFinite(gain)) return null;
+  const gain = roundRiyal(shares * (target - entry));
+  if (!Number.isFinite(allocation) || !Number.isFinite(gain) || allocation > budget + 0.001) return null;
   return { shares, allocation, gain };
+}
+
+export function formatRecoverySar(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return `${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
+}
+
+export interface RecoveryPlanLock {
+  rows: RecoveryAlternative[];
+  targetLoss: number;
+}
+
+/** Keep the first locked entry, target, stop, and membership. Live ticks do not rewrite the plan. */
+export function freezeRecoveryPlan(
+  previous: RecoveryPlanLock | null,
+  liveRows: RecoveryAlternative[],
+  targetLoss: number,
+  refresh = false,
+): RecoveryPlanLock {
+  if (!refresh && previous && previous.rows.length > 0) return previous;
+  return { rows: liveRows, targetLoss: Number.isFinite(targetLoss) ? targetLoss : 0 };
 }
 
 function eligible(symbol: string, name: string, filter: ShariahFilter): boolean {

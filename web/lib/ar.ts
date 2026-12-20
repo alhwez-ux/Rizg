@@ -974,6 +974,8 @@ export const ar = {
   recoveryTargetAmount: "مبلغ التعويض المستهدف",
   recoverySizedCover: "الكمية والمبلغ اللازمان لهذه النسبة",
   recoverySlice: "حصة التعويض",
+  recoveryLiveQuote: "السعر الحي",
+  recoveryRefreshEntry: "تحديث نقطة الدخول",
   purifyTitle: "حاسبة التطهير",
   purifyHint: "تُملأ نسبة التطهير من بيانات المنصة عند توفرها، ويمكن تعديلها. الناتج تقديري وليس فتوى.",
   purifySymbol: "السهم (اختياري)",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useAmdRadar } from "@/hooks/useAmdRadar";
@@ -21,6 +21,8 @@ import { emptyBook, readStoredBook, roundRiyal, type PaperBook, type PaperPositi
 import {
   aggregateUnrealizedLoss,
   emptyManualRow,
+  formatRecoverySar,
+  freezeRecoveryPlan,
   portfolioLossGap,
   readManualRecoveryRows,
   recoveryAlternatives,
@@ -30,6 +32,7 @@ import {
   writeManualRecoveryRows,
   type ManualRecoveryDraft,
   type RecoveryAlternative,
+  type RecoveryPlanLock,
 } from "@/lib/recoveryAlternatives";
 import { parseLiquidityBook, type LiquidityPrint } from "@/lib/rizgStrategy";
 import { sessionPollMs } from "@/lib/sessionPoll";
@@ -85,18 +88,21 @@ function PlanPrices({ entry, target, stop }: { entry: number; target: number; st
 
 function AlternativeCard({
   row,
+  livePrice,
   onOpen,
 }: {
   row: RecoveryAlternative;
+  livePrice?: number;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const guidance = row.guidance && GUIDANCE.has(row.guidance) ? (row.guidance as FollowedGuidance) : null;
   return (
-    <button
-      type="button"
-      onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-      className="w-full min-w-0 rounded-2xl border border-cyan-500/20 bg-zinc-950/50 p-4 text-center transition hover:border-cyan-400/40"
-    >
+    <article className="w-full min-w-0 rounded-2xl border border-cyan-500/20 bg-zinc-950/50 p-4 text-center">
+      <button
+        type="button"
+        onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
+        className="w-full min-w-0 text-center"
+      >
       <div className="flex flex-wrap items-center justify-center gap-2">
         <span className="break-words font-bold text-zinc-50">{row.name}</span>
         <span className="font-mono text-xs text-zinc-400" dir="ltr">
@@ -136,20 +142,27 @@ function AlternativeCard({
           {" · "}
           {ar.recoveryStopGap} {Number.isFinite(row.entry - row.stop) ? formatPrice(row.entry - row.stop) : "—"}
         </p>
+        <p className="mt-1 text-xs text-zinc-400">
+          {ar.recoveryLiveQuote}{" "}
+          <span className="font-mono text-zinc-200" dir="ltr">
+            {livePrice != null && livePrice > 0 ? formatPrice(livePrice) : "—"}
+          </span>
+        </p>
       </div>
       <p className="mt-3 text-xs text-zinc-300">
         {ar.recoverySlice}
         <span className="mt-1 block font-mono text-sm text-cyan-100" dir="ltr">
-          {Number.isFinite(row.slice) && row.slice > 0 ? formatMoney(row.slice) : "—"}
+          {formatRecoverySar(row.slice)}
         </span>
       </p>
       <p className="mt-3 text-xs text-zinc-300">
         {ar.recoverySizedCover}
         <span className="mt-1 block font-mono text-sm text-cyan-100" dir="ltr">
-          {Number.isFinite(row.allocation) ? formatMoney(row.allocation) : "—"} · {Number.isFinite(row.shares) ? row.shares : "—"} {ar.recoveryShares}
+          {formatRecoverySar(row.allocation)} · {Number.isFinite(row.shares) ? row.shares : "—"} {ar.recoveryShares}
         </span>
       </p>
-    </button>
+      </button>
+    </article>
   );
 }
 
@@ -222,6 +235,9 @@ export function RecoveryCard({
   const [customPercent, setCustomPercent] = useState("");
   const [liquidity, setLiquidity] = useState<Map<string, LiquidityPrint>>(new Map());
   const [pinnedLiquidity, setPinnedLiquidity] = useState<Map<string, LiquidityPrint> | null>(null);
+  const [planLock, setPlanLock] = useState<RecoveryPlanLock | null>(null);
+  const sizingKeyRef = useRef("");
+  const planReadyRef = useRef(false);
 
   useEffect(() => {
     const refresh = () => setBook(readStoredBook());
@@ -337,8 +353,37 @@ export function RecoveryCard({
     });
   }, [activeCandidateFilter, amd.rows, bos.rows, excludeSymbols, fvg.rows, liquidityBook, rebound.rows, recoveryPercent, reversal.rows, selectedLoss.loss]);
 
-  const loading = selectedLoss.loss > 0 && alternatives.length === 0 && (bos.loading || fvg.loading || amd.loading || rebound.loading || reversal.loading);
-  const scanError = alternatives.length === 0 ? bos.error || fvg.error || amd.error || rebound.error || reversal.error : null;
+  const sizingKey = useMemo(
+    () =>
+      [
+        activeCandidateFilter,
+        String(recoveryPercent),
+        ...pricedRows.map((item) => `${item.row.selected ? 1 : 0}:${item.company?.symbol ?? ""}:${item.qty}:${item.entry}`),
+      ].join("|"),
+    [activeCandidateFilter, pricedRows, recoveryPercent],
+  );
+
+  const scansLoading = bos.loading || fvg.loading || amd.loading || rebound.loading || reversal.loading;
+
+  useEffect(() => {
+    const inputsChanged = sizingKeyRef.current !== sizingKey;
+    if (inputsChanged) {
+      sizingKeyRef.current = sizingKey;
+      planReadyRef.current = false;
+    }
+    if (!planReadyRef.current) {
+      setPlanLock({ rows: alternatives, targetLoss: targetAmount });
+      if (!scansLoading) planReadyRef.current = true;
+      return;
+    }
+    setPlanLock((current) => freezeRecoveryPlan(current, alternatives, targetAmount, false));
+  }, [alternatives, scansLoading, sizingKey, targetAmount]);
+
+  const lockedAlternatives = planLock?.rows ?? [];
+  const liveAltPrices = useTapeLastPrices(lockedAlternatives.map((row) => row.symbol));
+
+  const loading = selectedLoss.loss > 0 && lockedAlternatives.length === 0 && (bos.loading || fvg.loading || amd.loading || rebound.loading || reversal.loading);
+  const scanError = lockedAlternatives.length === 0 ? bos.error || fvg.error || amd.error || rebound.error || reversal.error : null;
 
   function patchRow(id: string, patch: Partial<ManualRecoveryDraft>) {
     setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));
@@ -638,12 +683,24 @@ export function RecoveryCard({
       {selectedLoss.loss > 0 ? (
         <>
           <p className="mt-4 rounded-xl border border-cyan-500/20 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100">{ar.recoveryNoAverage}</p>
-          {alternatives.length ? (
+          {lockedAlternatives.length ? (
             <div className="mt-6">
-              <h3 className="mb-3 text-sm font-bold text-zinc-100">{ar.recoveryAllocTitle}</h3>
+              <div className="mb-3 flex flex-wrap items-center justify-center gap-2">
+                <h3 className="text-sm font-bold text-zinc-100">{ar.recoveryAllocTitle}</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    planReadyRef.current = !scansLoading;
+                    setPlanLock(freezeRecoveryPlan(null, alternatives, targetAmount, true));
+                  }}
+                  className="min-h-11 rounded-xl border border-cyan-400/40 bg-cyan-500/10 px-3 text-sm text-cyan-50"
+                >
+                  {ar.recoveryRefreshEntry}
+                </button>
+              </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {alternatives.map((row) => (
-                  <AlternativeCard key={row.symbol} row={row} onOpen={onOpenSymbol} />
+                {lockedAlternatives.map((row) => (
+                  <AlternativeCard key={row.symbol} row={row} livePrice={liveAltPrices.get(row.symbol)} onOpen={onOpenSymbol} />
                 ))}
               </div>
             </div>
