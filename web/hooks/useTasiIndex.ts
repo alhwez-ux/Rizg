@@ -5,6 +5,13 @@ import { useEffect, useState } from "react";
 import { wsUrlTape } from "@/lib/api";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import type { ConnectionStatus } from "@/lib/liquidity";
+import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
+import {
+  classifyTasiQuoteSource,
+  tasiIndexPollMs,
+  tasiQuoteAgeMs,
+  type TasiQuoteKind,
+} from "@/lib/tasiQuoteSource";
 
 export interface TasiIndexQuote {
   value: number | null;
@@ -13,12 +20,28 @@ export interface TasiIndexQuote {
   marketTime: string | null;
 }
 
+export interface TasiIndexState {
+  quote: TasiIndexQuote;
+  status: ConnectionStatus;
+  source: TasiQuoteKind;
+  receivedAt: string | null;
+  stocksStampIndependent: true;
+}
+
 const EMPTY: TasiIndexQuote = { value: null, change: null, changePercent: null, marketTime: null };
 
-export function useTasiIndex(): { quote: TasiIndexQuote; status: ConnectionStatus } {
+export function useTasiIndex(): TasiIndexState {
   const [quote, setQuote] = useState<TasiIndexQuote>(EMPTY);
+  const [fromCache, setFromCache] = useState(false);
+  const [receivedAt, setReceivedAt] = useState<string | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
+  const [clock, setClock] = useState(() => Date.now());
   const { isConnected } = useConnectionGuard();
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 5_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!isConnected) {
@@ -26,23 +49,49 @@ export function useTasiIndex(): { quote: TasiIndexQuote; status: ConnectionStatu
       return;
     }
     let alive = true;
-    const load = async () => {
+    let timer = 0;
+    let failures = 0;
+
+    const load = async (bust: boolean) => {
       try {
-        const response = await fetch("/api/market/tasi", { cache: "no-store" });
+        const path = bust ? `/api/market/tasi?bust=${Date.now()}` : "/api/market/tasi";
+        const response = await fetch(path, { cache: "no-store" });
         const payload = (await response.json()) as Record<string, unknown>;
         if (!alive) return;
+        if (!response.ok) {
+          failures += 1;
+          return;
+        }
+        failures = 0;
+        setFromCache(payload.cached === true);
+        setReceivedAt(typeof payload.fetchedAt === "string" ? payload.fetchedAt : new Date().toISOString());
         setQuote((current) => mergeQuote(current, payload));
       } catch {
+        failures += 1;
         /* the socket remains the live source */
       }
     };
-    void load();
-    const timer = window.setInterval(() => {
-      void load();
-    }, 8_000);
+
+    const arm = () => {
+      timer = window.setTimeout(() => {
+        void load(false).finally(() => {
+          if (alive) arm();
+        });
+      }, tasiIndexPollMs(new Date(), failures));
+    };
+
+    void load(false).finally(() => {
+      if (alive) arm();
+    });
+
+    const onRefresh = () => {
+      void load(true);
+    };
+    window.addEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     return () => {
       alive = false;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
+      window.removeEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     };
   }, [isConnected]);
 
@@ -73,6 +122,8 @@ export function useTasiIndex(): { quote: TasiIndexQuote; status: ConnectionStatu
           }
           const next = parseIndexMessage(payload);
           if (!next) return;
+          setFromCache(false);
+          setReceivedAt(new Date().toISOString());
           setQuote((current) => mergeQuote(current, next));
         } catch {
           /* ignore non-json frames */
@@ -102,7 +153,15 @@ export function useTasiIndex(): { quote: TasiIndexQuote; status: ConnectionStatu
     };
   }, [isConnected]);
 
-  return { quote, status };
+  const now = new Date(clock);
+  const source = classifyTasiQuoteSource({
+    marketTime: quote.marketTime,
+    value: quote.value,
+    fromCache,
+    now,
+  });
+
+  return { quote, status, source, receivedAt, stocksStampIndependent: true };
 }
 
 function parseIndexMessage(payload: Record<string, unknown>): Record<string, unknown> | null {
@@ -144,4 +203,8 @@ function finite(value: unknown): number | null {
   if (value == null || value === "") return null;
   const parsed = typeof value === "number" ? value : Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function tasiQuoteAgeFromState(quote: TasiIndexQuote, now: Date = new Date()): number | null {
+  return tasiQuoteAgeMs(quote.marketTime, now);
 }

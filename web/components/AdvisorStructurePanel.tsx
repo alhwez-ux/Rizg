@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { useLiveRadar } from "@/hooks/useLiveRadar";
+import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { ar } from "@/lib/ar";
 import { isAudioUnlocked, playSoftCue, unlockAudio } from "@/lib/audio";
@@ -48,6 +49,7 @@ export function AdvisorStructurePanel({ shariahFilter, muted }: { shariahFilter:
   const [symbolText, setSymbolText] = useState("");
   const [symbol, setSymbol] = useState("");
   const index = useTasiIndex();
+  const freshness = useQuoteFreshness();
   const radar = useLiveRadar(mode === "stock" ? symbol : "");
   const [closes, setCloses] = useState<number[]>([]);
 
@@ -90,10 +92,11 @@ export function AdvisorStructurePanel({ shariahFilter, muted }: { shariahFilter:
 
   useEffect(() => {
     if (!warning || muted || !isAudioUnlocked() || document.visibilityState !== "visible") return;
+    if (!freshness.alertsAllowed) return;
     const key = `${SEEN_KEY}${mode}:${symbol || "TASI"}:${invalidation ?? scenario?.kind}`;
     if (!claim(key)) return;
     playSoftCue();
-  }, [invalidation, mode, muted, scenario?.kind, symbol, warning]);
+  }, [freshness.alertsAllowed, invalidation, mode, muted, scenario?.kind, symbol, warning]);
 
   return (
     <section className="mx-auto mt-6 w-full min-w-0 max-w-3xl overflow-x-hidden rounded-2xl border border-white/10 bg-black/20 p-3 text-center sm:p-4">

@@ -29,6 +29,7 @@ import {
 } from "@/lib/smartAdvisor";
 import type { ShariahFilter } from "@/lib/shariah";
 import { holdingPnl, portfolioTickers, shouldDispatchTargetAlert, targetNoticeBody } from "@/lib/targetNotice";
+import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
 import { nearFirstTarget } from "@/lib/wadaaniStructure";
 
 const CAPITAL_KEY = "rizg-advisor-capital";
@@ -143,6 +144,7 @@ export function SmartAdvisorCard({
     return [...new Set([...plan.positions.map((row) => row.symbol), ...held])];
   }, [book.positions, plan.positions]);
   const livePrices = useTapeLastPrices(symbols);
+  const freshness = useQuoteFreshness();
 
   useEffect(() => {
     let cue = false;
@@ -198,6 +200,7 @@ export function SmartAdvisorCard({
     const pnl = holdingPnl(book.positions, first.symbol, livePrices.get(first.symbol));
     setTargetBanner(targetNoticeBody(first.name, first.symbol, pnl));
     if (muted || !isAudioUnlocked() || document.visibilityState !== "visible") return;
+    if (!freshness.alertsAllowed) return;
     for (const row of nearTargets) {
       if (!shouldDispatchTargetAlert(held.has(row.symbol), true)) continue;
       const key = `rizg-target-near:${row.symbol}:${row.target.toFixed(2)}`;
@@ -205,7 +208,7 @@ export function SmartAdvisorCard({
       playSoftCue();
       void pushTargetNotice(targetNoticeBody(row.name, row.symbol, holdingPnl(book.positions, row.symbol, livePrices.get(row.symbol))), key);
     }
-  }, [book.positions, held, livePrices, muted, nearTargets]);
+  }, [book.positions, freshness.alertsAllowed, held, livePrices, muted, nearTargets]);
 
   const loading = horizon === "intraday" ? scalp.loading : dailyLoading;
   const error = horizon === "intraday" ? scalp.error : dailyError;

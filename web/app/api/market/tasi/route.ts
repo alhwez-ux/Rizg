@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { TASI_QUOTE_FRESH_MS, isTasiTradingHours, tasiQuoteAgeMs } from "@/lib/tasiQuoteSource";
+
 export const dynamic = "force-dynamic";
 
 const YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETASI.SR?interval=1m&range=1d";
@@ -12,6 +14,11 @@ type TasiQuote = {
   marketTime: string | null;
 };
 
+type TasiQuotePayload = TasiQuote & {
+  cached: boolean;
+  fetchedAt: string;
+};
+
 let cached: { at: number; quote: TasiQuote } | null = null;
 const CACHE_MS = 8_000;
 
@@ -20,13 +27,27 @@ function toFinite(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-export async function GET() {
-  if (cached && Date.now() - cached.at < CACHE_MS) {
-    return NextResponse.json(cached.quote);
+function payload(quote: TasiQuote, fromCache: boolean): TasiQuotePayload {
+  return { ...quote, cached: fromCache, fetchedAt: new Date().toISOString() };
+}
+
+function cacheStillUsable(now: Date): boolean {
+  if (!cached || now.getTime() - cached.at >= CACHE_MS) return false;
+  if (!isTasiTradingHours(now)) return true;
+  const age = tasiQuoteAgeMs(cached.quote.marketTime, now);
+  return age != null && age <= TASI_QUOTE_FRESH_MS;
+}
+
+export async function GET(request: Request) {
+  const bust = new URL(request.url).searchParams.get("bust");
+  const now = new Date();
+  if (!bust && cacheStillUsable(now) && cached) {
+    return NextResponse.json(payload(cached.quote, true), { headers: { "Cache-Control": "private, no-store" } });
   }
 
   try {
-    const response = await fetch(YAHOO_CHART, {
+    const yahooUrl = bust ? `${YAHOO_CHART}&_=${encodeURIComponent(bust)}` : YAHOO_CHART;
+    const response = await fetch(yahooUrl, {
       cache: "no-store",
       headers: {
         "User-Agent": "Mozilla/5.0 RizgRadar",
@@ -36,7 +57,7 @@ export async function GET() {
     if (!response.ok) {
       throw new Error(`yahoo_${response.status}`);
     }
-    const payload = (await response.json()) as {
+    const body = (await response.json()) as {
       chart?: {
         result?: Array<{
           meta?: Record<string, unknown>;
@@ -45,7 +66,7 @@ export async function GET() {
         }>;
       };
     };
-    const chart = payload.chart?.result?.[0] ?? {};
+    const chart = body.chart?.result?.[0] ?? {};
     const meta = chart.meta ?? {};
     const previous = toFinite(meta.chartPreviousClose ?? meta.previousClose);
     let moment = toFinite(meta.regularMarketTime);
@@ -73,11 +94,11 @@ export async function GET() {
 
     const quote: TasiQuote = { index: "TASI", value, change, changePercent, marketTime };
     cached = { at: Date.now(), quote };
-    return NextResponse.json(quote, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json(payload(quote, false), { headers: { "Cache-Control": "private, no-store" } });
   } catch {
-    if (cached) return NextResponse.json(cached.quote, { headers: { "Cache-Control": "private, no-store" } });
+    if (cached) return NextResponse.json(payload(cached.quote, true), { headers: { "Cache-Control": "private, no-store" } });
     return NextResponse.json(
-      { index: "TASI", value: null, change: null, changePercent: null, marketTime: null },
+      { index: "TASI", value: null, change: null, changePercent: null, marketTime: null, cached: false, fetchedAt: new Date().toISOString() },
       { status: 502, headers: { "Cache-Control": "private, no-store" } },
     );
   }

@@ -9,6 +9,7 @@ import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useFastRebound } from "@/hooks/useFastRebound";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { useReversalRadar } from "@/hooks/useReversalRadar";
+import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
@@ -211,6 +212,7 @@ export function RecoveryCard({
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
   const { isConnected } = useConnectionGuard();
+  const freshness = useQuoteFreshness();
   const [book, setBook] = useState<PaperBook>(emptyBook);
   const [rows, setRows] = useState<ManualRecoveryDraft[]>([]);
   const [hydrated, setHydrated] = useState(false);
@@ -378,6 +380,11 @@ export function RecoveryCard({
       <div className="mb-5 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{ar.recoveryTitle}</h2>
         <p className="mt-1 text-xs text-zinc-400">{ar.recoveryHint}</p>
+        {freshness.provisional ? (
+          <p data-recovery-provisional className="mx-auto mt-2 max-w-3xl break-words text-xs font-bold text-amber-200">
+            {ar.recoveryProvisional}
+          </p>
+        ) : null}
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-100">
             {activeCandidateFilter === "pure" ? ar.cataloguePure : ar.catalogueAll}

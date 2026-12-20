@@ -17,6 +17,7 @@ import {
 } from "@/lib/tickchartStatus";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { tasiSessionPhase } from "@/lib/tasiClock";
+import { stocksPayloadFresh } from "@/lib/tasiQuoteSource";
 
 type RankNote = { symbol: string; category: string | null; grade: ReturnType<typeof financialGrade> } | null;
 
@@ -172,6 +173,7 @@ export function TickChartSyncProvider({
     setMessage(null);
     try {
       const pulled = await refreshTickChartLive();
+      void fetch(`/api/market/tasi?bust=${Date.now()}`, { cache: "no-store" }).catch(() => undefined);
       const next = await fetchTickChartStatus();
       if (next) setStatus(next);
       setLinkLate(false);
@@ -224,7 +226,7 @@ export function TickChartSyncStatus({
   const phase = tasiSessionPhase();
   const sessionHot = phase === "preopen" || phase === "open" || phase === "auction";
   const socketUp = Boolean(status?.connected || status?.trades_live || status?.depth_live || status?.quote_mode === "live");
-  const live = sessionHot ? status?.quotes_fresh === true : socketUp;
+  const live = sessionHot ? stocksPayloadFresh(status) : socketUp;
   const local = Boolean(status?.autosync_watching);
   const lastClose = !live && (status?.quote_mode === "last_close" || Number(status?.last_quotes || 0) > 0);
   const stale = sessionHot && status != null && !live;

@@ -24,6 +24,7 @@ import {
   type IndexPathLevels,
   type IndexStructure,
 } from "@/lib/indexStructure";
+import { isTasiTradingHours, tasiQuoteIsLive } from "@/lib/tasiQuoteSource";
 import { anchorIndexLevel, correctionLamp, indexAlertState, type TasiCorrectionState } from "@/lib/tasiCorrection";
 import { indexSwingScenario, rsiNote } from "@/lib/wadaaniStructure";
 
@@ -39,7 +40,8 @@ const LAMP_LABEL: Record<TasiCorrectionState, string> = {
 };
 
 export function TasiIndexBadge({ shariahFilter = "all" }: { shariahFilter?: ShariahFilter }) {
-  const { quote } = useTasiIndex();
+  const { quote, source } = useTasiIndex();
+  const quoteDelayed = isTasiTradingHours() && !tasiQuoteIsLive(source);
   const { isConnected } = useConnectionGuard();
   const liquidity = useMarketLiquidity(shariahFilter, isConnected);
   const correction = useTasiCorrection(isConnected);
@@ -169,11 +171,11 @@ export function TasiIndexBadge({ shariahFilter = "all" }: { shariahFilter?: Shar
         <div
           data-index-cell
           data-header-frame="index"
-          className={headerCellClass()}
+          className={headerCellClass({ className: "min-w-0 overflow-x-hidden" })}
           title={quote.marketTime ? `${ar.tasiIndexHint} · ${ar.quoteAsOf} ${formatQuoteTime(quote.marketTime)}` : ar.tasiIndexHint}
           aria-label={`${ar.tasiIndex} ${reading} ${signedPoints(quote.change)} ${formatPercent(quote.changePercent, 2)}`}
         >
-          <div className="flex flex-nowrap items-center justify-center gap-2 whitespace-nowrap">
+          <div className="flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
             <span className="text-xs font-black tracking-wide">{ar.tasiIndex}</span>
             <span className={`font-mono text-sm font-bold ${numberTone}`} dir="ltr">
               {reading}
@@ -183,6 +185,11 @@ export function TasiIndexBadge({ shariahFilter = "all" }: { shariahFilter?: Shar
               <span className="ms-1">{formatPercent(quote.changePercent, 2)}</span>
             </span>
           </div>
+          {quoteDelayed ? (
+            <p data-tasi-stale className="max-w-full break-words text-[10px] font-bold leading-tight text-amber-200">
+              {ar.quoteStale}
+            </p>
+          ) : null}
         </div>
         <LiquidityTotal total={liquidity} />
       </div>

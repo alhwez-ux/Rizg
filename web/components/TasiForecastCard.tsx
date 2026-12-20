@@ -1,12 +1,23 @@
 "use client";
 
+import { useState } from "react";
+
 import { cautionGauge, nearCycleReference, type CautionBand, type ForecastCoverage, type ForecastDirection, type ForecastStance, type TasiForecast } from "@/lib/tasiForecast";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useTasiCorrection } from "@/hooks/useTasiCorrection";
 import { useTasiForecast } from "@/hooks/useTasiForecast";
+import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { ar } from "@/lib/ar";
 import { formatIndexPoints } from "@/lib/indexStructure";
 import type { ShariahFilter } from "@/lib/shariah";
+import { refreshTickChartLive } from "@/lib/tickchartStatus";
+import {
+  TASI_QUOTE_LABEL,
+  formatTasiQuoteAge,
+  formatTasiQuoteStamp,
+  tasiQuoteAgeMs,
+  tasiQuoteIsLive,
+} from "@/lib/tasiQuoteSource";
 
 const HIGH_ALERT = "تخفيف حجم الصفقات، وتجنّب مطاردة الحركة، وانتظار إشارات ارتداد مؤكدة قبل الدخول.";
 
@@ -20,6 +31,8 @@ export function TasiForecastCard({
   const { isConnected } = useConnectionGuard();
   const { forecast, liquidity, error, loading } = useTasiForecast(enabled, shariahFilter);
   const correction = useTasiCorrection(enabled && isConnected);
+  const index = useTasiIndex();
+  const [retrying, setRetrying] = useState(false);
   const gauge = cautionGauge({
     extension: forecast?.extension ?? null,
     position: forecast?.position ?? null,
@@ -35,6 +48,21 @@ export function TasiForecastCard({
       <div className="mb-4 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{ar.forecastTitle}</h2>
         <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{ar.forecastHint}</p>
+        <QuoteProvenance
+          source={index.source}
+          marketTime={index.quote.marketTime}
+          retrying={retrying}
+          onRetry={async () => {
+            setRetrying(true);
+            try {
+              await refreshTickChartLive();
+            } catch {
+              /* the next poll still reads the index stamp */
+            } finally {
+              setRetrying(false);
+            }
+          }}
+        />
       </div>
       <CautionMeter level={gauge.level} band={gauge.band} reasons={gauge.reasons} />
       {gauge.band === "high" ? (
@@ -58,6 +86,50 @@ export function TasiForecastCard({
         />
       ) : null}
     </section>
+  );
+}
+
+function QuoteProvenance({
+  source,
+  marketTime,
+  retrying,
+  onRetry,
+}: {
+  source: ReturnType<typeof useTasiIndex>["source"];
+  marketTime: string | null;
+  retrying: boolean;
+  onRetry: () => Promise<void>;
+}) {
+  const live = tasiQuoteIsLive(source);
+  const tone = live ? "text-emerald-300" : "text-amber-200";
+  const age = formatTasiQuoteAge(tasiQuoteAgeMs(marketTime));
+  return (
+    <div
+      data-tasi-provenance
+      dir="rtl"
+      className="mx-auto mt-3 flex w-full min-w-0 max-w-3xl flex-wrap items-center justify-center gap-x-2 gap-y-1 overflow-x-hidden text-[11px] leading-5"
+    >
+      <span className="font-bold text-zinc-400">{ar.forecastSource}</span>
+      <span data-tasi-source={source} className={`font-black ${tone}`}>
+        {TASI_QUOTE_LABEL[source]}
+      </span>
+      <span className="font-mono text-zinc-300" dir="ltr">
+        {formatTasiQuoteStamp(marketTime)}
+      </span>
+      <span className="text-zinc-500">
+        {ar.forecastSourceAge} {age}
+      </span>
+      {live ? null : (
+        <button
+          type="button"
+          onClick={() => void onRetry()}
+          disabled={retrying}
+          className="inline-flex min-h-8 max-w-full items-center justify-center whitespace-normal rounded-lg border border-sky-500/40 bg-sky-500/10 px-2 text-[11px] font-semibold text-sky-200 disabled:opacity-50"
+        >
+          {retrying ? ar.liveTicksUpdating : ar.forecastSourceRetry}
+        </button>
+      )}
+    </div>
   );
 }
 
