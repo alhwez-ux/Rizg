@@ -217,7 +217,11 @@ def test_bundled_tape_seeds_main_market_close_book(tmp_path: Path) -> None:
     assert "9510" not in listed_main_market_symbols()
 
 
-def test_close_recommendations_scan_bundled_tape(tmp_path: Path) -> None:
+def test_close_recommendations_scan_bundled_tape(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.services.tickchart_integration.now_riyadh",
+        lambda: datetime(2026, 12, 17, 20, 0, tzinfo=_RIYADH),
+    )
     quotes = LastQuoteBook(tmp_path / "tape.json")
     quotes.seed_bundled_tape()
     settings = Settings(
@@ -276,6 +280,41 @@ def test_a_closed_session_keeps_the_saved_list_when_quotes_change(tmp_path: Path
     assert calls["n"] == 1
     feed.close_recommendations(force=True)
     assert calls["n"] == 2
+
+
+def test_open_session_holds_saved_close_recommendations(tmp_path: Path, monkeypatch) -> None:
+    closed = datetime(2026, 12, 17, 20, 0, tzinfo=_RIYADH)
+    opened = datetime(2026, 12, 20, 14, 41, tzinfo=_RIYADH)
+    clock = {"now": closed}
+    monkeypatch.setattr("app.services.tickchart_integration.now_riyadh", lambda: clock["now"])
+    from app.services.eod_scan import scan_end_of_day
+
+    calls = {"n": 0}
+
+    def _counted(snapshots):
+        calls["n"] += 1
+        return scan_end_of_day(snapshots)
+
+    monkeypatch.setattr("app.services.eod_scan.scan_end_of_day", _counted)
+    quotes = LastQuoteBook(tmp_path / "tape.json")
+    quotes.seed_bundled_tape()
+    settings = Settings(
+        _env_file=None,
+        tickchart_enabled=True,
+        tickchart_autosync_enabled=False,
+        tickchart_api_key="",
+        sahmk_api_key="",
+        enable_mock_feed=False,
+    )
+    feed = TickChartFeed(LiquidityRadarEngine(), _Broadcaster(), settings, quotes=quotes)
+    saved = feed.close_recommendations()
+    assert saved
+    assert calls["n"] == 1
+    clock["now"] = opened
+    held = feed.close_recommendations(force=True)
+    assert held == saved
+    assert calls["n"] == 1
+    assert feed.saved_close_recommendations() == saved
 
 
 def test_history_endpoint_imports_main_market_bars_only(tmp_path: Path, monkeypatch) -> None:

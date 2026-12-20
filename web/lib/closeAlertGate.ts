@@ -6,6 +6,8 @@ type TitledAlert = { title: string };
 export const CLOSE_RECOMMENDATION_MARK = "توصية إغلاق";
 export const INTRADAY_PRECLOSE_TITLE = "تنبيه لحظي · قبل الإغلاق";
 export const STALE_ALERT_TAG = "غير محدّث";
+export const CLOSE_SECTION_LOCK_NOTICE = "بانتظار إغلاق الجلسة";
+export const CLOSE_SECTION_HISTORICAL_LABEL = "مرجع تاريخي — إغلاق الجلسة السابقة";
 
 export function isCloseRecommendationLabel(title: string | null | undefined): boolean {
   return String(title || "").includes(CLOSE_RECOMMENDATION_MARK);
@@ -14,6 +16,11 @@ export function isCloseRecommendationLabel(title: string | null | undefined): bo
 /** Continuous trading (`جلسة تداول`) until 15:00 Asia/Riyadh. Auction starts after that. */
 export function isActiveTradingSession(now: Date = new Date()): boolean {
   return tasiSessionPhase(now) === "open";
+}
+
+/** Close-recommendation publication stays locked while `جلسة تداول` is active. */
+export function closeSectionLocked(now: Date = new Date()): boolean {
+  return isActiveTradingSession(now);
 }
 
 export function sessionAlertTitle(title: string, now: Date = new Date()): string {

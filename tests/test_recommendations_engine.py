@@ -184,6 +184,47 @@ def test_recommendations_endpoint_live_during_open_session(monkeypatch) -> None:
     assert payload["data"][0]["entry"] is True
 
 
+def test_close_book_stays_historical_during_open_session(monkeypatch) -> None:
+    monkeypatch.setattr("app.routers.market.session_phase", lambda moment=None: "open")
+    monkeypatch.setattr("app.routers.market.phase_label", lambda phase: "جلسة تداول")
+
+    class _Feed:
+        def live_recommendations(self):
+            raise AssertionError("close book must not publish live recommendations")
+
+        def close_recommendations(self, force: bool = False):
+            raise AssertionError("close scan must not run during the open session")
+
+        def saved_close_recommendations(self):
+            return [
+                {
+                    "symbol": "2222",
+                    "name": "أرامكو السعودية",
+                    "close_price": 27.4,
+                    "signal_type": "الأكثر سيولة عند الإغلاق",
+                    "signal_kind": "momentum",
+                    "confidence": "80%",
+                    "confidence_score": 80,
+                    "entry_price": "27.40",
+                    "target_price": "28.10",
+                    "stop_loss": "26.90",
+                    "reason": "إغلاق الجلسة السابقة",
+                    "scan_mode": "end_of_day",
+                }
+            ]
+
+    app = FastAPI()
+    app.state.tickchart = _Feed()
+    app.include_router(market_router)
+    response = TestClient(app).get("/api/v1/market/recommendations?close_book=1&refresh=1")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["scan_mode"] == "end_of_day"
+    assert payload["session_phase"] == "open"
+    assert payload["count"] == 1
+    assert payload["data"][0]["symbol"] == "2222"
+
+
 def test_recommendations_endpoint_drops_inverted_long_geometry(monkeypatch) -> None:
     monkeypatch.setattr("app.routers.market.session_phase", lambda moment=None: "open")
     monkeypatch.setattr("app.routers.market.phase_label", lambda phase: "جلسة تداول")

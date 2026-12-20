@@ -1701,6 +1701,9 @@ class TickChartFeed:
 
         from app.services.eod_scan import scan_end_of_day
 
+        if session_phase(now_riyadh()) == "open":
+            return self.saved_close_recommendations()
+
         self.ensure_close_book()
         self._ensure_eod_cache_loaded()
         closed = self._close_list_is_pinned()
@@ -1865,6 +1868,18 @@ class TickChartFeed:
             )
         except OSError:
             logger.warning("could not persist the end-of-day recommendation summary")
+
+    def saved_close_recommendations(self) -> list[dict[str, Any]]:
+        """Last saved close book. Does not scan or publish a new close call."""
+
+        from app.services.signals import keep_long_recommendations
+
+        self.ensure_close_book()
+        self._ensure_eod_cache_loaded()
+        with self._reco_lock:
+            cached = self._eod_reco_cache
+            rows = list(cached[1]) if cached and cached[1] else []
+        return _without_prohibited(keep_long_recommendations(rows))
 
     def cached_recommendations(self, *, live: bool) -> list[dict[str, Any]] | None:
         from app.services.signals import keep_long_recommendations

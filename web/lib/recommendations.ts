@@ -45,18 +45,35 @@ export interface RecommendationsResponse {
 }
 
 let inflight: Promise<RecommendationsResponse> | null = null;
+let closeBookInflight: Promise<RecommendationsResponse> | null = null;
 
-export async function fetchMarketRecommendations(options?: { refresh?: boolean }): Promise<RecommendationsResponse> {
+export async function fetchMarketRecommendations(options?: {
+  refresh?: boolean;
+  closeBook?: boolean;
+}): Promise<RecommendationsResponse> {
+  const closeBook = options?.closeBook === true;
+  if (closeBook) {
+    if (closeBookInflight) return closeBookInflight;
+    const run = pullMarketRecommendations(false, true).finally(() => {
+      if (closeBookInflight === run) closeBookInflight = null;
+    });
+    closeBookInflight = run;
+    return run;
+  }
   if (!options?.refresh && inflight) return inflight;
-  const run = pullMarketRecommendations(options?.refresh === true).finally(() => {
+  const run = pullMarketRecommendations(options?.refresh === true, false).finally(() => {
     if (inflight === run) inflight = null;
   });
   if (!options?.refresh) inflight = run;
   return run;
 }
 
-async function pullMarketRecommendations(refresh = false): Promise<RecommendationsResponse> {
-  const path = refresh ? "/api/v1/market/recommendations?refresh=1" : "/api/v1/market/recommendations";
+async function pullMarketRecommendations(refresh = false, closeBook = false): Promise<RecommendationsResponse> {
+  const params = new URLSearchParams();
+  if (refresh) params.set("refresh", "1");
+  if (closeBook) params.set("close_book", "1");
+  const query = params.toString();
+  const path = query ? `/api/v1/market/recommendations?${query}` : "/api/v1/market/recommendations";
   const response = await apiFetch(path, {
     timeoutMs: ANALYSIS_TIMEOUT_MS,
   });

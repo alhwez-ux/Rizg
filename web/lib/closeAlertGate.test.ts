@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 
 import {
   canDispatchAlertNotice,
+  CLOSE_SECTION_HISTORICAL_LABEL,
+  CLOSE_SECTION_LOCK_NOTICE,
+  closeSectionLocked,
   INTRADAY_PRECLOSE_TITLE,
   isActiveTradingSession,
   isCloseRecommendationLabel,
@@ -19,6 +22,11 @@ const afterClose = new Date("2026-12-20T12:40:00Z");
 
 assert.equal(isActiveTradingSession(openSession), true);
 assert.equal(isActiveTradingSession(auction), false);
+assert.equal(closeSectionLocked(openSession), true);
+assert.equal(closeSectionLocked(auction), false);
+assert.equal(closeSectionLocked(afterClose), false);
+assert.equal(CLOSE_SECTION_LOCK_NOTICE, "بانتظار إغلاق الجلسة");
+assert.equal(CLOSE_SECTION_HISTORICAL_LABEL.includes("مرجع تاريخي"), true);
 assert.equal(isCloseRecommendationLabel("توصية إغلاق — اختراق بعد اختبار 📈"), true);
 assert.equal(sessionAlertTitle("توصية إغلاق — اختراق 🚀", openSession), INTRADAY_PRECLOSE_TITLE);
 assert.equal(sessionAlertTitle("توصية إغلاق — اختراق بعد اختبار 📈", openSession), INTRADAY_PRECLOSE_TITLE);

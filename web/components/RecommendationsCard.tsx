@@ -11,6 +11,7 @@ import { CloseRecommendationIcon } from "@/components/CloseRecommendationIcon";
 import { PathBadge } from "@/components/PathBadge";
 import { graduatedTargets } from "@/lib/tradeTargets";
 import { useTasiSession } from "@/hooks/useTasiSession";
+import { closeSectionLocked } from "@/lib/closeAlertGate";
 import { closedSessionDay, hasClosedPin, holdClosedRows } from "@/lib/closedListPin";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { ar } from "@/lib/ar";
@@ -53,6 +54,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
   const [sessionLabel, setSessionLabel] = useState<string | null>(null);
   const [scanMode, setScanMode] = useState<RecommendationScanMode | string>("end_of_day");
   const { live: sessionLive, label: sessionPhaseLabel } = useTasiSession();
+  const closeLocked = closeSectionLocked();
   const [filter, setFilter] = useState<FilterKind>("all");
   const [sortKey, setSortKey] = useState<SortKey>("confidence");
   const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
@@ -111,11 +113,13 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       slowTimer.current = window.setTimeout(() => setLate(true), 1_200);
     }
     try {
-      const closed = !sessionLive;
+      const locked = closeSectionLocked();
+      const closed = !sessionLive && !locked;
       const day = closedSessionDay();
-      const result = await fetchMarketRecommendations({ refresh: force && closed });
-      const data =
-        closed && !force && hasClosedPin("close-recommendations", day)
+      const result = await fetchMarketRecommendations({ refresh: force && closed, closeBook: locked });
+      const data = locked
+        ? result.data
+        : closed && !force && hasClosedPin("close-recommendations", day)
           ? holdClosedRows("close-recommendations", result.data, { closed, day })
           : holdClosedRows("close-recommendations", mergeIncoming(result.data), { closed, day, force });
       rowsRef.current = data;
@@ -144,7 +148,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       inflight.current = false;
       setLoading(false);
     }
-  }, [mergeIncoming, sessionLive]);
+  }, [mergeIncoming, sessionLive, closeLocked]);
 
   useEffect(() => {
     if (!isConnected) {
@@ -163,7 +167,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
 
   useEffect(() => {
     if (!isConnected) return;
-    const idle = scanMode === "live" || sessionLive ? LIVE_POLL_MS : CLOSE_POLL_MS;
+    const idle = !closeLocked && (scanMode === "live" || sessionLive) ? LIVE_POLL_MS : CLOSE_POLL_MS;
     let timer = 0;
     const arm = () => {
       timer = window.setTimeout(() => {
@@ -173,10 +177,11 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
     };
     arm();
     return () => window.clearTimeout(timer);
-  }, [isConnected, load, scanMode, sessionLive]);
+  }, [closeLocked, isConnected, load, scanMode, sessionLive]);
 
   useEffect(() => {
     let changed = false;
+    if (closeLocked) return;
     for (const row of rows) {
       const key = row.symbol.toUpperCase();
       const last = liveLast.get(key);
@@ -197,9 +202,10 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       }
     }
     if (changed) setResolvedTick((tick) => tick + 1);
-  }, [rows, liveLast, sessionLive]);
+  }, [closeLocked, rows, liveLast, sessionLive]);
 
   const priced = useMemo(() => {
+    if (closeLocked) return rows;
     const next: MarketRecommendation[] = [];
     for (const row of rows) {
       const key = row.symbol.toUpperCase();
@@ -226,7 +232,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       next.push(overlay);
     }
     return next;
-  }, [rows, liveLast, resolvedTick, sessionLive]);
+  }, [closeLocked, rows, liveLast, resolvedTick, sessionLive]);
 
   useEffect(() => {
     if (!selected) return;
@@ -261,11 +267,11 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
     setSortDir(key === "symbol" ? "asc" : "desc");
   };
 
-  const live = scanMode === "live" || sessionLive;
+  const live = !closeLocked && (scanMode === "live" || sessionLive);
   const buttonName = live ? ar.recoButtonLive : ar.recoButtonEod;
-  const title = buttonName;
-  const hint = cached && !live ? ar.recoCached : live ? ar.recoHintLive : ar.recoHintEod;
-  const badge = live ? ar.recoLive : sessionLabel || sessionPhaseLabel || ar.recoClosed;
+  const title = closeLocked ? ar.recoTitleEod : buttonName;
+  const hint = closeLocked ? ar.recoCloseLockedHint : cached && !live ? ar.recoCached : live ? ar.recoHintLive : ar.recoHintEod;
+  const badge = closeLocked ? ar.recoCloseLocked : live ? ar.recoLive : sessionLabel || sessionPhaseLabel || ar.recoClosed;
   const emptyLabel = live ? ar.recoEmptyLive : ar.recoEmptyEod;
   const priceLabel = live ? ar.recoColPriceLive : ar.recoColCloseEod;
   const horizonLabel = live ? ar.recoHorizonLive : ar.recoHorizon;
@@ -301,9 +307,9 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
             onClick={() => {
               void load(true);
             }}
-            disabled={loading}
+            disabled={loading || closeLocked}
             aria-busy={loading}
-            aria-label={buttonName}
+            aria-label={closeLocked ? ar.recoCloseLocked : buttonName}
             className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-lg transition disabled:opacity-50 ${
               live
                 ? "bg-gradient-to-r from-sky-500 to-cyan-500 shadow-sky-900/30 hover:from-sky-400 hover:to-cyan-400"
@@ -315,6 +321,13 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
           </button>
         </div>
       </div>
+
+      {closeLocked ? (
+        <div dir="rtl" className="mb-4 min-w-0 max-w-full overflow-x-hidden rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-right">
+          <p className="text-xs font-bold text-amber-100">{ar.recoCloseLocked}</p>
+          <p className="mt-1 max-w-full break-words text-[11px] leading-5 text-amber-50/80">{ar.recoCloseHistorical}</p>
+        </div>
+      ) : null}
 
       {loaded ? (
         <div className="mb-4 flex flex-wrap justify-center gap-2">

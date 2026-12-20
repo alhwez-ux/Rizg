@@ -103,12 +103,30 @@ async def get_market_recommendations(
     limit: int = Query(12, ge=1, le=50),
     offset: int = Query(0, ge=0),
     refresh: bool = Query(False),
+    close_book: bool = Query(False),
 ) -> MarketRecommendationsResponse:
     phase = session_phase(now_riyadh())
-    live = phase == "open"
+    close_locked = phase == "open"
+    live = phase == "open" and not close_book
     feed = getattr(request.app.state, "tickchart", None)
     await warm_public_quotes(feed)
-    if refresh and not live and feed is not None:
+    if close_book and close_locked:
+        saved = getattr(feed, "saved_close_recommendations", None) if feed is not None else None
+        rows = list(saved()) if callable(saved) else []
+        rows = keep_long_recommendations(rows)
+        page = rows[offset : offset + limit]
+        return MarketRecommendationsResponse(
+            success=True,
+            count=len(page),
+            total=len(rows),
+            source="cached" if rows else "fallback",
+            scan_mode="end_of_day",
+            session_phase=phase,
+            session_label=phase_label(phase),
+            scan_build="smc-long-1",
+            data=page,
+        )
+    if refresh and not live and not close_locked and feed is not None:
         scanned = await asyncio.to_thread(_forced_close_recommendations, feed)
         rows = keep_long_recommendations(scanned or [])
         page = rows[offset : offset + limit]
