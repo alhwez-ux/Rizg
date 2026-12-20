@@ -397,13 +397,18 @@ class TasiMarketScheduler:
         bot = self._telegram
         if bot is None:
             return False
+        from app.services.close_alert_gate import is_active_trading_session, is_close_recommendation_label, session_alert_title
+
+        raw_signal = str(row.get("signal_type") or row.get("title") or "")
+        if is_active_trading_session() and is_close_recommendation_label(raw_signal):
+            raw_signal = session_alert_title(raw_signal)
         report = {
             "symbol": row.get("symbol"),
             "name": row.get("name"),
             "signal": "entry",
             "reasons": [
                 item
-                for item in (row.get("reason"), row.get("signal_type"), row.get("title"), row.get("message"))
+                for item in (row.get("reason"), raw_signal or row.get("signal_type"), row.get("message"))
                 if item
             ],
             "last_price": row.get("close_price") or row.get("entry_price") or row.get("last_price"),

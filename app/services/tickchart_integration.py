@@ -2618,6 +2618,8 @@ class TickChartFeed:
 
         if session_phase(now_riyadh()) != "open":
             return []
+        if not _quotes_are_fresh(self._quotes.snapshot(), self._last_trade_time):
+            return []
         now = time.monotonic()
         cached = getattr(self, "_open_breakout_cache", None)
         if cached and now - cached[0] < 15:
@@ -2629,13 +2631,15 @@ class TickChartFeed:
         except Exception:
             logger.warning("live breakout scan failed", exc_info=True)
             rows = []
+        from app.services.close_alert_gate import session_alert_title
         from app.services.intraday_alert import alert_classification_note
 
         notices: list[dict[str, Any]] = []
         for row in rows:
-            title = str(row.get("signal_type") or "")
-            if "اختراق" not in title:
+            raw_title = str(row.get("signal_type") or "")
+            if "اختراق" not in raw_title:
                 continue
+            title = session_alert_title(raw_title)
             symbol = str(row.get("symbol") or "").strip().upper()
             if not symbol:
                 continue
@@ -2650,7 +2654,7 @@ class TickChartFeed:
                     "name": row.get("name") or symbol,
                     "title": title,
                     "message": " — ".join(parts) or f"{title} على {row.get('name') or symbol}",
-                    "reason": alert_classification_note(title, detail),
+                    "reason": alert_classification_note(raw_title, detail),
                 }
             )
         self._open_breakout_cache = (now, notices)
@@ -2711,13 +2715,16 @@ class TickChartFeed:
             symbol = str(row.get("symbol") or "")
             if not symbol or symbol in seen or symbol in surged:
                 continue
-            title = str(row.get("signal_type") or "توصية دخول")
+            raw_title = str(row.get("signal_type") or "توصية دخول")
+            from app.services.close_alert_gate import session_alert_title
+
+            title = session_alert_title(raw_title)
             reason = str(row.get("reason") or "")
             entry_price = row.get("entry_price") or row.get("close_price")
             parts = [part for part in (reason, f"الدخول {entry_price}" if entry_price else "") if part]
             from app.services.intraday_alert import alert_classification_note
 
-            note = alert_classification_note(title, reason)
+            note = alert_classification_note(raw_title, reason)
             items.append(
                 {
                     "id": f"reco-{symbol}-{row.get('signal_kind') or 'entry'}",
@@ -2750,7 +2757,10 @@ class TickChartFeed:
                 }
             )
             seen.add(symbol)
-        return self._alert_clock.stamp_all(_visible_notices(items))
+        from app.services.close_alert_gate import gate_alert_notices
+
+        fresh = _quotes_are_fresh(self._quotes.snapshot(), self._last_trade_time)
+        return self._alert_clock.stamp_all(gate_alert_notices(_visible_notices(items), quotes_fresh=fresh))
 
     def _intraday_surge_notices(self) -> list[dict[str, Any]]:
         """Opening-break onset with elevated liquidity. One notice per symbol each session."""

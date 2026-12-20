@@ -17,6 +17,7 @@ import {
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
 import { confirmSignal, type ConfirmHold } from "@/lib/alertGate";
+import { canDispatchAlertNotice, prepareSessionAlerts } from "@/lib/closeAlertGate";
 import { deleteAlertLog, mergeAlertLog, readAlertLog, readTodayAlerts, rememberTodayAlerts, TODAY_ALERTS_EVENT } from "@/lib/alertLog";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { promoteSurgeSymbol, readFiredSurges, riyadhSessionDay, writeFiredSurges } from "@/lib/surgeSession";
@@ -96,6 +97,7 @@ export default function NotificationCenter({
   const { isConnected } = useConnectionGuard();
   const freshness = useQuoteFreshness();
   const alertsAllowed = freshness.alertsAllowed;
+  const tasiStale = freshness.quotesStale;
   const surgeConfirm = useRef(new Map<string, ConfirmHold>());
   const surgePoll = useRef(0);
 
@@ -107,8 +109,10 @@ export default function NotificationCenter({
     if (!isConnected) return;
     let alive = true;
     const load = async () => {
-      const next = await collectLiveAlerts();
+      const collected = await collectLiveAlerts();
       if (!alive) return;
+      const now = new Date();
+      const next = prepareSessionAlerts(collected, { quotesFresh: alertsAllowed, tasiStale, now });
       surgePoll.current += 1;
       const surgeTick = String(surgePoll.current);
       const dismissed = readDismissed();
@@ -158,8 +162,8 @@ export default function NotificationCenter({
           quietSurges.current.add(item.id);
           return;
         }
+        if (!canDispatchAlertNotice({ title: item.title, quotesFresh: alertsAllowed, tasiStale, now })) return;
         if (item.kind === "surge") {
-          if (!alertsAllowed) return;
           if (item.symbol && !confirmSignal(surgeConfirm.current, item.symbol, true, 2, surgeTick)) return;
         }
         known.current.add(item.id);
@@ -191,7 +195,7 @@ export default function NotificationCenter({
       alive = false;
       window.clearInterval(timer);
     };
-  }, [alertsAllowed, isConnected, shariahFilter]);
+  }, [alertsAllowed, isConnected, shariahFilter, tasiStale]);
 
   const close = useCallback(() => setIsOpen(false), []);
 
@@ -236,8 +240,8 @@ export default function NotificationCenter({
   useEffect(() => {
     const shown = readAlertLog();
     rememberTodayAlerts(shown);
-    setNotifications(visibleAlerts(shown, shariahFilter));
-  }, [shariahFilter]);
+    setNotifications(visibleAlerts(prepareSessionAlerts(shown, { quotesFresh: alertsAllowed, tasiStale }), shariahFilter));
+  }, [alertsAllowed, shariahFilter, tasiStale]);
 
   useEffect(() => {
     const refresh = () => setTodayCount(visibleAlerts(readTodayAlerts(), shariahFilter).length);
@@ -365,7 +369,7 @@ function AlertNotice({
   const body = toast ? (
     <>
       <CompanyName symbol={item.symbol} name={item.name} align="start" />
-      <p className={`mt-1 text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
+      <p className={`mt-1 max-w-full break-words text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
       <AlertReason reason={item.reason} />
       <p dir="ltr" className="mt-1 text-right font-mono text-[11px] text-zinc-400">
         {item.time}
@@ -395,7 +399,7 @@ function AlertNotice({
           ) : null}
         </span>
       </div>
-      <p className={`text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
+      <p className={`max-w-full break-words text-xs font-bold ${typeTone(item.type)}`}>{item.title}</p>
       <AlertReason reason={item.reason} />
       <SurgeAlertFacts alert={item} />
       <p className="text-xs leading-relaxed text-zinc-300">{alertMessageLine(item.time, item.message)}</p>

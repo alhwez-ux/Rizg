@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { alertMessageLine, formatAlertStamp, rememberAlertAt } from "@/lib/alertTime";
+import { sessionAlertTitle } from "@/lib/closeAlertGate";
 import { companyIdentity, displayCompanyTitle } from "@/lib/listedCompanies";
 import { isBlockedSymbol, isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
 
@@ -131,14 +132,15 @@ export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Da
   if (kind === "inflow" && !named) return null;
   const rank = Number(row.rank);
   const id = String(row.id || `${kind}-${symbol}`);
-  const at = rememberAlertAt(id, row.at, now);
+  const stamped = now();
+  const at = rememberAlertAt(id, row.at, () => stamped);
   const reason = String(row.reason || "").trim();
   const alert = alertBase(
     id,
     kind,
     symbol,
     named || rawName || symbol,
-    String(row.title || ""),
+    sessionAlertTitle(String(row.title || ""), stamped),
     String(row.message || ""),
     at,
     Number.isFinite(rank) ? rank : undefined,

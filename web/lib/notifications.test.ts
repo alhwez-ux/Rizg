@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { INTRADAY_PRECLOSE_TITLE } from "./closeAlertGate";
 import { alertCompanyTarget, alertMessageLine, parseLiveAlert, parseSurgeQuotes } from "./notifications";
 
 const surge = {
@@ -79,7 +80,7 @@ assert.ok(opened);
 assert.ok(refreshed);
 assert.equal(opened.time, "12:00 · 3 ديسمبر 2026");
 assert.equal(refreshed.time, opened.time);
-assert.equal(ticks, 1);
+assert.equal(ticks, 2);
 assert.match(alertMessageLine(refreshed.time, refreshed.message), /12:00/);
 assert.match(alertMessageLine(refreshed.time, refreshed.message), /3 ديسمبر 2026/);
 assert.ok(alertMessageLine(refreshed.time, refreshed.message).includes("اس تي سي"));
@@ -99,5 +100,31 @@ const quotes = parseSurgeQuotes([
   { kind: "surge", symbol: "2010", name: "سابك", last_price: 0 },
 ]);
 assert.deepEqual(quotes, [{ symbol: "2222", name: "أرامكو السعودية", price: 27.4 }]);
+
+const openSession = () => new Date("2026-12-20T11:41:00Z");
+const closeReco = parseLiveAlert(
+  {
+    id: "reco-6016-bounce",
+    kind: "opportunity",
+    symbol: "6016",
+    name: "برغرايززر",
+    title: "توصية إغلاق — اختراق بعد اختبار 📈",
+    message: "اختراق بعد اختبار",
+  },
+  openSession,
+);
+assert.equal(closeReco?.title, INTRADAY_PRECLOSE_TITLE);
+const afterClose = parseLiveAlert(
+  {
+    id: "reco-6016-bounce-close",
+    kind: "opportunity",
+    symbol: "6016",
+    name: "برغرايززر",
+    title: "توصية إغلاق — اختراق بعد اختبار 📈",
+    message: "اختراق بعد اختبار",
+  },
+  () => new Date("2026-12-20T12:40:00Z"),
+);
+assert.equal(afterClose?.title, "توصية إغلاق — اختراق بعد اختبار 📈");
 
 console.log("alert timestamp checks passed");

@@ -6,6 +6,7 @@ import { CompanyName } from "@/components/CompanyName";
 import { SurgeAlertFacts } from "@/components/SurgeAlertFacts";
 import { ar } from "@/lib/ar";
 import { readAlertLog, readTodayAlerts, rememberTodayAlerts, TODAY_ALERTS_EVENT } from "@/lib/alertLog";
+import { sessionAlertTitle } from "@/lib/closeAlertGate";
 import { alertCompanyTarget, type MarketAlert } from "@/lib/notifications";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
@@ -56,7 +57,7 @@ export function TodayAlertsCard({
                       {item.time}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs font-bold text-sky-200">{item.title}</p>
+                  <p className="mt-1 max-w-full break-words text-xs font-bold text-sky-200">{sessionAlertTitle(item.title)}</p>
                   {item.reason ? (
                     <p className="mt-1 max-w-full break-words text-[11px] leading-5 text-zinc-400">{item.reason}</p>
                   ) : null}
