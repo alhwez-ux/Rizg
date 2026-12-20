@@ -23,6 +23,8 @@ assert.equal(passesShariahFilter("1120", "pure"), false);
 assert.equal(passesShariahFilter("1120", "all"), true);
 assert.equal(passesShariahFilter("1010", "all"), false);
 assert.equal(passesShariahFilter("4701", "all"), false);
+assert.equal(passesShariahFilter("4071", "pure"), false);
+assert.equal(shariahStatus("4071") === "PURE", false);
 assert.equal(passesShariahFilter("1113", "all"), false);
 assert.equal(passesShariahFilter("9403", "all"), false);
 

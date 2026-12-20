@@ -9,6 +9,8 @@ import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
 import { apiFetch } from "@/lib/api";
 import {
   buildEarningsDiscovery,
@@ -18,6 +20,14 @@ import {
   type EarningsFilter,
   type EarningsRow,
 } from "@/lib/earningsDiscovery";
+import {
+  fetchDailyBars,
+  rsiFromCloses,
+  sessionTurnoverFraction,
+  trailingTurnoverAverage,
+  type ReadyGateBook,
+  type ReadyQuote,
+} from "@/lib/entryReadyGate";
 import { formatPrice } from "@/lib/liquidity";
 import { fetchRankingMatrix, type RankingRow } from "@/lib/rankingMatrix";
 import {
@@ -69,7 +79,11 @@ export function RizgStrategyCard({
   const [sort, setSort] = useState<StrategySort | null>(null);
   const [earningsSort, setEarningsSort] = useState<StrategySort | null>(null);
   const [earningsFilter, setEarningsFilter] = useState<EarningsFilter>("all");
+  const [rsiBook, setRsiBook] = useState<Map<string, number | null>>(new Map());
+  const [turnoverAvg, setTurnoverAvg] = useState<Map<string, number | null>>(new Map());
   const live = enabled && isConnected;
+  const feed = useLiveFeedQuotes();
+  const freshness = useQuoteFreshness();
   const liquidityBook = pinnedLiquidity ?? liquidity;
   const rows = useMemo(
     () =>
@@ -82,10 +96,35 @@ export function RizgStrategyCard({
     [amd.rows, bos.rows, fvg.rows, liquidityBook, shariahFilter],
   );
   const tableRows = useMemo(() => orderStrategyRows(rows, sort), [rows, sort]);
+  const readyGates = useMemo<ReadyGateBook>(() => {
+    const quotes = new Map<string, ReadyQuote>();
+    if (feed.live) {
+      for (const quote of feed.stocks) {
+        if (!(quote.price > 0)) continue;
+        quotes.set(quote.symbol, {
+          price: quote.price,
+          turnover: quote.turnover,
+          volume: quote.volume,
+        });
+      }
+    }
+    return {
+      feedLive: feed.live,
+      coverageIncomplete: freshness.coverageIncomplete,
+      quotes,
+      rsi: rsiBook,
+      turnoverAvg,
+      sessionFraction: sessionTurnoverFraction(),
+    };
+  }, [feed.live, feed.stocks, freshness.coverageIncomplete, rsiBook, turnoverAvg]);
   const earningsRows = useMemo(
-    () => buildEarningsDiscovery(rows, mergeEarningsPrints(ranks), liquidityBook).filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
-    [liquidityBook, ranks, rows, shariahFilter],
+    () =>
+      buildEarningsDiscovery(rows, mergeEarningsPrints(ranks), liquidityBook, readyGates).filter((row) =>
+        passesShariahFilter(row.symbol, shariahFilter),
+      ),
+    [liquidityBook, ranks, readyGates, rows, shariahFilter],
   );
+  const rsiSymbols = useMemo(() => earningsRows.map((row) => row.symbol).join(","), [earningsRows]);
   const filteredEarnings = useMemo(
     () => earningsRows.filter((row) => matchesEntryFilter(row.phase, earningsFilter)),
     [earningsFilter, earningsRows],
@@ -141,6 +180,38 @@ export function RizgStrategyCard({
       alive = false;
     };
   }, [live]);
+
+  useEffect(() => {
+    if (!live || !rsiSymbols) return;
+    let alive = true;
+    const symbols = rsiSymbols.split(",").filter(Boolean);
+    const pull = async () => {
+      const nextRsi = new Map<string, number | null>();
+      const nextAvg = new Map<string, number | null>();
+      for (let index = 0; index < symbols.length; index += 4) {
+        const batch = symbols.slice(index, index + 4);
+        const readings = await Promise.all(
+          batch.map(async (symbol) => {
+            const bars = await fetchDailyBars(symbol).catch(() => []);
+            return [symbol, rsiFromCloses(bars.map((bar) => bar.close)), trailingTurnoverAverage(bars)] as const;
+          }),
+        );
+        for (const [symbol, momentum, average] of readings) {
+          nextRsi.set(symbol, momentum);
+          nextAvg.set(symbol, average);
+        }
+        if (!alive) return;
+      }
+      if (alive) {
+        setRsiBook(nextRsi);
+        setTurnoverAvg(nextAvg);
+      }
+    };
+    void pull();
+    return () => {
+      alive = false;
+    };
+  }, [live, rsiSymbols]);
 
   return (
     <section
@@ -318,7 +389,14 @@ function EarningsBoard({
             </thead>
             <tbody>
               {rows.map((row) => (
-                <StrategyRowView key={row.symbol} row={row} mark="earnings" phase={row.phase} onOpen={onOpen} />
+                <StrategyRowView
+                  key={row.symbol}
+                  row={row}
+                  mark="earnings"
+                  phase={row.phase}
+                  gateReason={row.gateReason}
+                  onOpen={onOpen}
+                />
               ))}
             </tbody>
           </table>
@@ -332,11 +410,13 @@ function StrategyRowView({
   row,
   mark = "strategy",
   phase,
+  gateReason,
   onOpen,
 }: {
   row: StrategyRow;
   mark?: "strategy" | "earnings";
   phase?: EarningsRow["phase"];
+  gateReason?: string;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const tone = strategyPriceTone(row);
@@ -347,6 +427,7 @@ function StrategyRowView({
       data-strategy-row={mark === "strategy" ? row.symbol : undefined}
       data-earnings-row={mark === "earnings" ? row.symbol : undefined}
       data-entry-phase={phase}
+      data-entry-gate={gateReason || undefined}
       className="bg-zinc-950/40"
     >
       <td className={CELL}>
@@ -385,8 +466,21 @@ function StrategyRowView({
       </td>
       <td className={CELL}>
         {status ? (
-          <p data-entry-status className="whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs">
+          <p
+            data-entry-status
+            title={gateReason || status}
+            className="whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
+          >
             {status}
+          </p>
+        ) : null}
+        {gateReason ? (
+          <p
+            data-entry-gate-reason
+            title={gateReason}
+            className="whitespace-normal break-words text-[9px] font-semibold leading-tight text-amber-200 sm:text-[10px]"
+          >
+            {gateReason}
           </p>
         ) : null}
         <p className="whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-200 sm:text-xs">{row.note}</p>

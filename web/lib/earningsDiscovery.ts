@@ -1,3 +1,10 @@
+import {
+  GATE_ESTIMATE,
+  evaluateReadyGate,
+  livePriceAtEntry,
+  readyGateReason,
+  type ReadyGateBook,
+} from "@/lib/entryReadyGate";
 import { TASI_MARKET } from "@/lib/marketData";
 import type { RankingRow } from "@/lib/rankingMatrix";
 import { planSwing, type LiquidityPrint, type StrategyRow } from "@/lib/rizgStrategy";
@@ -25,6 +32,7 @@ export interface EarningsPrint {
 
 export interface EarningsRow extends StrategyRow {
   phase: EntryPhase;
+  gateReason: string;
 }
 
 export function entryPhase(row: Pick<StrategyRow, "price" | "entry" | "stop" | "target1">): EntryPhase {
@@ -42,11 +50,16 @@ export function matchesEntryFilter(phase: EntryPhase, filter: EarningsFilter): b
 }
 
 /** Display label only. The phase bands and the swing prices stay as published. */
-export function entryStatusLabel(row: Pick<StrategyRow, "price" | "entry" | "target1"> & { phase: EntryPhase }): string {
+export function entryStatusLabel(
+  row: Pick<StrategyRow, "price" | "entry" | "stop" | "target1"> & { phase: EntryPhase },
+): string {
   if (row.phase === "ready") return "جاهزة للدخول";
-  if (row.phase === "near") return "قريبة من الدخول";
+  if (row.stop > 0 && row.price <= row.stop) return "تحت الوقف";
   if (row.target1 > 0 && row.price >= row.target1) return "تحقق الهدف";
-  if (row.entry > 0 && row.price < row.entry) return "بانتظار الدخول";
+  if (row.entry > 0 && !livePriceAtEntry(row.price, row.entry) && row.price > row.stop) {
+    return "دون الدخول · بانتظار الثبات";
+  }
+  if (row.phase === "near") return "قريبة من الدخول";
   return "";
 }
 
@@ -110,6 +123,7 @@ export function buildEarningsDiscovery(
   plans: StrategyRow[],
   prints: EarningsPrint[],
   liquidity?: ReadonlyMap<string, LiquidityPrint>,
+  gates?: ReadyGateBook,
 ): EarningsRow[] {
   const bySymbol = new Map(plans.map((row) => [row.symbol, row]));
   const rows: EarningsRow[] = [];
@@ -118,10 +132,34 @@ export function buildEarningsDiscovery(
     const existing = bySymbol.get(print.symbol);
     const plan = existing ?? swingFromPrint(print, liquidity);
     if (!plan) continue;
-    const phase = entryPhase(plan);
-    rows.push({ ...plan, phase, note: earningsNote(print, plan) });
+    const gate = evaluateReadyGate(plan, gates, liquidity);
+    const priced = { ...plan, price: gate.livePrice };
+    const band = entryPhase(priced);
+    const phase = confirmedPhase(priced, band, gate);
+    rows.push({
+      ...priced,
+      phase,
+      gateReason:
+        phase === "ready"
+          ? gate.estimate
+            ? GATE_ESTIMATE
+            : ""
+          : readyGateReason(gate.estimate ? [...gate.reasons, GATE_ESTIMATE] : gate.reasons),
+      note: earningsNote(print, priced),
+    });
   }
   return rows;
+}
+
+function confirmedPhase(
+  row: Pick<StrategyRow, "price" | "entry" | "target1">,
+  band: EntryPhase,
+  gate: { ok: boolean; invalidated: boolean },
+): EntryPhase {
+  if (gate.invalidated) return "other";
+  if (row.target1 > 0 && row.price >= row.target1) return "other";
+  if (livePriceAtEntry(row.price, row.entry)) return gate.ok ? "ready" : "other";
+  return band;
 }
 
 function swingFromPrint(print: EarningsPrint, liquidity: ReadonlyMap<string, LiquidityPrint> | undefined): StrategyRow | null {

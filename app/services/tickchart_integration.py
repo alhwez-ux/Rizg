@@ -2240,7 +2240,15 @@ class TickChartFeed:
             price = _json_number(row.get("close"))
             if len(day) < 10 or price is None or price <= 0:
                 continue
-            bars.append({"date": day, "close": price})
+            bar: dict[str, Any] = {"date": day, "close": price}
+            volume = _json_number(row.get("volume"))
+            if volume is not None and volume > 0:
+                bar["volume"] = volume
+            for key in ("open", "high", "low"):
+                value = _json_number(row.get(key))
+                if value is not None and value > 0:
+                    bar[key] = value
+            bars.append(bar)
         return bars
 
     async def _hydrate_close_history(self) -> None:
