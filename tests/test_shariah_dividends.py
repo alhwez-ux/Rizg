@@ -17,8 +17,10 @@ def test_classify_shariah_ratio_thresholds() -> None:
 
 
 def test_tasi_universe_status_flags() -> None:
-    assert classified_status("1120") == "PURE"
-    assert shariah_label("1120") == "نقي"
+    assert classified_status("7010") == "PURE"
+    assert shariah_label("7010") == "نقي"
+    assert classified_status("1120") == "MIXED"
+    assert shariah_label("1120") == "مختلط"
     assert classified_status("2222") == "MIXED"
     assert shariah_label("2222") == "مختلط"
     assert classified_status("1010") == "PROHIBITED"
@@ -29,6 +31,7 @@ def test_screen_universe_hides_prohibited_and_pure_only() -> None:
     all_rows = screen_universe(pure_only=False)
     symbols = {str(row["symbol"]) for row in all_rows}
     assert "1120" in symbols
+    assert "7010" in symbols
     assert "2222" in symbols
     assert "1010" not in symbols
     assert all(row["status"] != "PROHIBITED" for row in all_rows)

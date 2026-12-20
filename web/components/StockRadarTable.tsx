@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { RecommendationStatus } from "@/components/SignalBadge";
 import { useRadarRecommendations } from "@/hooks/useRadarRecommendations";
 import { ar } from "@/lib/ar";
+import { osaimiLastUpdated } from "@/lib/osaimiShariah";
 import { formatCompact, formatMoney, formatPrice, type RecommendationFlag } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
 import { type RadarTableRow } from "@/lib/firebase";
@@ -341,15 +342,16 @@ function RecommendationCell({ value }: { value: RecommendationFlag | null | unde
 }
 
 function StatusBadge({ status }: { status: "PURE" | "MIXED" }) {
+  const title = `${ar.shariahReferenceScholar} · ${ar.shariahReferenceUpdated} ${osaimiLastUpdated()} — ${ar.shariahReferenceDisclaimer}`;
   if (status === "PURE") {
     return (
-      <span className="inline-flex rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+      <span title={title} data-compliance-badge className="inline-flex rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
         {ar.tablePure}
       </span>
     );
   }
   return (
-    <span className="inline-flex rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
+    <span title={title} data-compliance-badge className="inline-flex rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
       {ar.tableMixed}
     </span>
   );

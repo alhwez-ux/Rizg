@@ -1,0 +1,1429 @@
+{
+  "version": 1,
+  "scholar": "د. محمد بن سعود العصيمي",
+  "source": "https://www.argaam.com/ar/company/shariahcompanies/3//3",
+  "lastUpdated": "2026-10-26",
+  "fetchedAt": "2026-12-20T09:59:47.622Z",
+  "companies": [
+    {
+      "symbol": "2150",
+      "name": "شركة الصناعات الزجاجية الوطنية",
+      "compliant": true
+    },
+    {
+      "symbol": "4145",
+      "name": "شركة العبيكان للزجاج",
+      "compliant": true
+    },
+    {
+      "symbol": "4144",
+      "name": "شركة رؤوم التجارية",
+      "compliant": true
+    },
+    {
+      "symbol": "4084",
+      "name": "شركة دراية المالية",
+      "compliant": false
+    },
+    {
+      "symbol": "9402",
+      "name": "صندوق الأول للاستثمار السعودي الكمي المتداول",
+      "compliant": false
+    },
+    {
+      "symbol": "9403",
+      "name": "صندوق البلاد المتداول للصكوك السيادية السعودية",
+      "compliant": false
+    },
+    {
+      "symbol": "9404",
+      "name": "صندوق الإنماء المتداول لصكوك الحكومة السعودية المحلية",
+      "compliant": false
+    },
+    {
+      "symbol": "9405",
+      "name": "صندوق البلاد المتداول للمتاجرة بالذهب",
+      "compliant": false
+    },
+    {
+      "symbol": "9406",
+      "name": "صندوق البلاد إم إس سي آي المتداول للأسهم الأمريكية",
+      "compliant": false
+    },
+    {
+      "symbol": "9400",
+      "name": "صندوق يقين المتداول للأسهم السعودية",
+      "compliant": false
+    },
+    {
+      "symbol": "9401",
+      "name": "صندوق يقين المتداول لقطاع البتروكيماويات",
+      "compliant": false
+    },
+    {
+      "symbol": "9407",
+      "name": "صندوق البلاد إم إس سي آي المتداول للأسهم التقنية الأمريكية",
+      "compliant": false
+    },
+    {
+      "symbol": "9408",
+      "name": "صندوق البلاد إم إس سي آي المتداول لأسهم النمو السعودية",
+      "compliant": false
+    },
+    {
+      "symbol": "9410",
+      "name": "صندوق البلاد سي سوب إم إس سي آي المتداول لأسهم هونج كونج الصين",
+      "compliant": false
+    },
+    {
+      "symbol": "9411",
+      "name": "صندوق الأول للاستثمار هانغ سينغ هونج كونج المتداول",
+      "compliant": false
+    },
+    {
+      "symbol": "9409",
+      "name": "صندوق يقين اس آند بي إي إس جي المتداول في الشرق الأوسط و شمال أفريقيا",
+      "compliant": false
+    },
+    {
+      "symbol": "7010",
+      "name": "شركة الإتصالات السعودية",
+      "compliant": true
+    },
+    {
+      "symbol": "7020",
+      "name": "شركة إتحاد إتصالات",
+      "compliant": true
+    },
+    {
+      "symbol": "7030",
+      "name": "شركة الإتصالات المتنقلة السعودية",
+      "compliant": true
+    },
+    {
+      "symbol": "7040",
+      "name": "شركة إتحاد قو للإتصالات",
+      "compliant": true
+    },
+    {
+      "symbol": "6017",
+      "name": "شركة جاهز الدولية لتقنية نظم المعلومات",
+      "compliant": true
+    },
+    {
+      "symbol": "4083",
+      "name": "الشركة المتحدة الدولية القابضة",
+      "compliant": true
+    },
+    {
+      "symbol": "4082",
+      "name": "شركة المرابحة المرنة للتمويل",
+      "compliant": true
+    },
+    {
+      "symbol": "4081",
+      "name": "شركة النايفات للتمويل",
+      "compliant": true
+    },
+    {
+      "symbol": "1182",
+      "name": "شركة أملاك العالمية للتمويل",
+      "compliant": true
+    },
+    {
+      "symbol": "1183",
+      "name": "شركة سهل للتمويل",
+      "compliant": true
+    },
+    {
+      "symbol": "1111",
+      "name": "شركة مجموعة تداول السعودية القابضة",
+      "compliant": true
+    },
+    {
+      "symbol": "4021",
+      "name": "شركة مجمع المركز الكندي الطبي العام",
+      "compliant": true
+    },
+    {
+      "symbol": "4014",
+      "name": "شركة دار المعدات الطبية والعلمية",
+      "compliant": true
+    },
+    {
+      "symbol": "1325",
+      "name": "شرکة وطني للحدید والصلب",
+      "compliant": true
+    },
+    {
+      "symbol": "1324",
+      "name": "شركة صالح عبدالعزيز الراشد وأولاده",
+      "compliant": true
+    },
+    {
+      "symbol": "1180",
+      "name": "البنك الأهلي السعودي",
+      "compliant": false
+    },
+    {
+      "symbol": "1150",
+      "name": "مصرف الإنماء",
+      "compliant": false
+    },
+    {
+      "symbol": "1120",
+      "name": "مصرف الراجحي",
+      "compliant": false
+    },
+    {
+      "symbol": "1140",
+      "name": "بنك البلاد",
+      "compliant": false
+    },
+    {
+      "symbol": "1080",
+      "name": "البنك العربي الوطني",
+      "compliant": false
+    },
+    {
+      "symbol": "1020",
+      "name": "بنك الجزيرة",
+      "compliant": false
+    },
+    {
+      "symbol": "1010",
+      "name": "بنك الرياض",
+      "compliant": false
+    },
+    {
+      "symbol": "1060",
+      "name": "البنك السعودي الأول",
+      "compliant": false
+    },
+    {
+      "symbol": "1050",
+      "name": "البنك السعودي الفرنسي",
+      "compliant": false
+    },
+    {
+      "symbol": "1030",
+      "name": "البنك السعودي للإستثمار",
+      "compliant": false
+    },
+    {
+      "symbol": "2170",
+      "name": "شركة اللجين",
+      "compliant": true
+    },
+    {
+      "symbol": "2060",
+      "name": "شركة التصنيع الوطنية",
+      "compliant": false
+    },
+    {
+      "symbol": "2210",
+      "name": "شركة نماء للكيماويات",
+      "compliant": false
+    },
+    {
+      "symbol": "2010",
+      "name": "الشركة السعودية للصناعات الأساسية",
+      "compliant": false
+    },
+    {
+      "symbol": "2020",
+      "name": "شركة سابك للمغذيات الزراعية",
+      "compliant": true
+    },
+    {
+      "symbol": "2250",
+      "name": "المجموعة السعودية للإستثمار الصناعي",
+      "compliant": true
+    },
+    {
+      "symbol": "2290",
+      "name": "شركة ينبع الوطنية للبتروكيماويات",
+      "compliant": true
+    },
+    {
+      "symbol": "2310",
+      "name": "شركة الصحراء العالمية للبتروكيماويات",
+      "compliant": true
+    },
+    {
+      "symbol": "2350",
+      "name": "شركة كيان السعودية للبتروكيماويات",
+      "compliant": true
+    },
+    {
+      "symbol": "2001",
+      "name": "شركة كيمائيات الميثانول",
+      "compliant": true
+    },
+    {
+      "symbol": "2380",
+      "name": "شركة رابغ للتكرير والبتروكيماويات",
+      "compliant": false
+    },
+    {
+      "symbol": "2330",
+      "name": "الشركة المتقدمة للبتروكيماويات",
+      "compliant": true
+    },
+    {
+      "symbol": "4200",
+      "name": "شركة الدريس للخدمات البترولية و النقليات",
+      "compliant": true
+    },
+    {
+      "symbol": "2080",
+      "name": "شركة الغاز والتصنيع الأهلية القابضة",
+      "compliant": true
+    },
+    {
+      "symbol": "4050",
+      "name": "الشركة السعودية لخدمات السيارات والمعدات",
+      "compliant": true
+    },
+    {
+      "symbol": "2222",
+      "name": "شركة الزيت العربية السعودية",
+      "compliant": false
+    },
+    {
+      "symbol": "2381",
+      "name": "شركة الحفر العربية",
+      "compliant": true
+    },
+    {
+      "symbol": "2223",
+      "name": "شركة أرامكو السعودية لزيوت الأساس",
+      "compliant": true
+    },
+    {
+      "symbol": "2382",
+      "name": "شركة أديس القابضة",
+      "compliant": false
+    },
+    {
+      "symbol": "3092",
+      "name": "شركة أسمنت الرياض",
+      "compliant": true
+    },
+    {
+      "symbol": "3005",
+      "name": "شركة أسمنت ام القرى",
+      "compliant": true
+    },
+    {
+      "symbol": "3010",
+      "name": "شركة الأسمنت العربية",
+      "compliant": true
+    },
+    {
+      "symbol": "3080",
+      "name": "شركة أسمنت المنطقة الشرقية",
+      "compliant": true
+    },
+    {
+      "symbol": "3040",
+      "name": "شركة أسمنت القصيم",
+      "compliant": true
+    },
+    {
+      "symbol": "3030",
+      "name": "شركة الأسمنت السعودية",
+      "compliant": true
+    },
+    {
+      "symbol": "3050",
+      "name": "شركة أسمنت المنطقة الجنوبية",
+      "compliant": false
+    },
+    {
+      "symbol": "3090",
+      "name": "شركة أسمنت تبوك",
+      "compliant": true
+    },
+    {
+      "symbol": "3020",
+      "name": "شركة أسمنت اليمامة",
+      "compliant": false
+    },
+    {
+      "symbol": "3060",
+      "name": "شركة أسمنت ينبع",
+      "compliant": true
+    },
+    {
+      "symbol": "3091",
+      "name": "شركة أسمنت الجوف",
+      "compliant": false
+    },
+    {
+      "symbol": "3004",
+      "name": "شركة أسمنت المنطقة الشمالية",
+      "compliant": true
+    },
+    {
+      "symbol": "3002",
+      "name": "شركة أسمنت نجران",
+      "compliant": true
+    },
+    {
+      "symbol": "3003",
+      "name": "شركة أسمنت المدينة",
+      "compliant": true
+    },
+    {
+      "symbol": "1214",
+      "name": "شركة الحسن غازي إبراهيم شاكر",
+      "compliant": true
+    },
+    {
+      "symbol": "4003",
+      "name": "الشركة المتحدة للإلكترونيات",
+      "compliant": true
+    },
+    {
+      "symbol": "4240",
+      "name": "شركة إيه إف جي إنترناشونال",
+      "compliant": false
+    },
+    {
+      "symbol": "4001",
+      "name": "شركة أسواق عبدالله العثيم",
+      "compliant": true
+    },
+    {
+      "symbol": "4180",
+      "name": "مجموعة فتيحي القابضة",
+      "compliant": true
+    },
+    {
+      "symbol": "4190",
+      "name": "شركة جرير للتسويق",
+      "compliant": true
+    },
+    {
+      "symbol": "4006",
+      "name": "الشركة السعودية للتسويق",
+      "compliant": false
+    },
+    {
+      "symbol": "4163",
+      "name": "شركة الدواء للخدمات الطبية",
+      "compliant": true
+    },
+    {
+      "symbol": "4011",
+      "name": "شركة لازوردي للمجوهرات",
+      "compliant": true
+    },
+    {
+      "symbol": "4008",
+      "name": "الشركة السعودية للعدد والأدوات",
+      "compliant": true
+    },
+    {
+      "symbol": "4051",
+      "name": "شركة باعظيم التجارية",
+      "compliant": true
+    },
+    {
+      "symbol": "4191",
+      "name": "شركة عبد الله سعد محمد أبو معطي للمكتبات",
+      "compliant": true
+    },
+    {
+      "symbol": "4161",
+      "name": "شركة بن داود القابضة",
+      "compliant": false
+    },
+    {
+      "symbol": "4012",
+      "name": "شركة ثوب الأصيل",
+      "compliant": true
+    },
+    {
+      "symbol": "4192",
+      "name": "شركة متاجر السيف للتنمية والاستثمار",
+      "compliant": true
+    },
+    {
+      "symbol": "4164",
+      "name": "شركة النهدي الطبية",
+      "compliant": true
+    },
+    {
+      "symbol": "4193",
+      "name": "شركة نايس ون بيوتي للتسويق الإلكتروني",
+      "compliant": true
+    },
+    {
+      "symbol": "4165",
+      "name": "شركة الماجد للعود",
+      "compliant": true
+    },
+    {
+      "symbol": "4016",
+      "name": "شركة الشرق الأوسط للصناعات الدوائية",
+      "compliant": true
+    },
+    {
+      "symbol": "4015",
+      "name": "شركة مصنع جمجوم للأدوية",
+      "compliant": false
+    },
+    {
+      "symbol": "2230",
+      "name": "الشركة الكيميائية السعودية القابضة",
+      "compliant": true
+    },
+    {
+      "symbol": "2070",
+      "name": "الشركة السعودية للصناعات الدوائية والمستلزمات الطبية",
+      "compliant": true
+    },
+    {
+      "symbol": "1212",
+      "name": "مجموعة أسترا الصناعية",
+      "compliant": true
+    },
+    {
+      "symbol": "6022",
+      "name": "شركة أرماح الرياضية",
+      "compliant": true
+    },
+    {
+      "symbol": "6018",
+      "name": "شركة الأندية للرياضة",
+      "compliant": true
+    },
+    {
+      "symbol": "1830",
+      "name": "شركة لجام للرياضة",
+      "compliant": true
+    },
+    {
+      "symbol": "4009",
+      "name": "شركة الشرق الأوسط للرعاية الصحية",
+      "compliant": false
+    },
+    {
+      "symbol": "4007",
+      "name": "شركة الحمادي القابضة",
+      "compliant": true
+    },
+    {
+      "symbol": "4013",
+      "name": "مجموعة الدكتور سليمان الحبيب للخدمات الطبية",
+      "compliant": true
+    },
+    {
+      "symbol": "4017",
+      "name": "شركة مستشفى الدكتور سليمان عبدالقادر فقيه",
+      "compliant": false
+    },
+    {
+      "symbol": "4018",
+      "name": "شركة الموسى الصحية",
+      "compliant": false
+    },
+    {
+      "symbol": "4019",
+      "name": "الشركة الطبية التخصصية",
+      "compliant": false
+    },
+    {
+      "symbol": "4005",
+      "name": "الشركة الوطنية للرعاية الطبية",
+      "compliant": false
+    },
+    {
+      "symbol": "4002",
+      "name": "شركة المواساة للخدمات الطبية",
+      "compliant": false
+    },
+    {
+      "symbol": "4004",
+      "name": "شركة دله للخدمات الصحية",
+      "compliant": true
+    },
+    {
+      "symbol": "4290",
+      "name": "شركة الخليج للتدريب والتعليم",
+      "compliant": true
+    },
+    {
+      "symbol": "6019",
+      "name": "شركة المسار الشامل للتعليم",
+      "compliant": false
+    },
+    {
+      "symbol": "4292",
+      "name": "شركة عطاء التعليمية",
+      "compliant": true
+    },
+    {
+      "symbol": "4291",
+      "name": "الشركة الوطنية للتربية و التعليم",
+      "compliant": true
+    },
+    {
+      "symbol": "4162",
+      "name": "شركة المنجم للأغذية",
+      "compliant": true
+    },
+    {
+      "symbol": "6012",
+      "name": "شركة ريدان الغذائية",
+      "compliant": true
+    },
+    {
+      "symbol": "2287",
+      "name": "الشركة العربية للاستثمار الزراعي والصناعي",
+      "compliant": true
+    },
+    {
+      "symbol": "2284",
+      "name": "شركة المطاحن الحديثة للمنتجات الغذائية",
+      "compliant": true
+    },
+    {
+      "symbol": "2283",
+      "name": "شركة المطاحن الأولى",
+      "compliant": true
+    },
+    {
+      "symbol": "6013",
+      "name": "شركة الأعمال التطويرية الغذائية",
+      "compliant": true
+    },
+    {
+      "symbol": "6016",
+      "name": "شركة مطاعم بيت الشطيرة للوجبات السريعة",
+      "compliant": true
+    },
+    {
+      "symbol": "2285",
+      "name": "شركة المطاحن العربية للمنتجات الغذائية",
+      "compliant": true
+    },
+    {
+      "symbol": "2286",
+      "name": "شركة المطاحن الرابعة",
+      "compliant": true
+    },
+    {
+      "symbol": "2281",
+      "name": "شركة التنمية الغذائية",
+      "compliant": true
+    },
+    {
+      "symbol": "2288",
+      "name": "شركة نفوذ للمنتجات الغذائية",
+      "compliant": true
+    },
+    {
+      "symbol": "6015",
+      "name": "شركة أمريكانا للمطاعم العالمية بي إل سي - شركة أجنبية",
+      "compliant": false
+    },
+    {
+      "symbol": "2282",
+      "name": "شركة نقي للمياه",
+      "compliant": true
+    },
+    {
+      "symbol": "6014",
+      "name": "شركة الآمار الغذائية",
+      "compliant": true
+    },
+    {
+      "symbol": "6002",
+      "name": "شركة هرفي للخدمات الغذائية",
+      "compliant": true
+    },
+    {
+      "symbol": "6004",
+      "name": "شركة كاتريون للتموين القابضة",
+      "compliant": false
+    },
+    {
+      "symbol": "6001",
+      "name": "شركة حلواني إخوان",
+      "compliant": true
+    },
+    {
+      "symbol": "2270",
+      "name": "الشركة السعودية لمنتجات الألبان والأغذية",
+      "compliant": true
+    },
+    {
+      "symbol": "2050",
+      "name": "مجموعة صافولا",
+      "compliant": true
+    },
+    {
+      "symbol": "2280",
+      "name": "شركة المراعي",
+      "compliant": true
+    },
+    {
+      "symbol": "2100",
+      "name": "شركة وفرة للصناعة والتنمية",
+      "compliant": true
+    },
+    {
+      "symbol": "6010",
+      "name": "الشركة الوطنية للتنمية الزراعية",
+      "compliant": true
+    },
+    {
+      "symbol": "6020",
+      "name": "شركة القصيم القابضة للاستثمار",
+      "compliant": true
+    },
+    {
+      "symbol": "6040",
+      "name": "شركة تبوك للتنمية الزراعية",
+      "compliant": true
+    },
+    {
+      "symbol": "6050",
+      "name": "الشركة السعودية للأسماك",
+      "compliant": false
+    },
+    {
+      "symbol": "6060",
+      "name": "شركة الشرقية للتنمية",
+      "compliant": true
+    },
+    {
+      "symbol": "6070",
+      "name": "شركة الجوف الزراعية",
+      "compliant": true
+    },
+    {
+      "symbol": "6090",
+      "name": "شركة جازان للتنمية والاستثمار",
+      "compliant": true
+    },
+    {
+      "symbol": "4061",
+      "name": "مجموعة أنعام الدولية القابضة",
+      "compliant": true
+    },
+    {
+      "symbol": "4140",
+      "name": "الشركة السعودية للصادرات الصناعية",
+      "compliant": true
+    },
+    {
+      "symbol": "4080",
+      "name": "شركة سناد القابضة",
+      "compliant": true
+    },
+    {
+      "symbol": "4130",
+      "name": "شركة درب السعودية الأستثمارية",
+      "compliant": true
+    },
+    {
+      "symbol": "2030",
+      "name": "شركة المصافي العربية السعودية",
+      "compliant": true
+    },
+    {
+      "symbol": "2120",
+      "name": "الشركة السعودية للصناعات المتطورة",
+      "compliant": true
+    },
+    {
+      "symbol": "2140",
+      "name": "شركة أيان للإستثمار",
+      "compliant": false
+    },
+    {
+      "symbol": "4280",
+      "name": "شركة المملكة القابضة",
+      "compliant": false
+    },
+    {
+      "symbol": "1832",
+      "name": "شركة صدر للخدمات اللوجستية",
+      "compliant": true
+    },
+    {
+      "symbol": "4147",
+      "name": "شركة اتحاد جروننفلدر سعدي القابضة",
+      "compliant": true
+    },
+    {
+      "symbol": "2082",
+      "name": "شركة أكوا باور",
+      "compliant": false
+    },
+    {
+      "symbol": "2083",
+      "name": "شركة مرافق الكهرباء والمياه بالجبيل وينبع",
+      "compliant": false
+    },
+    {
+      "symbol": "4146",
+      "name": "شركة جاز العربية للخدمات",
+      "compliant": true
+    },
+    {
+      "symbol": "2081",
+      "name": "شركة الخريف لتقنية المياه والطاقة",
+      "compliant": true
+    },
+    {
+      "symbol": "2084",
+      "name": "شركة مياهنا",
+      "compliant": false
+    },
+    {
+      "symbol": "5110",
+      "name": "الشركة السعودية للطاقة",
+      "compliant": false
+    },
+    {
+      "symbol": "8010",
+      "name": "الشركة التعاونية للتأمين",
+      "compliant": true
+    },
+    {
+      "symbol": "8050",
+      "name": "شركة سلامة للتأمين التعاوني",
+      "compliant": false
+    },
+    {
+      "symbol": "8190",
+      "name": "الشركة المتحدة للتأمين التعاوني",
+      "compliant": true
+    },
+    {
+      "symbol": "8180",
+      "name": "شركة الصقر للتأمين التعاوني",
+      "compliant": false
+    },
+    {
+      "symbol": "8230",
+      "name": "شركة الراجحي للتأمين التعاوني",
+      "compliant": true
+    },
+    {
+      "symbol": "8280",
+      "name": "شركة ليفا للتأمين",
+      "compliant": false
+    },
+    {
+      "symbol": "8150",
+      "name": "المجموعة المتحدة للتأمين التعاوني",
+      "compliant": true
+    },
+    {
+      "symbol": "8210",
+      "name": "شركة بوبا العربية للتأمين التعاوني",
+      "compliant": true
+    },
+    {
+      "symbol": "8070",
+      "name": "شركة الدرع العربي للتأمين التعاوني",
+      "compliant": true
+    },
+    {
+      "symbol": "8260",
+      "name": "الشركة الخليجية العامة للتأمين التعاوني",
+      "compliant": true
+    },
+    {
+      "symbol": "8012",
+      "name": "شركة الجزيرة تكافل تعاوني",
+      "compliant": true
+    },
+    {
+      "symbol": "8311",
+      "name": "شركة عناية السعودية للتأمين التعاوني",
+      "compliant": true
+    },
+    {
+      "symbol": "8160",
+      "name": "شركة التأمين العربية التعاونية",
+      "compliant": false
+    },
+    {
+      "symbol": "8250",
+      "name": "مجموعة الخليج للتأمين",
+      "compliant": false
+    },
+    {
+      "symbol": "8240",
+      "name": "شركة تْشب العربية للتأمين التعاوني",
+      "compliant": false
+    },
+    {
+      "symbol": "8300",
+      "name": "الشركة الوطنية للتأمين",
+      "compliant": false
+    },
+    {
+      "symbol": "8310",
+      "name": "شركة أمانة للتأمين التعاوني",
+      "compliant": false
+    },
+    {
+      "symbol": "8200",
+      "name": "الشركة السعودية لإعادة التأمين",
+      "compliant": false
+    },
+    {
+      "symbol": "8120",
+      "name": "شركة إتحاد الخليج الأهلية للتأمين التعاوني",
+      "compliant": false
+    },
+    {
+      "symbol": "8020",
+      "name": "شركة ملاذ للتأمين التعاوني",
+      "compliant": true
+    },
+    {
+      "symbol": "8170",
+      "name": "شركة الاتحاد للتأمين التعاوني",
+      "compliant": true
+    },
+    {
+      "symbol": "8060",
+      "name": "شركة ولاء للتأمين التعاوني",
+      "compliant": false
+    },
+    {
+      "symbol": "8040",
+      "name": "شركة متكاملة للتأمين",
+      "compliant": false
+    },
+    {
+      "symbol": "8030",
+      "name": "شركة المتوسط والخليج للتأمين وإعادة التأمين التعاوني",
+      "compliant": false
+    },
+    {
+      "symbol": "8100",
+      "name": "الشركة العربية السعودية للتأمين التعاوني",
+      "compliant": false
+    },
+    {
+      "symbol": "2360",
+      "name": "الشركة السعودية لإنتاج الأنابيب الفخارية",
+      "compliant": false
+    },
+    {
+      "symbol": "1213",
+      "name": "شركة نسيج العالمية التجارية",
+      "compliant": false
+    },
+    {
+      "symbol": "1320",
+      "name": "الشركة السعودية لأنابيب الصلب",
+      "compliant": false
+    },
+    {
+      "symbol": "1302",
+      "name": "شركة بوان",
+      "compliant": false
+    },
+    {
+      "symbol": "1201",
+      "name": "شركة تكوين المتطورة للصناعات",
+      "compliant": false
+    },
+    {
+      "symbol": "2320",
+      "name": "شركة البابطين للطاقة والإتصالات",
+      "compliant": true
+    },
+    {
+      "symbol": "2340",
+      "name": "شركة ارتيكس للاستثمار الصناعي",
+      "compliant": true
+    },
+    {
+      "symbol": "1210",
+      "name": "شركة الصناعات الكيميائية الأساسية",
+      "compliant": false
+    },
+    {
+      "symbol": "2370",
+      "name": "شركة الشرق الأوسط للكابلات المتخصصة",
+      "compliant": false
+    },
+    {
+      "symbol": "2300",
+      "name": "الشركة السعودية لصناعة الورق",
+      "compliant": false
+    },
+    {
+      "symbol": "1301",
+      "name": "شركة إتحاد مصانع الأسلاك",
+      "compliant": true
+    },
+    {
+      "symbol": "2090",
+      "name": "شركة الجبس الأهلية",
+      "compliant": true
+    },
+    {
+      "symbol": "2160",
+      "name": "شركة أميانتيت العربية السعودية",
+      "compliant": true
+    },
+    {
+      "symbol": "2110",
+      "name": "شركة الكابلات السعودية",
+      "compliant": true
+    },
+    {
+      "symbol": "2040",
+      "name": "شركة الخزف السعودي",
+      "compliant": true
+    },
+    {
+      "symbol": "2180",
+      "name": "شركة تصنيع مواد التعبئة والتغليف",
+      "compliant": false
+    },
+    {
+      "symbol": "2200",
+      "name": "الشركة العربية للأنابيب",
+      "compliant": true
+    },
+    {
+      "symbol": "2220",
+      "name": "الشركة الوطنية لتصنيع وسبك المعادن",
+      "compliant": false
+    },
+    {
+      "symbol": "2130",
+      "name": "الشركة السعودية للتنمية الصناعية",
+      "compliant": true
+    },
+    {
+      "symbol": "2240",
+      "name": "شركة صناعات البناء المتقدمة",
+      "compliant": false
+    },
+    {
+      "symbol": "4143",
+      "name": "شركة مجموعة التيسير تالكو الصناعية",
+      "compliant": true
+    },
+    {
+      "symbol": "4194",
+      "name": "شركة مجموعة منزل التسويق للتجارة",
+      "compliant": true
+    },
+    {
+      "symbol": "3008",
+      "name": "شركة الكثيري القابضة",
+      "compliant": false
+    },
+    {
+      "symbol": "4148",
+      "name": "شركة الوسائل الصناعية",
+      "compliant": true
+    },
+    {
+      "symbol": "1321",
+      "name": "شركة أنابيب الشرق المتكاملة للصناعة",
+      "compliant": false
+    },
+    {
+      "symbol": "1202",
+      "name": "شركة الشرق الأوسط لصناعة وإنتاج الورق",
+      "compliant": false
+    },
+    {
+      "symbol": "4142",
+      "name": "شركة مجموعة كابلات الرياض",
+      "compliant": true
+    },
+    {
+      "symbol": "1304",
+      "name": "شركة اليمامة للصناعات الحديدية",
+      "compliant": true
+    },
+    {
+      "symbol": "1303",
+      "name": "شركة الصناعات الكهربائية",
+      "compliant": false
+    },
+    {
+      "symbol": "4141",
+      "name": "شركة العمران للصناعة والتجارة",
+      "compliant": false
+    },
+    {
+      "symbol": "3007",
+      "name": "شركة زهرة الواحة للتجارة",
+      "compliant": true
+    },
+    {
+      "symbol": "1323",
+      "name": "الشركة المتحدة لصناعات الكرتون",
+      "compliant": true
+    },
+    {
+      "symbol": "1322",
+      "name": "شركة المصانع الكبرى للتعدين",
+      "compliant": true
+    },
+    {
+      "symbol": "1211",
+      "name": "شركة التعدين العربية السعودية",
+      "compliant": false
+    },
+    {
+      "symbol": "4334",
+      "name": "صندوق المعذر ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4350",
+      "name": "صندوق الاستثمار اريك ريت المتنوع",
+      "compliant": true
+    },
+    {
+      "symbol": "4349",
+      "name": "صندوق الإنماء ريت الفندقي",
+      "compliant": true
+    },
+    {
+      "symbol": "4348",
+      "name": "صندوق الخبير ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4332",
+      "name": "صندوق جدوى ريت الحرمين",
+      "compliant": false
+    },
+    {
+      "symbol": "4333",
+      "name": "صندوق تعليم ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4335",
+      "name": "صندوق مشاركة ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4336",
+      "name": "صندوق مُلكيّة - عقارات الخليج ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4337",
+      "name": "صندوق العزيزية ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4338",
+      "name": "صندوق الأهلي ريت 1",
+      "compliant": true
+    },
+    {
+      "symbol": "4344",
+      "name": "صندوق سدكو كابيتال ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4339",
+      "name": "صندوق دراية ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4340",
+      "name": "صندوق الراجحي ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4345",
+      "name": "صندوق الإنماء ريت لقطاع التجزئة",
+      "compliant": true
+    },
+    {
+      "symbol": "4342",
+      "name": "صندوق جدوى ريت السعودية",
+      "compliant": true
+    },
+    {
+      "symbol": "4346",
+      "name": "صندوق ميفك ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4347",
+      "name": "صندوق بنيان ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4331",
+      "name": "صندوق الجزيرة ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4330",
+      "name": "الرياض ريت",
+      "compliant": true
+    },
+    {
+      "symbol": "4321",
+      "name": "شركة المراكز العربية",
+      "compliant": true
+    },
+    {
+      "symbol": "4322",
+      "name": "شركة رتال للتطوير العمراني",
+      "compliant": true
+    },
+    {
+      "symbol": "4323",
+      "name": "شركة سمو العقارية",
+      "compliant": true
+    },
+    {
+      "symbol": "4325",
+      "name": "شركة أم القرى للتنمية والإعمار",
+      "compliant": true
+    },
+    {
+      "symbol": "4320",
+      "name": "شركة الأندلس العقارية",
+      "compliant": true
+    },
+    {
+      "symbol": "4324",
+      "name": "شركة بنان العقارية",
+      "compliant": true
+    },
+    {
+      "symbol": "4326",
+      "name": "شركة دار الماجد العقارية",
+      "compliant": true
+    },
+    {
+      "symbol": "4327",
+      "name": "شركة الرمز للعقارات",
+      "compliant": true
+    },
+    {
+      "symbol": "4328",
+      "name": "شركة لدن للاستثمار",
+      "compliant": true
+    },
+    {
+      "symbol": "4310",
+      "name": "مدينة المعرفة الإقتصادية",
+      "compliant": true
+    },
+    {
+      "symbol": "4220",
+      "name": "إعمار المدينة الإقتصادية",
+      "compliant": true
+    },
+    {
+      "symbol": "4230",
+      "name": "شركة البحر الأحمر العالمية",
+      "compliant": false
+    },
+    {
+      "symbol": "4300",
+      "name": "شركة دار الأركان للتطوير العقاري",
+      "compliant": true
+    },
+    {
+      "symbol": "4250",
+      "name": "شركة جبل عمر للتطوير",
+      "compliant": true
+    },
+    {
+      "symbol": "4150",
+      "name": "شركة الرياض للتعمير",
+      "compliant": true
+    },
+    {
+      "symbol": "4020",
+      "name": "الشركة العقارية السعودية",
+      "compliant": true
+    },
+    {
+      "symbol": "4100",
+      "name": "شركة مكة للإنشاء والتعمير",
+      "compliant": true
+    },
+    {
+      "symbol": "4090",
+      "name": "شركة طيبة للإستثمار",
+      "compliant": true
+    },
+    {
+      "symbol": "4030",
+      "name": "الشركة الوطنية السعودية للنقل البحري",
+      "compliant": true
+    },
+    {
+      "symbol": "4110",
+      "name": "شركة باتك للإستثمار والأعمال اللوجستية",
+      "compliant": true
+    },
+    {
+      "symbol": "4040",
+      "name": "الشركة السعودية للنقل الجماعي",
+      "compliant": true
+    },
+    {
+      "symbol": "2190",
+      "name": "شركة البنى التحتية المستدامة القابضة",
+      "compliant": false
+    },
+    {
+      "symbol": "4260",
+      "name": "الشركة المتحدة الدولية للمواصلات",
+      "compliant": true
+    },
+    {
+      "symbol": "4265",
+      "name": "شركة شري للتجارة",
+      "compliant": true
+    },
+    {
+      "symbol": "4264",
+      "name": "شركة طيران ناس",
+      "compliant": false
+    },
+    {
+      "symbol": "4262",
+      "name": "شركة لومي للتأجير",
+      "compliant": true
+    },
+    {
+      "symbol": "4031",
+      "name": "الشركة السعودية للخدمات الأرضية",
+      "compliant": true
+    },
+    {
+      "symbol": "4263",
+      "name": "شركة سال السعودية للخدمات اللوجستية",
+      "compliant": false
+    },
+    {
+      "symbol": "4261",
+      "name": "شركة ذيب لتأجير السيارات",
+      "compliant": true
+    },
+    {
+      "symbol": "4071",
+      "name": "الشركة العربية للتعهدات الفنية",
+      "compliant": false
+    },
+    {
+      "symbol": "4072",
+      "name": "شركة مجموعة إم بي سي",
+      "compliant": false
+    },
+    {
+      "symbol": "4210",
+      "name": "المجموعة السعودية للأبحاث والإعلام",
+      "compliant": false
+    },
+    {
+      "symbol": "4270",
+      "name": "الشركة السعودية للطباعة والتغليف",
+      "compliant": false
+    },
+    {
+      "symbol": "4070",
+      "name": "شركة تهامة للإعلان والعلاقات العامة والتسويق",
+      "compliant": true
+    },
+    {
+      "symbol": "4170",
+      "name": "شركة المشروعات السياحية",
+      "compliant": true
+    },
+    {
+      "symbol": "1810",
+      "name": "مجموعة سيرا القابضة",
+      "compliant": false
+    },
+    {
+      "symbol": "1820",
+      "name": "شركة مجموعة بان القابضة",
+      "compliant": true
+    },
+    {
+      "symbol": "7202",
+      "name": "الشركة العربية لخدمات الإنترنت والاتصالات",
+      "compliant": true
+    },
+    {
+      "symbol": "7203",
+      "name": "شركة علم",
+      "compliant": true
+    },
+    {
+      "symbol": "7200",
+      "name": "شركة المعمر لأنظمة المعلومات",
+      "compliant": false
+    },
+    {
+      "symbol": "7201",
+      "name": "شركة بحر العرب لأنظمة المعلومات",
+      "compliant": false
+    },
+    {
+      "symbol": "7204",
+      "name": "شركة العرض المتقن للخدمات التجارية",
+      "compliant": true
+    },
+    {
+      "symbol": "7211",
+      "name": "شركة عزم السعودية للاتصالات وتقنية المعلومات",
+      "compliant": true
+    },
+    {
+      "symbol": "7205",
+      "name": "شرکة دار البلد لحلول الأعمال",
+      "compliant": false
+    },
+    {
+      "symbol": "8313",
+      "name": "شركة رسن لتقنية المعلومات",
+      "compliant": false
+    },
+    {
+      "symbol": "1834",
+      "name": "الشركة السعودية لحلول القوى البشرية",
+      "compliant": true
+    },
+    {
+      "symbol": "1835",
+      "name": "شركة تمكين للموارد البشرية",
+      "compliant": true
+    },
+    {
+      "symbol": "1833",
+      "name": "شركة الموارد للقوى البشرية",
+      "compliant": true
+    },
+    {
+      "symbol": "1831",
+      "name": "شركة مهارة للموارد البشرية",
+      "compliant": true
+    }
+  ]
+}

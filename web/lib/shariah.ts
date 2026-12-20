@@ -1,4 +1,5 @@
 import { TASI_COMPLIANCE_UNIVERSE, type ComplianceStatusLabel, type UniverseStock } from "../prisma/tasiUniverse";
+import { osaimiCompliant } from "./osaimiShariah";
 import { publishShariahAssignment, readUserShariah, statusFromLists, writeUserShariah } from "./shariahAssignments";
 
 export type ShariahFilter = "all" | "pure";
@@ -33,6 +34,13 @@ export function classifyShariah(
 export function shariahStatus(symbol: string): ComplianceStatusLabel | null {
   const ticker = symbol.trim().toUpperCase();
   const item = BY_SYMBOL.get(ticker);
+  const listed = osaimiCompliant(ticker);
+  if (listed === true) return statusFromLists("PURE", readUserShariah(ticker));
+  if (listed === false) {
+    const screened = item ? classifyShariah(item) : null;
+    if (screened === "PROHIBITED" || item?.currentStatus === "PROHIBITED") return "PROHIBITED";
+    return statusFromLists("MIXED", readUserShariah(ticker));
+  }
   return statusFromLists(item ? classifyShariah(item) : null, readUserShariah(ticker));
 }
 
@@ -57,6 +65,14 @@ export function isProhibitedStock(symbol: string): boolean {
 const DEBT_WORDS = /صكوك|سندات|sukuk|bonds?/i;
 /** Perpetual sukuk that is not in the 5xxx band, so the name alone cannot identify it. */
 const DEBT_SYMBOLS = new Set(["1113"]);
+const ETF_SYMBOL = /^94\d{2}$/;
+
+export function isExchangeFund(symbol: string, name?: string | null): boolean {
+  const ticker = symbol.trim().toUpperCase();
+  if (ETF_SYMBOL.test(ticker)) return true;
+  const label = name ?? "";
+  return label.includes("صندوق") && /متداول|صكوك|سند/.test(label);
+}
 
 export function isDebtInstrument(symbol: string, name?: string | null, sector?: string | null): boolean {
   const ticker = symbol.trim().toUpperCase();
@@ -68,20 +84,21 @@ export function isDebtInstrument(symbol: string, name?: string | null, sector?: 
 }
 
 export function isBlockedSymbol(symbol: string, status?: string | null, name?: string | null): boolean {
-  if (isUnlistedSymbol(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol, name)) return true;
+  if (isUnlistedSymbol(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol, name) || isExchangeFund(symbol, name)) return true;
   const raw = (status ?? "").trim();
   const upper = raw.toUpperCase();
   return upper === "PROHIBITED" || upper === "HARAM" || raw === "محرم" || raw === "محرّم";
 }
 
 export function passesShariahFilter(symbol: string, mode: ShariahFilter): boolean {
-  if (isUnlistedSymbol(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol)) return false;
+  if (isUnlistedSymbol(symbol) || isProhibitedStock(symbol) || isDebtInstrument(symbol) || isExchangeFund(symbol)) return false;
   if (mode === "pure") return isPureStock(symbol);
   return true;
 }
 
 export function parseShariahFilter(value: string | null | undefined): ShariahFilter {
-  return value === "pure" || value === "نقي" ? "pure" : "all";
+  if (value === "all" || value === "الكل" || value === "الكل المسموح") return "all";
+  return "pure";
 }
 
 export { MAX_DEBT_RATIO, MAX_IMPURE_INCOME, MAX_INTEREST_SECURITIES };

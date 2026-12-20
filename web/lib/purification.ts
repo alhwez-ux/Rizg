@@ -1,7 +1,7 @@
 import { TASI_COMPLIANCE_UNIVERSE } from "@/prisma/tasiUniverse";
 
 import { searchListedCompanies, type ListedCompany } from "@/lib/listedCompanies";
-import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { isProhibitedStock, passesShariahFilter, shariahStatus, type ShariahFilter } from "@/lib/shariah";
 
 const BY_SYMBOL = new Map(TASI_COMPLIANCE_UNIVERSE.map((item) => [item.symbol, item]));
 
@@ -32,8 +32,10 @@ export function percentFromStoredRate(rate: number | null | undefined): number |
 }
 
 export function purificationPercentFor(symbol: string): number | null {
-  const item = BY_SYMBOL.get(symbol.trim().toUpperCase());
-  if (!item || item.currentStatus === "PROHIBITED") return null;
+  const ticker = symbol.trim().toUpperCase();
+  if (isProhibitedStock(ticker) || shariahStatus(ticker) === "PROHIBITED") return null;
+  const item = BY_SYMBOL.get(ticker);
+  if (!item) return null;
   return percentFromStoredRate(item.purificationRate);
 }
 

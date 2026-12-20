@@ -15,7 +15,7 @@ def test_assignment_fills_only_an_unclassified_listed_name(tmp_path, monkeypatch
 
     assert remember_shariah_assignment("1120", "MIXED") is None
     assert remember_shariah_assignment("4701", "PURE") is None
-    assert classified_status("1120") == "PURE"
+    assert classified_status("1120") == "MIXED"
 
     saved = remember_shariah_assignment("4328", "نقي", "لدن")
     assert saved == {"symbol": "4328", "status": "PURE"}

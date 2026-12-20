@@ -83,7 +83,9 @@ assert.equal(buildTechnicalReadout(tape({ symbol: "5274", name: "5274" })), null
 assert.equal(buildTechnicalReadout(tape({ symbol: "5333", name: "سندات" })), null);
 assert.equal(technicalAllowed("2222", "أرامكو", "pure"), false);
 assert.equal(technicalAllowed("2222", "أرامكو", "all"), true);
-assert.equal(technicalAllowed("1120", "الراجحي", "pure"), true);
+assert.equal(technicalAllowed("1120", "الراجحي", "pure"), false);
+assert.equal(technicalAllowed("1120", "الراجحي", "all"), true);
+assert.equal(technicalAllowed("7010", "اس تي سي", "pure"), true);
 assert.equal(technicalAllowed("1010", "بنك الرياض", "all"), false);
 
 const locked = plan();

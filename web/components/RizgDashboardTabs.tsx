@@ -65,6 +65,7 @@ import { isDebtInstrument, isProhibitedStock, isUnlistedSymbol, parseShariahFilt
 import { holdDisplayedRows, nextDisplayWake, type HeldRow } from "@/lib/radarHold";
 import type { UnderWatchRow } from "@/lib/underWatch";
 import { isFundName } from "@/lib/purification";
+import { applyOsaimiReference, OSAIMI_SHARIAH_EVENT } from "@/lib/osaimiShariah";
 import { SHARIAH_ASSIGNMENTS_EVENT, syncShariahAssignments } from "@/lib/shariahAssignments";
 import { CatalogueAddForm } from "@/components/CatalogueAddForm";
 import { FollowedStocksBoard } from "@/components/FollowedStocksBoard";
@@ -467,11 +468,21 @@ function DashboardShell() {
     const refresh = () => setShariahTick((value) => value + 1);
     window.addEventListener(SHARIAH_ASSIGNMENTS_EVENT, refresh);
     window.addEventListener(CATALOGUE_ADDITIONS_EVENT, refresh);
+    window.addEventListener(OSAIMI_SHARIAH_EVENT, refresh);
     prepareCatalogueAdditions();
     refresh();
+    void fetch("/api/shariah-reference", { cache: "no-store", credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        applyOsaimiReference(await response.json());
+      })
+      .catch(() => {
+        /* the bundled Osaimi list already drives the default filter */
+      });
     return () => {
       window.removeEventListener(SHARIAH_ASSIGNMENTS_EVENT, refresh);
       window.removeEventListener(CATALOGUE_ADDITIONS_EVENT, refresh);
+      window.removeEventListener(OSAIMI_SHARIAH_EVENT, refresh);
     };
   }, []);
   const { rows: dividendRows, hint: dividendHint, asOf: dividendAsOf, error: dividendError, loading: dividendLoading } =
@@ -485,7 +496,7 @@ function DashboardShell() {
     loading: consensusLoading,
     error: consensusError,
   } = useAnalystConsensus(shariahFilter === "pure", 5);
-  const [catalogueFilter, setCatalogueFilter] = useState<CatalogueFilter>("all");
+  const [catalogueFilter, setCatalogueFilter] = useState<CatalogueFilter>("pure");
   const [catalogueQuery, setCatalogueQuery] = useState("");
   const [catalogueHidden, setCatalogueHidden] = useState<Set<string>>(() => new Set());
   const hideCatalogue = useCallback((symbol: string) => {
@@ -500,7 +511,7 @@ function DashboardShell() {
   }, []);
   const catalogueRows = useMemo(() => {
     const needle = foldCatalogueQuery(catalogueQuery);
-    return catalogueCompanies(undefined, catalogueFilter)
+    return catalogueCompanies(undefined, shariahFilter === "pure" ? "pure" : catalogueFilter)
       .filter((item) => !catalogueHidden.has(item.symbol))
       .filter((item) => {
         if (!needle) return true;
@@ -511,7 +522,7 @@ function DashboardShell() {
         symbolName: item.name,
         nameLocked: catalogueNameLocked(item.symbol),
       }));
-  }, [catalogueFilter, catalogueHidden, catalogueQuery, shariahTick]);
+  }, [catalogueFilter, catalogueHidden, catalogueQuery, shariahFilter, shariahTick]);
   const addFollowedFromRow = useCallback(
     (company: { symbol: string; name: string }) => {
       if (!watchlistAddAllowed(company.symbol, company.name)) return;
@@ -792,7 +803,7 @@ function DashboardShell() {
               <div data-header-frame="shariah" className="flex w-full items-center justify-center">
                 <ShariahFilterBar
                   value={shariahFilter}
-                  onChange={(next) => replaceQuery({ shariah: next === "pure" ? "pure" : null })}
+                  onChange={(next) => replaceQuery({ shariah: next === "all" ? "all" : null })}
                 />
               </div>
             </HeaderCell>

@@ -11,7 +11,8 @@ const rajhi = buildStockDossier("1120", 100, {
   block_trades: 3,
 });
 
-assert.equal(rajhi.shariah, "PURE");
+assert.equal(rajhi.shariah, "MIXED");
+assert.equal(buildStockDossier("7010", 40, null).shariah, "PURE");
 assert.equal(rajhi.peRatio, 15.56);
 assert.equal(rajhi.dividendYieldPct, 2.53);
 assert.equal(rajhi.debtToMarket, 0.04);

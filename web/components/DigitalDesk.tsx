@@ -13,6 +13,7 @@ import { formatCompact, formatMoney, formatPercent, formatPrice } from "@/lib/li
 import { signedClass } from "@/lib/market-tone";
 import type { LiquidityGrade } from "@/lib/dailyLiquidity";
 import { fetchRankingMatrix, type RankingRow } from "@/lib/rankingMatrix";
+import { osaimiLastUpdated } from "@/lib/osaimiShariah";
 import { passesShariahFilter, shariahStatus, type ShariahFilter } from "@/lib/shariah";
 
 type FilterId = "all" | "pure" | "opportunities" | "consensus";
@@ -154,7 +155,7 @@ export function DigitalDesk({
   const index = useTasiIndex();
   const correction = useCorrectionRadar(live);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<FilterId>("all");
+  const [filter, setFilter] = useState<FilterId>("pure");
   const [sortKey, setSortKey] = useState<SortKey>("grade");
   const [sortDesc, setSortDesc] = useState(true);
   const [ranks, setRanks] = useState<RankingRow[]>([]);
@@ -358,7 +359,12 @@ export function DigitalDesk({
                             : "text-zinc-400"
                       }`}
                     >
-                      {shariahLabel(row.symbol)}
+                      <span
+                        data-compliance-badge
+                        title={`${ar.shariahReferenceScholar} · ${ar.shariahReferenceUpdated} ${osaimiLastUpdated()} — ${ar.shariahReferenceDisclaimer}`}
+                      >
+                        {shariahLabel(row.symbol)}
+                      </span>
                     </td>
                     <td className="px-3 py-2">{healthLabel(health.get(row.symbol), row.vwap)}</td>
                     <td className="px-3 py-2">{analystLabel(analysts.get(row.symbol))}</td>

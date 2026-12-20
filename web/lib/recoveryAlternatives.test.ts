@@ -79,7 +79,7 @@ const same: FastReboundRow = { ...rebound, symbol: "1120", name: "الراجحي
 const blocked: FastReboundRow = { ...rebound, symbol: "4701", name: "صندوق الخبير" };
 const prohibited: FastReboundRow = { ...rebound, symbol: "1180", name: "الأهلي السعودي" };
 const debt: FastReboundRow = { ...rebound, symbol: "1113", name: "صكوك" };
-const pureBank: FastReboundRow = { ...rebound, symbol: "1140", name: "بنك البلاد", shariahStatus: "PURE" };
+const pureBank: FastReboundRow = { ...rebound, symbol: "8230", name: "تكافل الراجحي", shariahStatus: "PURE" };
 
 const reversal = {
   symbol: "1211",
@@ -116,15 +116,15 @@ const rows = recoveryAlternatives({
 
 assert.deepEqual(
   rows.map((row) => row.symbol),
-  ["1140", "2222", "1211"],
+  ["2222", "8230", "1211"],
 );
 assert.equal(new Set(rows.map((row) => row.sector)).size, 3);
 assert.equal(rows.every((row) => row.reasons.includes("قطاع مختلف")), true);
-assert.equal(rows.find((row) => row.symbol === "1140")?.reasons.includes("تصنيف قوي"), true);
+assert.equal(rows.find((row) => row.symbol === "8230")?.reasons.includes("تصنيف قوي"), true);
 assert.equal(rows.find((row) => row.symbol === "1211")?.reasons.includes("تصنيف قوي"), false);
 assert.equal(rows.some((row) => row.reasons.some((reason) => reason.startsWith("سيولة"))), false);
 assert.equal(rows.some((row) => row.symbol === "1120" || row.symbol === "2010" || row.symbol === "4701" || row.symbol === "1180" || row.symbol === "1113"), false);
-assert.equal(rows.some((row) => row.symbol === "1140"), true);
+assert.equal(rows.some((row) => row.symbol === "8230"), true);
 
 const pureRows = recoveryAlternatives({
   loss: 100,
@@ -136,7 +136,7 @@ const pureRows = recoveryAlternatives({
 });
 assert.deepEqual(
   pureRows.map((row) => row.symbol),
-  ["1140"],
+  ["8230"],
 );
 assert.equal(pureRows.some((row) => row.symbol === "2222" || row.symbol === "1211" || row.symbol === "1180" || row.symbol === "4701"), false);
 const aramco = rows.find((row) => row.symbol === "2222");
@@ -165,7 +165,7 @@ const liquidRows = recoveryAlternatives({
     ...emptyStrategy,
     liquidity: new Map([
       ["2222", { value: 12_000_000, inflow: 12_000_000, outflow: 0 }],
-      ["1140", { value: 500_000, inflow: 500_000, outflow: 0 }],
+      ["8230", { value: 500_000, inflow: 500_000, outflow: 0 }],
     ]),
   },
   rebound: [rebound, pureBank],
@@ -173,7 +173,7 @@ const liquidRows = recoveryAlternatives({
 });
 assert.deepEqual(
   liquidRows.map((row) => row.symbol),
-  ["2222", "1140"],
+  ["2222", "8230"],
 );
 assert.equal(liquidRows[0]?.reasons.includes("سيولة كبيرة"), true);
 assert.equal(liquidRows[1]?.reasons.includes("سيولة قليلة"), true);
@@ -185,20 +185,20 @@ const diversified = recoveryAlternatives({
   strategy: emptyStrategy,
   rebound: [
     pureBank,
-    { ...pureBank, symbol: "1150", name: "الإنماء", score: 70 },
+    { ...pureBank, symbol: "8260", name: "الخليجية العامة", score: 70 },
     { ...pureBank, symbol: "1182", name: "أم القرى", score: 60 },
   ],
   reversal: [],
 });
-assert.equal(diversified[0]?.symbol, "1140");
+assert.equal(diversified[0]?.symbol, "8230");
 assert.equal(diversified.some((row) => row.symbol === "1182"), true);
-assert.equal(diversified.findIndex((row) => row.symbol === "1182") < diversified.findIndex((row) => row.symbol === "1150"), true);
+assert.equal(diversified.findIndex((row) => row.symbol === "1182") < diversified.findIndex((row) => row.symbol === "8260"), true);
 assert.equal(diversified.every((row) => row.reasons.includes("قطاع مختلف")), true);
 
 const halfRows = recoveryAlternatives({
   loss: 100,
   excludeSymbol: "1120",
-  excludeSymbols: ["1140"],
+  excludeSymbols: ["8230"],
   filter: "pure",
   recoveryPercent: 50,
   strategy: emptyStrategy,
@@ -216,7 +216,7 @@ const halfOpen = recoveryAlternatives({
   rebound: [pureBank],
   reversal: [],
 });
-assert.equal(halfOpen[0]?.symbol, "1140");
+assert.equal(halfOpen[0]?.symbol, "8230");
 assert.equal(halfOpen[0]?.shares, 2);
 assert.equal(halfOpen[0]?.allocation, 50);
 assert.equal(Number.isFinite(halfOpen[0]?.shares) && Number.isFinite(halfOpen[0]?.allocation), true);

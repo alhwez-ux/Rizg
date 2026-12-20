@@ -51,7 +51,7 @@ assert.equal(all.positions.reduce((sum, row) => sum + row.qty * row.buy, 0) + al
 
 const pure = buildAdvisorPlan(
   [
-    candidate({ symbol: "1120", name: "الراجحي", sector: "المصارف", score: 90, buy: 80 }),
+    candidate({ symbol: "7010", name: "اس تي سي", sector: "الاتصالات", score: 90, buy: 80 }),
     candidate({ symbol: "2222", name: "أرامكو", sector: "الطاقة", score: 99, buy: 28 }),
     candidate({ symbol: "1182", name: "أم القرى", sector: "العقارات", score: 70, buy: 20 }),
   ],
@@ -60,7 +60,7 @@ const pure = buildAdvisorPlan(
 );
 assert.deepEqual(
   pure.positions.map((row) => row.symbol),
-  ["1120", "1182"],
+  ["7010", "1182"],
 );
 
 writeUserShariah("1010", "PURE");
@@ -68,7 +68,7 @@ const conflict = buildAdvisorPlan([candidate({ symbol: "1010", name: "بنك ا�
 assert.equal(conflict.reason, "none");
 
 const capped = buildAdvisorPlan(
-  ["1120", "1182", "1140", "1150", "1020", "8230"].map((symbol, index) =>
+  ["7010", "1182", "8230", "4330", "7020", "4030"].map((symbol, index) =>
     candidate({
       symbol,
       name: symbol,

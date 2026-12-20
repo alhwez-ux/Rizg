@@ -10,6 +10,10 @@ _CANDIDATES = (
     _ROOT / "web" / "prisma" / "tasi-universe.json",
     _ROOT / "data" / "tasi_compliance.json",
 )
+_OSAIMI_CANDIDATES = (
+    _ROOT / "web" / "data" / "osaimi-shariah.json",
+    _ROOT / "data" / "osaimi_shariah.json",
+)
 _LISTED_NAMES_PATH = _ROOT / "web" / "prisma" / "tasi-listed-names.json"
 _ASSIGNMENTS_PATH = _ROOT / "data" / "shariah_assignments.json"
 _status_overlay: dict[str, str] = {}
@@ -74,11 +78,42 @@ def current_status(symbol: str) -> str | None:
     return None
 
 
+@lru_cache(maxsize=1)
+def osaimi_reference() -> dict[str, object]:
+    for path in _OSAIMI_CANDIDATES:
+        if not path.exists():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(payload, dict) and isinstance(payload.get("companies"), list):
+            return payload
+    return {}
+
+
+@lru_cache(maxsize=1)
+def osaimi_compliance() -> dict[str, bool]:
+    listed: dict[str, bool] = {}
+    for item in osaimi_reference().get("companies") or []:
+        if not isinstance(item, dict):
+            continue
+        ticker = str(item.get("symbol") or "").strip().upper()
+        if ticker:
+            listed[ticker] = bool(item.get("compliant"))
+    return listed
+
+
+def osaimi_last_updated() -> str | None:
+    value = str(osaimi_reference().get("lastUpdated") or "").strip()
+    return value or None
+
+
 def prohibited_symbols() -> set[str]:
     blocked = {
         str(item["symbol"]).strip().upper()
         for item in compliance_universe()
-        if str(item.get("currentStatus") or "").upper() == "PROHIBITED" and item.get("symbol")
+        if item.get("symbol") and classified_status(str(item["symbol"])) == "PROHIBITED"
     }
     for ticker, status in _status_overlay.items():
         if status == "PROHIBITED":
@@ -167,24 +202,32 @@ def classified_status(symbol: str) -> str | None:
     overlay = _status_overlay.get(ticker)
     if overlay:
         return overlay
-    for item in compliance_universe():
-        if str(item.get("symbol") or "").strip().upper() != ticker:
-            continue
-        stored = str(item.get("currentStatus") or "").strip().upper()
-        debt = _float(item.get("debtRatio") or item.get("debt_ratio"))
-        impure = _float(item.get("impureIncomeRatio") or item.get("impure_income_ratio"))
-        securities = _float(item.get("interestSecuritiesRatio") or item.get("interest_securities_ratio"))
+    listed = osaimi_compliance().get(ticker)
+    universe_row = next(
+        (item for item in compliance_universe() if str(item.get("symbol") or "").strip().upper() == ticker),
+        None,
+    )
+    if listed is True:
+        return "PURE"
+    if universe_row is not None:
+        stored = str(universe_row.get("currentStatus") or "").strip().upper()
+        debt = _float(universe_row.get("debtRatio") or universe_row.get("debt_ratio"))
+        impure = _float(universe_row.get("impureIncomeRatio") or universe_row.get("impure_income_ratio"))
+        securities = _float(universe_row.get("interestSecuritiesRatio") or universe_row.get("interest_securities_ratio"))
         computed = classify_shariah(
             debt_ratio=debt,
             impure_income_ratio=impure,
             interest_securities_ratio=securities,
             core_prohibited=stored == "PROHIBITED",
         )
-        if stored == "PROHIBITED":
-            return "PROHIBITED"
-        if debt is None and impure is None and securities is None:
-            return stored or computed
-        return computed or stored
+        screened = "PROHIBITED" if stored == "PROHIBITED" else (
+            stored or computed if debt is None and impure is None and securities is None else computed or stored
+        )
+        if listed is False:
+            return "PROHIBITED" if screened == "PROHIBITED" else "MIXED"
+        return screened
+    if listed is False:
+        return "MIXED"
     return shariah_assignments().get(ticker)
 
 

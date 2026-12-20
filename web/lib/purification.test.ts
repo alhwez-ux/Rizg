@@ -12,6 +12,7 @@ import {
 assert.equal(percentFromStoredRate(0.0018), 0.18);
 assert.equal(purificationPercentFor("2222"), 0.18);
 assert.equal(purificationPercentFor("1120"), 0);
+assert.equal(purificationPercentFor("7010") != null, true);
 assert.equal(purificationPercentFor("1010"), null);
 assert.equal(purificationPercentFor("4701"), null);
 assert.deepEqual(
@@ -30,7 +31,9 @@ assert.deepEqual(
   searchPurificationCompanies("2222", "pure").map((item) => item.symbol),
   [],
 );
-assert.equal(searchPurificationCompanies("1120", "pure").some((item) => item.symbol === "1120"), true);
+assert.equal(searchPurificationCompanies("1120", "pure").some((item) => item.symbol === "1120"), false);
+assert.equal(searchPurificationCompanies("1120", "all").some((item) => item.symbol === "1120"), true);
+assert.equal(searchPurificationCompanies("7010", "pure").some((item) => item.symbol === "7010"), true);
 
 assert.equal(dividendBase(1000, 0.7, null, "shares"), 700);
 assert.equal(dividendBase(null, null, 700, "total"), 700);

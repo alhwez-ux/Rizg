@@ -13,6 +13,7 @@ import {
   readAmount,
   searchPurificationCompanies,
 } from "@/lib/purification";
+import { osaimiLastUpdated } from "@/lib/osaimiShariah";
 import type { ShariahFilter } from "@/lib/shariah";
 
 function money(value: number | null): string {
@@ -88,6 +89,12 @@ export function PurificationCard({ shariahFilter }: { shariahFilter: ShariahFilt
       <div className="mb-5 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{ar.purifyTitle}</h2>
         <p className="mt-1 text-xs leading-6 text-zinc-400">{ar.purifyHint}</p>
+        <p data-compliance-badge className="mt-1 text-[11px] leading-5 text-zinc-500">
+          {ar.shariahReferenceScholar} · {ar.shariahReferenceUpdated}{" "}
+          <span dir="ltr">{osaimiLastUpdated()}</span>
+          {" — "}
+          {ar.shariahReferenceDisclaimer}
+        </p>
       </div>
 
       <div className="grid gap-4">

@@ -76,7 +76,16 @@ assert.deepEqual(
 );
 assert.equal(displayCompanyTitle("1120", "1120"), "الراجحي");
 assert.ok(ranked.every((row) => displayCompanyTitle(row.symbol, row.name)));
-assert.equal(rankGenuineBuys(ranked, "pure").map((row) => row.symbol).join(","), "1120");
+assert.equal(rankGenuineBuys(ranked, "pure").map((row) => row.symbol).join(","), "");
+assert.equal(
+  rankGenuineBuys(
+    [...ranked, money({ symbol: "7010", name: "اس تي سي", buy_value: 1_000_000, net_flow: 1_000_000, genuine: true })],
+    "pure",
+  )
+    .map((row) => row.symbol)
+    .join(","),
+  "7010",
+);
 
 const pool = Object.entries(listedNames as Record<string, string>)
   .filter(([symbol, name]) => passesShariahFilter(symbol, "all") && !isBlockedSymbol(symbol, null, name) && displayCompanyTitle(symbol, name))

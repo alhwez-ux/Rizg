@@ -218,7 +218,7 @@ function rowCompany(row: ManualRecoveryDraft): { symbol: string; name: string } 
 }
 
 export function RecoveryCard({
-  shariahFilter = "all",
+  shariahFilter = "pure",
   onOpenSymbol,
 }: {
   shariahFilter?: ShariahFilter;
