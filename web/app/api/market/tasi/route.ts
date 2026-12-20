@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { liveFeedIsFresh } from "@/lib/liveFeed";
+import { readLiveFeed } from "@/lib/liveFeedStore";
 import { TASI_QUOTE_FRESH_MS, isTasiTradingHours, tasiQuoteAgeMs } from "@/lib/tasiQuoteSource";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +19,8 @@ type TasiQuote = {
 type TasiQuotePayload = TasiQuote & {
   cached: boolean;
   fetchedAt: string;
+  feed?: "tickerchart-web" | "yahoo";
+  liquidity?: number | null;
 };
 
 let cached: { at: number; quote: TasiQuote } | null = null;
@@ -39,10 +43,28 @@ function cacheStillUsable(now: Date): boolean {
 }
 
 export async function GET(request: Request) {
+  const live = await readLiveFeed();
+  if (liveFeedIsFresh(live) && live?.tasi?.price) {
+    return NextResponse.json(
+      {
+        index: "TASI",
+        value: live.tasi.price,
+        change: live.tasi.change,
+        changePercent: live.tasi.changePct,
+        marketTime: live.tasi.timestamp || live.receivedAt,
+        cached: false,
+        fetchedAt: live.receivedAt,
+        feed: "tickerchart-web",
+        liquidity: live.tasi.liquidity,
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
+
   const bust = new URL(request.url).searchParams.get("bust");
   const now = new Date();
   if (!bust && cacheStillUsable(now) && cached) {
-    return NextResponse.json(payload(cached.quote, true), { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ ...payload(cached.quote, true), feed: "yahoo" }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
   try {
@@ -94,9 +116,9 @@ export async function GET(request: Request) {
 
     const quote: TasiQuote = { index: "TASI", value, change, changePercent, marketTime };
     cached = { at: Date.now(), quote };
-    return NextResponse.json(payload(quote, false), { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ ...payload(quote, false), feed: "yahoo" }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
-    if (cached) return NextResponse.json(payload(cached.quote, true), { headers: { "Cache-Control": "private, no-store" } });
+    if (cached) return NextResponse.json({ ...payload(cached.quote, true), feed: "yahoo" }, { headers: { "Cache-Control": "private, no-store" } });
     return NextResponse.json(
       { index: "TASI", value: null, change: null, changePercent: null, marketTime: null, cached: false, fetchedAt: new Date().toISOString() },
       { status: 502, headers: { "Cache-Control": "private, no-store" } },

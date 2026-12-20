@@ -471,6 +471,7 @@ export const ar = {
   forecastLast: "المؤشر",
   forecastSource: "مصدر السعر",
   forecastSourceLive: "مباشر",
+  forecastSourceTickerchart: "مباشر · تيكرتشارت ويب",
   forecastSourceClose: "إغلاق",
   forecastSourceCache: "كاش",
   forecastSourceAge: "العمر",

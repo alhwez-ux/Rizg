@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { CLIENT_BUILD, SESSION_COOKIE } from "@/lib/auth/config";
 import { readSessionToken, sessionCookieFromRequest } from "@/lib/auth/token";
+import { bridgeToken } from "@/lib/bridgeToken";
 
 const EPOCH_CACHE_MS = 2_500;
 let epochCache: { epoch: number; at: number } | null = null;
@@ -83,6 +84,26 @@ export async function middleware(request: NextRequest) {
     const pass = withNoStore(NextResponse.next(), "public");
     clearStale(request, pass);
     return pass;
+  }
+
+  if (pathname === "/api/live-feed") {
+    const offered =
+      request.headers.get("x-rizg-bridge-token")?.trim() ||
+      request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ||
+      request.nextUrl.searchParams.get("token")?.trim() ||
+      "";
+    if (offered && offered === bridgeToken()) {
+      const pass = withNoStore(NextResponse.next(), "bridge");
+      clearStale(request, pass);
+      return pass;
+    }
+    if (request.method === "OPTIONS") {
+      const preflight = withNoStore(new NextResponse(null, { status: 204 }), "public");
+      preflight.headers.set("Access-Control-Allow-Origin", "*");
+      preflight.headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      preflight.headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Rizg-Bridge-Token");
+      return preflight;
+    }
   }
 
   const token = sessionCookieFromRequest(request.cookies);

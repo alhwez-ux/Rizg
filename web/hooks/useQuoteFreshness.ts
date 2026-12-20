@@ -15,7 +15,14 @@ export function useQuoteFreshness() {
     let alive = true;
     const load = async () => {
       const status = await fetchTickChartStatus();
+      const bridge = await fetch("/api/live-feed", { cache: "no-store", credentials: "include" }).catch(() => null);
+      const liveFeed = bridge?.ok ? ((await bridge.json().catch(() => null)) as { live?: boolean; receivedAt?: string; stocks?: unknown[] } | null) : null;
       if (!alive) return;
+      if (liveFeed?.live && Array.isArray(liveFeed.stocks) && liveFeed.stocks.length > 0) {
+        setStocksStamp(liveFeed.receivedAt ?? null);
+        setStocksFresh(true);
+        return;
+      }
       setStocksStamp(status?.last_sync_at ?? null);
       setStocksFresh(stocksPayloadFresh(status));
     };

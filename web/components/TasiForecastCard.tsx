@@ -50,6 +50,7 @@ export function TasiForecastCard({
         <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{ar.forecastHint}</p>
         <QuoteProvenance
           source={index.source}
+          feed={index.feed}
           marketTime={index.quote.marketTime}
           retrying={retrying}
           onRetry={async () => {
@@ -91,11 +92,13 @@ export function TasiForecastCard({
 
 function QuoteProvenance({
   source,
+  feed,
   marketTime,
   retrying,
   onRetry,
 }: {
   source: ReturnType<typeof useTasiIndex>["source"];
+  feed: ReturnType<typeof useTasiIndex>["feed"];
   marketTime: string | null;
   retrying: boolean;
   onRetry: () => Promise<void>;
@@ -103,6 +106,7 @@ function QuoteProvenance({
   const live = tasiQuoteIsLive(source);
   const tone = live ? "text-emerald-300" : "text-amber-200";
   const age = formatTasiQuoteAge(tasiQuoteAgeMs(marketTime));
+  const label = live && feed === "tickerchart-web" ? "مباشر · تيكرتشارت ويب" : TASI_QUOTE_LABEL[source];
   return (
     <div
       data-tasi-provenance
@@ -111,7 +115,7 @@ function QuoteProvenance({
     >
       <span className="font-bold text-zinc-400">{ar.forecastSource}</span>
       <span data-tasi-source={source} className={`font-black ${tone}`}>
-        {TASI_QUOTE_LABEL[source]}
+        {label}
       </span>
       <span className="font-mono text-zinc-300" dir="ltr">
         {formatTasiQuoteStamp(marketTime)}

@@ -42,6 +42,26 @@ assert.equal(
   "live",
 );
 assert.equal(classifyTasiQuoteSource({ marketTime: "2026-12-18T12:05:00Z", value: 9831.03, now: closed }), "close");
+assert.equal(
+  classifyTasiQuoteSource({
+    marketTime: "2026-12-20T07:19:50Z",
+    value: 9921.4,
+    feed: "tickerchart-web",
+    receivedAt: "2026-12-20T07:19:50Z",
+    now: session,
+  }),
+  "live",
+);
+assert.equal(
+  classifyTasiQuoteSource({
+    marketTime: "2026-12-20T07:04:00Z",
+    value: 9907.2,
+    feed: "tickerchart-web",
+    receivedAt: "2026-12-20T07:19:00Z",
+    now: session,
+  }),
+  "cache",
+);
 assert.equal(tasiAlertsAllowed("live"), true);
 assert.equal(tasiAlertsAllowed("close"), false);
 assert.equal(tasiAlertsAllowed("cache"), false);

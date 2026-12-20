@@ -71,6 +71,8 @@ export function classifyTasiQuoteSource(input: {
   marketTime?: string | null;
   value?: number | null;
   fromCache?: boolean;
+  feed?: string | null;
+  receivedAt?: string | null;
   now?: Date;
 }): TasiQuoteKind {
   const now = input.now ?? new Date();
@@ -78,6 +80,8 @@ export function classifyTasiQuoteSource(input: {
   const age = tasiQuoteAgeMs(input.marketTime, now);
   const fresh = age != null && age <= TASI_QUOTE_FRESH_MS;
   const hasValue = input.value != null && Number.isFinite(input.value);
+  const bridgeAge = tasiQuoteAgeMs(input.receivedAt ?? input.marketTime, now);
+  if (input.feed === "tickerchart-web" && hasValue && bridgeAge != null && bridgeAge <= 30_000) return "live";
 
   if (trading && fresh && hasValue) return "live";
   if (!trading) return input.marketTime || hasValue ? "close" : "cache";

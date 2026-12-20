@@ -61,6 +61,31 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
     let stopped = false;
     const load = async () => {
       try {
+        const bridge = await fetch("/api/live-feed", { cache: "no-store", credentials: "include" });
+        const liveFeed = bridge.ok ? ((await bridge.json().catch(() => null)) as { live?: boolean; stocks?: unknown } | null) : null;
+        if (liveFeed?.live && Array.isArray(liveFeed.stocks) && !stopped) {
+          const batch = new Map<string, number>();
+          for (const item of liveFeed.stocks) {
+            if (!item || typeof item !== "object") continue;
+            const row = item as { symbol?: unknown; price?: unknown; changePct?: unknown };
+            const symbol = String(row.symbol || "").trim().toUpperCase();
+            const price = Number(row.price);
+            if (!wantedRef.current.has(symbol) || !Number.isFinite(price) || price <= 0) continue;
+            batch.set(symbol, price);
+            const change = Number(row.changePct);
+            if (Number.isFinite(change)) tapeChanges.set(symbol, change);
+          }
+          if (batch.size > 0) {
+            setLive((prev) => {
+              const next = new Map(prev);
+              for (const [symbol, price] of batch) {
+                if (!radarPrices.has(symbol)) next.set(symbol, price);
+              }
+              return next;
+            });
+            return;
+          }
+        }
         const response = await apiFetch("/api/v1/tickchart/tape", { timeoutMs: 20_000 });
         const payload = (await response.json().catch(() => null)) as { data?: unknown } | null;
         if (!response.ok || !payload || !Array.isArray(payload.data) || stopped) return;
