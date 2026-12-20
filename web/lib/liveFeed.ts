@@ -34,11 +34,15 @@ export interface LiveStockQuote {
   open: number | null;
 }
 
+export type LiveFeedFidelity = "watch" | "trades" | "depth";
+
 export interface LiveFeedSnapshot {
   source: typeof LIVE_FEED_SOURCE;
   receivedAt: string;
   tasi: LiveTasiQuote | null;
   stocks: LiveStockQuote[];
+  fidelity: LiveFeedFidelity;
+  expectedCount: number | null;
 }
 
 export function liveFeedAgeMs(receivedAt: string | null | undefined, now: Date = new Date()): number | null {
@@ -54,14 +58,56 @@ export function liveFeedIsFresh(snapshot: LiveFeedSnapshot | null | undefined, n
   return age != null && age <= LIVE_FEED_MAX_AGE_MS;
 }
 
-export function parseLiveFeedBody(payload: unknown): { tasi: LiveTasiQuote | null; stocks: LiveStockQuote[]; token: string } {
+export function parseLiveFeedBody(payload: unknown): {
+  tasi: LiveTasiQuote | null;
+  stocks: LiveStockQuote[];
+  token: string;
+  fidelity: LiveFeedFidelity;
+  expectedCount: number | null;
+} {
   const body = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
   const tasiRaw = (body.tasi ?? body.index ?? body.TASI) as unknown;
+  const tasi = parseTasi(tasiRaw, body);
   return {
     token: String(body.token ?? "").trim(),
-    tasi: parseTasi(tasiRaw, body),
+    tasi,
     stocks: parseStocks(body.stocks ?? body.quotes ?? body.symbols),
+    fidelity: parseFidelity(body.fidelity ?? body.sourceDetail),
+    expectedCount: expectedFromBody(body, tasi),
   };
+}
+
+export function liveFeedCoverage(snapshot: LiveFeedSnapshot | null | undefined): {
+  stockCount: number;
+  expectedCount: number | null;
+  incomplete: boolean;
+} {
+  const stockCount = snapshot?.stocks.length ?? 0;
+  const expectedCount =
+    snapshot?.expectedCount ??
+    expectedFromBody({}, snapshot?.tasi ?? null);
+  const floor =
+    expectedCount != null && expectedCount > 0
+      ? Math.min(expectedCount, Math.max(80, Math.round(expectedCount * 0.45)))
+      : 80;
+  const incomplete = expectedCount != null && expectedCount > 0 ? stockCount < floor : stockCount > 0 && stockCount < 80;
+  return { stockCount, expectedCount, incomplete };
+}
+
+function parseFidelity(value: unknown): LiveFeedFidelity {
+  const raw = String(value ?? "").trim().toLowerCase();
+  if (raw === "trades" || raw === "depth") return raw;
+  return "watch";
+}
+
+function expectedFromBody(body: Record<string, unknown>, tasi: LiveTasiQuote | null): number | null {
+  const direct = finite(body.expectedCount ?? body.expected_count ?? body.coverage);
+  if (direct != null && direct > 0) return Math.round(direct);
+  if (!tasi) return null;
+  const parts = [tasi.advances, tasi.declines, tasi.unchanged];
+  if (parts.every((value) => value == null)) return null;
+  const total = parts.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  return total > 0 ? total : null;
 }
 
 function parseTasi(raw: unknown, body: Record<string, unknown>): LiveTasiQuote | null {

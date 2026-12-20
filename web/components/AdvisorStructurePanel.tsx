@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
@@ -8,6 +8,7 @@ import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { ar } from "@/lib/ar";
 import { isAudioUnlocked, playSoftCue, unlockAudio } from "@/lib/audio";
 import { listedNameFor } from "@/lib/listedCompanies";
+import { confirmSignal, type ConfirmHold } from "@/lib/alertGate";
 import { advisorEligible } from "@/lib/smartAdvisor";
 import type { ShariahFilter } from "@/lib/shariah";
 import {
@@ -50,6 +51,7 @@ export function AdvisorStructurePanel({ shariahFilter, muted }: { shariahFilter:
   const [symbol, setSymbol] = useState("");
   const index = useTasiIndex();
   const freshness = useQuoteFreshness();
+  const invalidationConfirm = useRef(new Map<string, ConfirmHold>());
   const radar = useLiveRadar(mode === "stock" ? symbol : "");
   const [closes, setCloses] = useState<number[]>([]);
 
@@ -91,12 +93,16 @@ export function AdvisorStructurePanel({ shariahFilter, muted }: { shariahFilter:
   const target = live != null ? firstTargetAbove(live, levels) : null;
 
   useEffect(() => {
-    if (!warning || muted || !isAudioUnlocked() || document.visibilityState !== "visible") return;
-    if (!freshness.alertsAllowed) return;
     const key = `${SEEN_KEY}${mode}:${symbol || "TASI"}:${invalidation ?? scenario?.kind}`;
+    if (!warning || muted || !isAudioUnlocked() || document.visibilityState !== "visible") {
+      confirmSignal(invalidationConfirm.current, key, false);
+      return;
+    }
+    if (!freshness.alertsAllowed) return;
+    if (!confirmSignal(invalidationConfirm.current, key, true, 2, `${freshness.receivedAt ?? ""}:${live ?? ""}`)) return;
     if (!claim(key)) return;
     playSoftCue();
-  }, [freshness.alertsAllowed, invalidation, mode, muted, scenario?.kind, symbol, warning]);
+  }, [freshness.alertsAllowed, freshness.receivedAt, invalidation, live, mode, muted, scenario?.kind, symbol, warning]);
 
   return (
     <section className="mx-auto mt-6 w-full min-w-0 max-w-3xl overflow-x-hidden rounded-2xl border border-white/10 bg-black/20 p-3 text-center sm:p-4">

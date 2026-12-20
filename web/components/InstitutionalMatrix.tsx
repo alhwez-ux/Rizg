@@ -15,6 +15,7 @@ import {
   type BoardCard,
 } from "@/lib/institutionalMatrix";
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { FeedFidelityNote } from "@/components/FeedFidelityNote";
 import { formatPrice } from "@/lib/liquidity";
 import { companyIdentity, displayCompanyTitle } from "@/lib/listedCompanies";
 import type { ShariahFilter } from "@/lib/shariah";
@@ -106,6 +107,7 @@ export function InstitutionalMatrix({
       <div className="text-center">
         <h2 className="text-lg font-bold text-zinc-100">{ar.matrixTitle}</h2>
         <p className="mt-1 text-xs text-zinc-400">{ar.matrixHint}</p>
+        <FeedFidelityNote />
       </div>
       {error ? <p className="text-center text-xs text-rose-300">{ar.radarLoadError}</p> : null}
       <div className={`grid items-stretch gap-4 ${columns.length > 1 ? "lg:grid-cols-2 xl:grid-cols-4" : ""}`}>

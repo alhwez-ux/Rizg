@@ -94,7 +94,7 @@ export function tasiQuoteIsLive(kind: TasiQuoteKind): boolean {
   return kind === "live";
 }
 
-/** Mobile near-target and invalidation notices stay quiet unless the TASI print is مباشر. */
+/** Kind-only check. Trade alerts also require a fresh TickerChart Web feed. */
 export function tasiAlertsAllowed(kind: TasiQuoteKind): boolean {
   return kind === "live";
 }

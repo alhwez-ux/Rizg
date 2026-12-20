@@ -15,6 +15,8 @@ import {
   type NoticeType,
 } from "@/lib/notifications";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
+import { confirmSignal, type ConfirmHold } from "@/lib/alertGate";
 import { deleteAlertLog, mergeAlertLog, readAlertLog, readTodayAlerts, rememberTodayAlerts, TODAY_ALERTS_EVENT } from "@/lib/alertLog";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { promoteSurgeSymbol, readFiredSurges, riyadhSessionDay, writeFiredSurges } from "@/lib/surgeSession";
@@ -92,6 +94,10 @@ export default function NotificationCenter({
   const quietSurges = useRef<Set<string>>(new Set());
   const surgeDay = useRef("");
   const { isConnected } = useConnectionGuard();
+  const freshness = useQuoteFreshness();
+  const alertsAllowed = freshness.alertsAllowed;
+  const surgeConfirm = useRef(new Map<string, ConfirmHold>());
+  const surgePoll = useRef(0);
 
   useEffect(() => {
     setMounted(true);
@@ -103,6 +109,8 @@ export default function NotificationCenter({
     const load = async () => {
       const next = await collectLiveAlerts();
       if (!alive) return;
+      surgePoll.current += 1;
+      const surgeTick = String(surgePoll.current);
       const dismissed = readDismissed();
       const day = riyadhSessionDay();
       if (surgeDay.current !== day) {
@@ -138,18 +146,27 @@ export default function NotificationCenter({
         primed.current = true;
         return;
       }
+      const liveSurges = new Set(next.filter((item) => item.kind === "surge" && item.symbol).map((item) => item.symbol));
+      for (const symbol of [...surgeConfirm.current.keys()]) {
+        if (!liveSurges.has(symbol)) confirmSignal(surgeConfirm.current, symbol, false);
+      }
       const newcomers = next.filter((item) => !known.current.has(item.id) && !dismissed.has(item.id));
       const popup: MarketAlert[] = [];
       newcomers.forEach((item) => {
-        known.current.add(item.id);
         if (item.kind === "surge" && firedSurges.current.has(item.symbol)) {
+          known.current.add(item.id);
           quietSurges.current.add(item.id);
           return;
         }
+        if (item.kind === "surge") {
+          if (!alertsAllowed) return;
+          if (item.symbol && !confirmSignal(surgeConfirm.current, item.symbol, true, 2, surgeTick)) return;
+        }
+        known.current.add(item.id);
         lockSurge(item, true);
         popup.push(item);
       });
-      if (newcomers.some((item) => item.kind === "surge")) writeFiredSurges(firedSurges.current);
+      if (popup.some((item) => item.kind === "surge")) writeFiredSurges(firedSurges.current);
       setNotifications(
         visibleAlerts(mergeAlertLog(next.filter((item) => forLog(item) && !quietSurges.current.has(item.id))), shariahFilter),
       );
@@ -174,7 +191,7 @@ export default function NotificationCenter({
       alive = false;
       window.clearInterval(timer);
     };
-  }, [isConnected, shariahFilter]);
+  }, [alertsAllowed, isConnected, shariahFilter]);
 
   const close = useCallback(() => setIsOpen(false), []);
 

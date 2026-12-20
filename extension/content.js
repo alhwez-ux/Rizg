@@ -231,8 +231,26 @@ function readStocks() {
   return readHtmlTables();
 }
 
+function expectedCount(tasi) {
+  if (!tasi) return null;
+  const parts = [tasi.advances, tasi.declines, tasi.unchanged];
+  if (parts.every((value) => value == null)) return null;
+  const total = parts.reduce((sum, value) => sum + (value || 0), 0);
+  return total > 0 ? total : null;
+}
+
+function readFidelity() {
+  const text = visibleText(document.body);
+  const depth = /عمق السوق/.test(text) && document.querySelector(".slick-cell.bidPrice, .slick-cell.askPrice, [class*=depth]");
+  const trades = /صفقات تفصيلية|صفقات السوق|شاشة الصفقات/.test(text) && document.querySelector("[class*=trade], .slick-cell.trades");
+  if (depth) return "depth";
+  if (trades) return "trades";
+  return "watch";
+}
+
 function snapshot() {
-  return { tasi: readTasi(), stocks: readStocks() };
+  const tasi = readTasi();
+  return { tasi, stocks: readStocks(), fidelity: readFidelity(), expectedCount: expectedCount(tasi) };
 }
 
 function fingerprint(payload) {

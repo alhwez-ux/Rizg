@@ -1,3 +1,4 @@
+import { liveFeedTurnoverSar } from "@/lib/alertGate";
 import { formatCompact } from "@/lib/liquidity";
 import { isFundName } from "@/lib/purification";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
@@ -110,6 +111,17 @@ export function displaySessionLiquidity(payload: unknown): number {
 
 /** Prefer the published session value. The stock sum is only the fallback when that print is missing. */
 export async function loadDisplayedLiquidity(marketPayload: unknown): Promise<number> {
+  if (typeof fetch === "function") {
+    try {
+      const bridge = await fetch("/api/live-feed", { cache: "no-store", credentials: "include" });
+      if (bridge.ok) {
+        const live = liveFeedTurnoverSar((await bridge.json().catch(() => null)) as Parameters<typeof liveFeedTurnoverSar>[0]);
+        if (live != null) return live;
+      }
+    } catch {
+      /* the published session print remains the fallback */
+    }
+  }
   const published = publishedSessionTurnover(marketPayload);
   if (published != null) return published;
   if (typeof fetch === "function") {

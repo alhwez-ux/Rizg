@@ -53,6 +53,8 @@ async function readBlob(): Promise<LiveFeedSnapshot | null> {
       receivedAt: String(body.receivedAt),
       tasi: body.tasi ?? null,
       stocks: Array.isArray(body.stocks) ? body.stocks : [],
+      fidelity: body.fidelity === "trades" || body.fidelity === "depth" ? body.fidelity : "watch",
+      expectedCount: typeof body.expectedCount === "number" && body.expectedCount > 0 ? body.expectedCount : null,
     };
   } catch (error) {
     if (error instanceof BlobNotFoundError) return null;

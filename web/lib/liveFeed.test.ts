@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { liveFeedIsFresh, parseLiveFeedBody, LIVE_FEED_MAX_AGE_MS } from "./liveFeed";
+import { liveFeedCoverage, liveFeedIsFresh, parseLiveFeedBody, LIVE_FEED_MAX_AGE_MS } from "./liveFeed";
 
 const parsed = parseLiveFeedBody({
   tasi: { price: 9920.5, change: 12.4, changePct: 0.13, liquidity: 4_200_000_000, timestamp: "2026-12-20T08:00:00Z" },
@@ -75,17 +75,30 @@ assert.equal(conflated.tasi?.marketFlowPct, 60.52);
 
 const now = new Date("2026-12-20T08:00:20Z");
 assert.equal(
-  liveFeedIsFresh({ source: "tickerchart-web", receivedAt: "2026-12-20T08:00:00Z", tasi: parsed.tasi, stocks: parsed.stocks }, now),
+  liveFeedIsFresh({ source: "tickerchart-web", receivedAt: "2026-12-20T08:00:00Z", tasi: parsed.tasi, stocks: parsed.stocks, fidelity: "watch", expectedCount: null }, now),
   true,
 );
 assert.equal(
   liveFeedIsFresh(
-    { source: "tickerchart-web", receivedAt: "2026-12-20T07:59:40Z", tasi: parsed.tasi, stocks: parsed.stocks },
+    { source: "tickerchart-web", receivedAt: "2026-12-20T07:59:40Z", tasi: parsed.tasi, stocks: parsed.stocks, fidelity: "watch", expectedCount: null },
     now,
   ),
   false,
 );
 assert.equal(LIVE_FEED_MAX_AGE_MS, 30_000);
 assert.equal(parseLiveFeedBody({ tasi: { price: 12 } }).tasi, null);
+assert.equal(parseLiveFeedBody({ fidelity: "depth", expectedCount: 261, tasi: { price: 9965.87 } }).fidelity, "depth");
+assert.equal(parseLiveFeedBody({ tasi: { price: 9965.87, advances: 261, unchanged: 2, declines: 8 } }).expectedCount, 271);
+assert.equal(
+  liveFeedCoverage({
+    source: "tickerchart-web",
+    receivedAt: "2026-12-20T08:00:00Z",
+    tasi: mapped.tasi,
+    stocks: mapped.stocks,
+    fidelity: "watch",
+    expectedCount: 261,
+  }).incomplete,
+  true,
+);
 
 console.log("live feed ok");

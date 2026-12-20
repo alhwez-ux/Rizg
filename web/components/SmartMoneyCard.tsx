@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CompanyName } from "@/components/CompanyName";
 import { FinancialGradeBadge } from "@/components/GradeBadge";
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { FeedFidelityNote } from "@/components/FeedFidelityNote";
 import { SmartMoneyIcon } from "@/components/SmartMoneyIcon";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { radarShownPrice, useTapeLastPrices } from "@/hooks/useTapeLastPrices";
@@ -251,6 +252,7 @@ export function SmartMoneyCard({
             {ar.fundsTitle}
           </h2>
           <p className="mt-1 text-xs text-zinc-400">{filter === "genuine" ? ar.fundsGenuineHint : ar.fundsHint}</p>
+          <FeedFidelityNote />
         </div>
         {shariahRows.length > 0 ? (
           <span className="text-xs text-zinc-500">

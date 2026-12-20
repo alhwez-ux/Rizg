@@ -30,6 +30,7 @@ import {
 import type { ShariahFilter } from "@/lib/shariah";
 import { holdingPnl, portfolioTickers, shouldDispatchTargetAlert, targetNoticeBody } from "@/lib/targetNotice";
 import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
+import { confirmSignal, type ConfirmHold } from "@/lib/alertGate";
 import { nearFirstTarget } from "@/lib/wadaaniStructure";
 
 const CAPITAL_KEY = "rizg-advisor-capital";
@@ -145,6 +146,7 @@ export function SmartAdvisorCard({
   }, [book.positions, plan.positions]);
   const livePrices = useTapeLastPrices(symbols);
   const freshness = useQuoteFreshness();
+  const targetConfirm = useRef(new Map<string, ConfirmHold>());
 
   useEffect(() => {
     let cue = false;
@@ -164,8 +166,8 @@ export function SmartAdvisorCard({
         if (observed.fire) cue = true;
       }
     }
-    if (cue) playAdvisorCue();
-  }, [livePrices, plan.positions, profitDraft]);
+    if (cue && freshness.alertsAllowed) playAdvisorCue();
+  }, [freshness.alertsAllowed, livePrices, plan.positions, profitDraft]);
 
   const held = useMemo(() => portfolioTickers(book.positions), [book.positions]);
   const nearTargets = useMemo(() => {
@@ -192,17 +194,33 @@ export function SmartAdvisorCard({
   }, [book.positions, livePrices, plan.positions, shariahFilter]);
 
   useEffect(() => {
-    if (!nearTargets.length) {
+    const heldNear = nearTargets.filter((row) => shouldDispatchTargetAlert(held.has(row.symbol), true));
+    const active = new Set(heldNear.map((row) => row.symbol));
+    for (const symbol of [...targetConfirm.current.keys()]) {
+      if (!active.has(symbol)) confirmSignal(targetConfirm.current, symbol, false);
+    }
+    if (!heldNear.length || !freshness.alertsAllowed) {
       setTargetBanner(null);
       return;
     }
-    const first = nearTargets[0];
+    const confirmed = heldNear.filter((row) =>
+      confirmSignal(
+        targetConfirm.current,
+        row.symbol,
+        true,
+        2,
+        `${freshness.receivedAt ?? ""}:${livePrices.get(row.symbol) ?? ""}`,
+      ),
+    );
+    if (!confirmed.length) {
+      setTargetBanner(null);
+      return;
+    }
+    const first = confirmed[0];
     const pnl = holdingPnl(book.positions, first.symbol, livePrices.get(first.symbol));
     setTargetBanner(targetNoticeBody(first.name, first.symbol, pnl));
     if (muted || !isAudioUnlocked() || document.visibilityState !== "visible") return;
-    if (!freshness.alertsAllowed) return;
-    for (const row of nearTargets) {
-      if (!shouldDispatchTargetAlert(held.has(row.symbol), true)) continue;
+    for (const row of confirmed) {
       const key = `rizg-target-near:${row.symbol}:${row.target.toFixed(2)}`;
       if (!claimNotice(key)) continue;
       playSoftCue();
