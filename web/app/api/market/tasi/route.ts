@@ -21,6 +21,13 @@ type TasiQuotePayload = TasiQuote & {
   fetchedAt: string;
   feed?: "tickerchart-web" | "yahoo";
   liquidity?: number | null;
+  turnover?: number | null;
+  volume?: number | null;
+  trades?: number | null;
+  advances?: number | null;
+  declines?: number | null;
+  unchanged?: number | null;
+  marketFlowPct?: number | null;
 };
 
 let cached: { at: number; quote: TasiQuote } | null = null;
@@ -55,7 +62,14 @@ export async function GET(request: Request) {
         cached: false,
         fetchedAt: live.receivedAt,
         feed: "tickerchart-web",
-        liquidity: live.tasi.liquidity,
+        liquidity: live.tasi.turnover ?? live.tasi.liquidity,
+        turnover: live.tasi.turnover ?? live.tasi.liquidity,
+        volume: live.tasi.volume,
+        trades: live.tasi.trades,
+        advances: live.tasi.advances,
+        declines: live.tasi.declines,
+        unchanged: live.tasi.unchanged,
+        marketFlowPct: live.tasi.marketFlowPct,
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

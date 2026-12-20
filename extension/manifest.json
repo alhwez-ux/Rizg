@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Rizg TickerChart Bridge",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Reads visible TickerChart Web TASI and watchlist prices and posts them to Rizg.",
   "action": {
     "default_title": "Rizg Bridge",
@@ -13,14 +13,17 @@
   "permissions": ["storage"],
   "host_permissions": [
     "*://*.tickerchart.com/*",
+    "*://tickerchart.com/*",
     "*://*.tickerchart.net/*",
+    "*://tickerchart.net/*",
     "https://rizg.vercel.app/*"
   ],
   "content_scripts": [
     {
-      "matches": ["*://*.tickerchart.com/*", "*://*.tickerchart.net/*"],
+      "matches": ["*://*.tickerchart.com/*", "*://tickerchart.com/*", "*://*.tickerchart.net/*", "*://tickerchart.net/*"],
       "js": ["content.js"],
-      "run_at": "document_idle"
+      "run_at": "document_idle",
+      "all_frames": true
     }
   ]
 }

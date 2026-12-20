@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { liveFeedAgeMs, liveFeedIsFresh, parseLiveFeedBody, bridgeTokenMatches, LIVE_FEED_SOURCE, type LiveFeedSnapshot } from "@/lib/liveFeed";
+import { liveFeedAgeMs, liveFeedIsFresh, parseLiveFeedBody, bridgeTokenMatches, LIVE_FEED_SOURCE, type LiveFeedSnapshot, type LiveStockQuote } from "@/lib/liveFeed";
 import { readLiveFeed, writeLiveFeed } from "@/lib/liveFeedStore";
 
 export const dynamic = "force-dynamic";
@@ -64,10 +64,7 @@ export async function POST(request: Request) {
   });
 }
 
-function mergeStocks(
-  previous: { symbol: string; price: number; changePct: number | null; volume: number | null; turnover: number | null }[],
-  next: { symbol: string; price: number; changePct: number | null; volume: number | null; turnover: number | null }[],
-) {
+function mergeStocks(previous: LiveStockQuote[], next: LiveStockQuote[]) {
   const map = new Map(previous.map((row) => [row.symbol, row]));
   for (const row of next) map.set(row.symbol, row);
   return [...map.values()];

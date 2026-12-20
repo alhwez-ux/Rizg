@@ -9,16 +9,29 @@ export interface LiveTasiQuote {
   price: number;
   change: number | null;
   changePct: number | null;
+  /** Session turnover in SAR from قيمة التداول. Never the سيولة السوق percent. */
   liquidity: number | null;
+  turnover: number | null;
+  volume: number | null;
+  trades: number | null;
+  advances: number | null;
+  declines: number | null;
+  unchanged: number | null;
+  /** سيولة السوق percent, 0–100. */
+  marketFlowPct: number | null;
   timestamp: string;
 }
 
 export interface LiveStockQuote {
   symbol: string;
+  name: string | null;
   price: number;
+  change: number | null;
   changePct: number | null;
   volume: number | null;
   turnover: number | null;
+  trades: number | null;
+  open: number | null;
 }
 
 export interface LiveFeedSnapshot {
@@ -55,11 +68,20 @@ function parseTasi(raw: unknown, body: Record<string, unknown>): LiveTasiQuote |
   const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : body;
   const price = finite(row.price ?? row.value ?? row.last);
   if (price == null || !(price > 1000) || !(price < 30_000)) return null;
+  const turnover = turnoverSar(row.turnover ?? row.value_traded ?? row.valueTraded ?? row.amount ?? row.liquidity);
+  const marketFlowPct = flowPct(row.marketFlowPct ?? row.market_flow_pct ?? row.flowPct ?? row.liquidity);
   return {
     price,
     change: finite(row.change),
     changePct: finite(row.changePct ?? row.change_pct ?? row.changePercent ?? row.change_percent),
-    liquidity: positive(row.liquidity ?? row.turnover ?? row.value_traded),
+    liquidity: turnover,
+    turnover,
+    volume: positive(row.volume ?? row.traded_volume),
+    trades: positive(row.trades ?? row.contracts),
+    advances: count(row.advances ?? row.gainers),
+    declines: count(row.declines ?? row.losers),
+    unchanged: count(row.unchanged),
+    marketFlowPct,
     timestamp: stamp(row.timestamp ?? row.marketTime ?? row.market_time) ?? new Date().toISOString(),
   };
 }
@@ -72,33 +94,54 @@ function parseStocks(raw: unknown): LiveStockQuote[] {
     if (!item || typeof item !== "object") continue;
     const row = item as Record<string, unknown>;
     const symbol = String(row.symbol ?? row.ticker ?? "").trim().toUpperCase();
+    const name = String(row.name ?? row.company ?? "").trim();
     const price = finite(row.price ?? row.last ?? row.last_price);
     if (!/^\d{4}$/.test(symbol) || price == null || !(price > 0) || seen.has(symbol)) continue;
-    if (isUnlistedSymbol(symbol) || isDebtInstrument(symbol, String(row.name ?? "")) || isBlockedSymbol(symbol, null, String(row.name ?? ""))) {
+    if (isUnlistedSymbol(symbol) || isDebtInstrument(symbol, name) || isBlockedSymbol(symbol, null, name)) {
       continue;
     }
     seen.add(symbol);
     rows.push({
       symbol,
+      name: name || null,
       price,
+      change: finite(row.change ?? row.price_change),
       changePct: finite(row.changePct ?? row.change_pct ?? row.price_change_pct),
       volume: positive(row.volume),
-      turnover: positive(row.turnover ?? row.value ?? row.value_traded),
+      turnover: turnoverSar(row.turnover ?? row.value ?? row.value_traded ?? row.amount) ?? positive(row.turnover ?? row.value ?? row.value_traded ?? row.amount),
+      trades: positive(row.trades ?? row.contracts),
+      open: positive(row.open ?? row.open_price),
     });
     if (rows.length >= 500) break;
   }
   return rows;
 }
 
+function turnoverSar(value: unknown): number | null {
+  const parsed = finite(value);
+  return parsed != null && parsed > 1000 ? parsed : null;
+}
+
+function flowPct(value: unknown): number | null {
+  const parsed = finite(typeof value === "string" ? value.replace("%", "") : value);
+  if (parsed == null || parsed < 0 || parsed > 100) return null;
+  return parsed;
+}
+
 function finite(value: unknown): number | null {
   if (value == null || value === "") return null;
-  const parsed = typeof value === "number" ? value : Number(String(value).replace(/,/g, ""));
+  const parsed = typeof value === "number" ? value : Number(String(value).replace(/,/g, "").replace("%", ""));
   return Number.isFinite(parsed) ? parsed : null;
 }
 
 function positive(value: unknown): number | null {
   const parsed = finite(value);
   return parsed != null && parsed > 0 ? parsed : null;
+}
+
+function count(value: unknown): number | null {
+  const parsed = finite(value);
+  return parsed != null && parsed >= 0 ? parsed : null;
 }
 
 function stamp(value: unknown): string | null {
