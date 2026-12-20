@@ -65,6 +65,8 @@ assert.equal(mapped.stocks[0]?.name, "أرامكو السعودية");
 assert.equal(mapped.stocks[0]?.change, 0.12);
 assert.equal(mapped.stocks[0]?.trades, 4120);
 assert.equal(mapped.stocks[0]?.open, 26.1);
+assert.equal(mapped.stocks[0]?.high, null);
+assert.equal(mapped.stocks[0]?.low, null);
 
 const conflated = parseLiveFeedBody({
   tasi: { price: 9965.87, liquidity: 60.52, marketFlowPct: 60.52 },

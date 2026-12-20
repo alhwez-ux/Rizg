@@ -74,7 +74,7 @@ export function useTasiIndex(): TasiIndexState {
                 value: liveTasi.price,
                 change: liveTasi.change,
                 changePercent: liveTasi.changePct,
-                marketTime: liveTasi.timestamp ?? livePayload.receivedAt,
+                marketTime: (typeof livePayload.receivedAt === "string" ? livePayload.receivedAt : null) ?? liveTasi.timestamp,
               },
               true,
             ),

@@ -32,6 +32,8 @@ export interface LiveStockQuote {
   turnover: number | null;
   trades: number | null;
   open: number | null;
+  high: number | null;
+  low: number | null;
 }
 
 export type LiveFeedFidelity = "watch" | "trades" | "depth";
@@ -157,6 +159,8 @@ function parseStocks(raw: unknown): LiveStockQuote[] {
       turnover: turnoverSar(row.turnover ?? row.value ?? row.value_traded ?? row.amount) ?? positive(row.turnover ?? row.value ?? row.value_traded ?? row.amount),
       trades: positive(row.trades ?? row.contracts),
       open: positive(row.open ?? row.open_price),
+      high: positive(row.high ?? row.high_price ?? row.session_high),
+      low: positive(row.low ?? row.low_price ?? row.session_low),
     });
     if (rows.length >= 500) break;
   }

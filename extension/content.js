@@ -178,6 +178,8 @@ function stockFromCells(cells) {
     turnover: turnoverSar(cellValue(cells, ["amount", "value"])) ?? positive(cellValue(cells, ["amount"])),
     trades: positive(cellValue(cells, ["trades"])),
     open: parseNumber(cellValue(cells, ["open"])),
+    high: parseNumber(cellValue(cells, ["high"])),
+    low: parseNumber(cellValue(cells, ["low"])),
   };
 }
 
@@ -200,6 +202,8 @@ function readHtmlTables() {
     const turnoverIdx = headerIndex(headers, ["القيمة"]);
     const tradesIdx = headerIndex(headers, ["الصفقات"]);
     const openIdx = headerIndex(headers, ["إفتتاح", "افتتاح", "الإفتتاح"]);
+    const highIdx = headerIndex(headers, ["أعلى", "الأعلى"]);
+    const lowIdx = headerIndex(headers, ["أدنى", "الأدنى"]);
     for (const tr of table.querySelectorAll("tbody tr, tr")) {
       const cells = [...tr.querySelectorAll("td")].map((td) => visibleText(td));
       if (!cells.length) continue;
@@ -218,6 +222,8 @@ function readHtmlTables() {
         turnover: turnoverIdx >= 0 ? turnoverSar(cells[turnoverIdx]) ?? positive(cells[turnoverIdx]) : null,
         trades: tradesIdx >= 0 ? positive(cells[tradesIdx]) : null,
         open: openIdx >= 0 ? parseNumber(cells[openIdx]) : null,
+        high: highIdx >= 0 ? parseNumber(cells[highIdx]) : null,
+        low: lowIdx >= 0 ? parseNumber(cells[lowIdx]) : null,
       });
       if (rows.length >= 400) return rows;
     }
@@ -258,7 +264,7 @@ function fingerprint(payload) {
     ? `${payload.tasi.price}|${payload.tasi.change}|${payload.tasi.changePct}|${payload.tasi.turnover}|${payload.tasi.volume}|${payload.tasi.trades}|${payload.tasi.marketFlowPct}`
     : "";
   const stocks = payload.stocks
-    .map((row) => `${row.symbol}:${row.price}:${row.change}:${row.changePct}:${row.volume}:${row.turnover}:${row.trades}:${row.open}`)
+    .map((row) => `${row.symbol}:${row.price}:${row.change}:${row.changePct}:${row.volume}:${row.turnover}:${row.trades}:${row.open}:${row.high}:${row.low}`)
     .join(",");
   return `${tasi}#${stocks}`;
 }

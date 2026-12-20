@@ -78,9 +78,7 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
           if (batch.size > 0) {
             setLive((prev) => {
               const next = new Map(prev);
-              for (const [symbol, price] of batch) {
-                if (!radarPrices.has(symbol)) next.set(symbol, price);
-              }
+              for (const [symbol, price] of batch) next.set(symbol, price);
               return next;
             });
             return;
@@ -143,6 +141,7 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
   return useMemo(() => {
     const next = new Map(live);
     for (const symbol of wanted) {
+      if (next.has(symbol)) continue;
       const radar = radarPrices.get(symbol);
       if (radar != null) next.set(symbol, radar);
     }

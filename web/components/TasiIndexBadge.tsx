@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { headerCellClass } from "@/components/HeaderCell";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useTasiCorrection } from "@/hooks/useTasiCorrection";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
@@ -41,7 +42,8 @@ const LAMP_LABEL: Record<TasiCorrectionState, string> = {
 
 export function TasiIndexBadge({ shariahFilter = "all" }: { shariahFilter?: ShariahFilter }) {
   const { quote, source } = useTasiIndex();
-  const quoteDelayed = isTasiTradingHours() && !tasiQuoteIsLive(source);
+  const bridge = useLiveFeedQuotes();
+  const quoteDelayed = isTasiTradingHours() && !tasiQuoteIsLive(source) && !bridge.live;
   const { isConnected } = useConnectionGuard();
   const liquidity = useMarketLiquidity(shariahFilter, isConnected);
   const correction = useTasiCorrection(isConnected);

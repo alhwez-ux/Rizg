@@ -18,6 +18,7 @@ import {
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { tasiSessionPhase } from "@/lib/tasiClock";
 import { stocksPayloadFresh } from "@/lib/tasiQuoteSource";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 
 type RankNote = { symbol: string; category: string | null; grade: ReturnType<typeof financialGrade> } | null;
 
@@ -223,22 +224,25 @@ export function TickChartSyncStatus({
 }) {
   const model = useTickChartSyncModel();
   const { status, busy, linkLate, lastSyncAt, refresh } = model;
+  const bridge = useLiveFeedQuotes();
   const phase = tasiSessionPhase();
   const sessionHot = phase === "preopen" || phase === "open" || phase === "auction";
   const socketUp = Boolean(status?.connected || status?.trades_live || status?.depth_live || status?.quote_mode === "live");
-  const live = sessionHot ? stocksPayloadFresh(status) : socketUp;
+  const live = bridge.live || (sessionHot ? stocksPayloadFresh(status) : socketUp);
   const local = Boolean(status?.autosync_watching);
   const lastClose = !live && (status?.quote_mode === "last_close" || Number(status?.last_quotes || 0) > 0);
-  const stale = sessionHot && status != null && !live;
-  const label = live
-    ? ar.tickchartSyncLive
-    : stale
-      ? ar.tickchartSyncStale
-      : local
-        ? ar.tickchartSyncLocal
-        : lastClose
-          ? ar.tickchartSyncLastClose
-          : ar.tickchartSyncIdle;
+  const stale = sessionHot && !bridge.live && status != null && !live;
+  const label = bridge.live
+    ? ar.forecastSourceTickerchart
+    : live
+      ? ar.tickchartSyncLive
+      : stale
+        ? ar.tickchartSyncStale
+        : local
+          ? ar.tickchartSyncLocal
+          : lastClose
+            ? ar.tickchartSyncLastClose
+            : ar.tickchartSyncIdle;
 
   if (!showStream && !showSession && !showStamp) return null;
 

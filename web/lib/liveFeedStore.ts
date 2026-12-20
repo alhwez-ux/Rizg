@@ -1,6 +1,7 @@
 import { BlobNotFoundError, get, put } from "@vercel/blob";
 
 import type { LiveFeedSnapshot } from "@/lib/liveFeed";
+import { newerLiveFeed } from "@/lib/liveFeedQuote";
 
 const BLOB_PATH = "rizg-live-feed.json";
 const MEMORY_MS = 1_000;
@@ -19,11 +20,9 @@ export async function readLiveFeed(): Promise<LiveFeedSnapshot | null> {
   if (memory && Date.now() - memory.at < MEMORY_MS) return memory.snapshot;
   if (!hasBlob()) return memory?.snapshot ?? null;
   const remote = await readBlob();
-  if (remote) {
-    rememberLiveFeed(remote);
-    return remote;
-  }
-  return memory?.snapshot ?? null;
+  const chosen = newerLiveFeed(memory?.snapshot ?? null, remote);
+  if (chosen) rememberLiveFeed(chosen);
+  return chosen;
 }
 
 export async function writeLiveFeed(snapshot: LiveFeedSnapshot): Promise<void> {

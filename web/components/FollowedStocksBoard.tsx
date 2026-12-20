@@ -16,8 +16,10 @@ import {
 import { gradeBadgeClass } from "@/components/GradeBadge";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useHeldReport } from "@/hooks/useHeldReport";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
+import { liveStockQuote } from "@/lib/liveFeedQuote";
 import { ar } from "@/lib/ar";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { sectorRankForSymbol } from "@/lib/sectorOrder";
@@ -290,9 +292,11 @@ function FollowedStockRow({
   }, [startDelay]);
   const { data, loading } = useLiveRadar(armed ? company.symbol : "");
   const report = useHeldReport(company.symbol, data?.analysis ?? null);
+  const liveFeed = useLiveFeedQuotes();
+  const bridge = liveFeed.live ? liveStockQuote(liveFeed.stocks, company.symbol) : null;
   useEffect(() => {
-    publishRadarShownPrice(company.symbol, report?.last_price);
-  }, [company.symbol, report?.last_price]);
+    publishRadarShownPrice(company.symbol, bridge?.price ?? report?.last_price);
+  }, [bridge?.price, company.symbol, report?.last_price]);
   useEffect(() => () => clearRadarShownPrice(company.symbol), [company.symbol]);
 
   const name = company.nameLocked
@@ -300,23 +304,27 @@ function FollowedStockRow({
     : shortCompanyName(displayCompanyTitle(company.symbol, company.symbolName) || company.symbolName || company.symbol);
   const pending = loading && !report;
   const dash = pending ? "…" : "—";
-  const openPrice = shownOpen(company.symbol, report);
-  const currentPrice = positivePrice(report?.last_price);
-  const highPrice = shownExtreme(
-    company.symbol,
-    [positivePrice(report?.session_high), positivePrice(report?.book_high), currentPrice],
-    currentPrice,
-    heldHighs,
-    "high",
-  );
-  const lowPrice = shownExtreme(
-    company.symbol,
-    [positivePrice(report?.session_low), positivePrice(report?.book_low), currentPrice],
-    currentPrice,
-    heldLows,
-    "low",
-  );
-  const changePercent = openToCurrentPercent(openPrice, currentPrice);
+  const openPrice = positivePrice(bridge?.open) ?? shownOpen(company.symbol, report);
+  const currentPrice = positivePrice(bridge?.price) ?? positivePrice(report?.last_price);
+  const highPrice =
+    positivePrice(bridge?.high) ??
+    shownExtreme(
+      company.symbol,
+      [positivePrice(report?.session_high), positivePrice(report?.book_high), currentPrice],
+      currentPrice,
+      heldHighs,
+      "high",
+    );
+  const lowPrice =
+    positivePrice(bridge?.low) ??
+    shownExtreme(
+      company.symbol,
+      [positivePrice(report?.session_low), positivePrice(report?.book_low), currentPrice],
+      currentPrice,
+      heldLows,
+      "low",
+    );
+  const changePercent = bridge?.changePct != null && Number.isFinite(bridge.changePct) ? bridge.changePct : openToCurrentPercent(openPrice, currentPrice);
   const quoteTitle = quoteStamp(report?.quoted_at);
   const rawIchimoku = report?.ichimoku_trend === "up" || report?.ichimoku_trend === "range" || report?.ichimoku_trend === "down" ? report.ichimoku_trend : null;
   const ichimoku = useConfirmedReading(`cloud:${company.symbol}`, rawIchimoku);
