@@ -301,6 +301,16 @@ class Settings(BaseSettings):
         le=10,
         validation_alias=AliasChoices("TICKCHART_EXPORT_POLL_SECONDS", "tickchart_export_poll_seconds"),
     )
+    local_bridge_mode: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("LOCAL_BRIDGE_MODE", "local_bridge_mode"),
+    )
+    local_bridge_port: int = Field(
+        default=4000,
+        ge=1,
+        le=65535,
+        validation_alias=AliasChoices("LOCAL_BRIDGE_PORT", "local_bridge_port"),
+    )
 
     @property
     def is_production(self) -> bool:

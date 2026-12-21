@@ -36,10 +36,18 @@ def turnover_from_summary(payload: object) -> float | None:
     return value
 
 
-def published_session_turnover() -> float | None:
+def published_session_turnover(*, manual: bool = False) -> float | None:
     """Cached published turnover. Missing key or a failed read keeps the last print."""
 
     global _cached
+    from app.services.local_bridge import local_bridge_enabled, local_tasi_turnover
+
+    if local_bridge_enabled() and not manual:
+        live = local_tasi_turnover()
+        if live is not None:
+            return live
+        with _lock:
+            return _cached[1] if _cached is not None else None
     now = time.monotonic()
     with _lock:
         if _cached is not None and now - _cached[0] < _CACHE_SECONDS:

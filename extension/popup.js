@@ -1,6 +1,9 @@
 const statusNode = document.getElementById("status");
 const tokenNode = document.getElementById("token");
 const saveNode = document.getElementById("save");
+const fallbackNode = document.getElementById("fallback");
+const INGEST = "http://127.0.0.1:4000/ingest";
+const FALLBACK = "http://127.0.0.1:4000/sahmk/fallback";
 
 function paint(state) {
   const status = state.status || "waiting";
@@ -25,10 +28,8 @@ async function refresh() {
   const state = await chrome.storage.local.get(["token", "status", "lastError", "lastPushAt", "lastCount", "lastTasi"]);
   if (!tokenNode.value && state.token) tokenNode.value = state.token;
   paint(state);
-  const token = String(state.token || "").trim();
-  if (!token) return;
   try {
-    const response = await fetch(`https://rizg.vercel.app/api/live-feed?token=${encodeURIComponent(token)}`, { cache: "no-store" });
+    const response = await fetch(INGEST, { cache: "no-store" });
     const body = await response.json().catch(() => null);
     if (!response.ok || !body) return;
     if (body.live) {
@@ -50,5 +51,30 @@ saveNode.addEventListener("click", async () => {
   await refresh();
 });
 
+fallbackNode.addEventListener("click", async () => {
+  const token = tokenNode.value.trim();
+  if (!token) {
+    paint({ status: "need-token", lastError: "أدخل رمز الجسر" });
+    return;
+  }
+  try {
+    const response = await fetch(FALLBACK, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Rizg-Bridge-Token": token,
+      },
+      body: JSON.stringify({ manual: true }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      paint({ status: "error", lastError: body && body.message ? String(body.message) : "تعذر الاحتياط اليدوي" });
+      return;
+    }
+    await refresh();
+  } catch (error) {
+    paint({ status: "error", lastError: String(error && error.message ? error.message : error) });
+  }
+});
+
 refresh();
-setInterval(refresh, 2000);

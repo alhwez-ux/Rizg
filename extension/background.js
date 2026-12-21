@@ -1,7 +1,32 @@
-const ENDPOINT = "https://rizg.vercel.app/api/live-feed";
+const ENDPOINT = "http://127.0.0.1:4000/ingest";
+let ownerTabId = null;
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+function isTickerChartNet(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "tickerchart.net" || host.endsWith(".tickerchart.net");
+  } catch {
+    return false;
+  }
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (ownerTabId === tabId) ownerTabId = null;
+});
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || message.type !== "rizg-live-feed") return;
+  const tab = sender && sender.tab;
+  const frameId = sender && typeof sender.frameId === "number" ? sender.frameId : 0;
+  if (!tab || frameId !== 0 || !isTickerChartNet(tab.url || "")) {
+    sendResponse({ ok: false, status: "ignored-frame" });
+    return;
+  }
+  if (ownerTabId == null) ownerTabId = tab.id;
+  if (tab.id !== ownerTabId) {
+    sendResponse({ ok: false, status: "ignored-window" });
+    return;
+  }
   void postFeed(message.payload)
     .then((result) => sendResponse(result))
     .catch((error) => sendResponse({ ok: false, status: "error", message: String(error && error.message ? error.message : error) }));

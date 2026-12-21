@@ -92,7 +92,8 @@ async def refresh_tickchart_live(request: Request) -> dict[str, Any]:
     feed = _require_feed(request)
     puller = getattr(feed, "pull_session", None)
     if callable(puller):
-        payload = await puller()
+        manual = str(request.query_params.get("manual") or "").strip().lower() in {"1", "true", "yes"}
+        payload = await puller(manual=manual)
         payload.setdefault("success", True)
         payload.setdefault("source", "TickChart")
         return payload

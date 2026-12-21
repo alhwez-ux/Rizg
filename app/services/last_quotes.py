@@ -35,6 +35,7 @@ class LastQuoteBook:
         volume: Any = None,
         session_date: date | None = None,
         market_time: Any = None,
+        persist: bool = True,
     ) -> None:
         self.apply_closes(
             [
@@ -47,6 +48,7 @@ class LastQuoteBook:
                 }
             ],
             accumulate_volume=True,
+            persist=persist,
         )
 
     def apply_closes(

@@ -66,6 +66,8 @@ def _discard_task_error(task: asyncio.Task) -> None:
 async def warm_public_quotes(feed: Any) -> int:
     """Serve the last book immediately. A due refresh runs beside the request."""
 
+    if feed is not None and getattr(feed, "local_bridge_mode", False):
+        return 0
     refresher = getattr(feed, "ensure_public_quotes", None)
     if not callable(refresher):
         return 0
@@ -190,6 +192,13 @@ class TickChartFeed:
         return bool(self._settings.tickchart_enabled)
 
     @property
+    def local_bridge_mode(self) -> bool:
+        return bool(getattr(self._settings, "local_bridge_mode", False))
+
+    def _persist_live_quotes(self) -> bool:
+        return not self.local_bridge_mode
+
+    @property
     def connected(self) -> bool:
         autosync = getattr(self, "_autosync", None)
         return (
@@ -246,7 +255,7 @@ class TickChartFeed:
             "depth_live": self._depth_live,
             "symbols": self._active_symbols(),
             "source": "TickChart",
-            "mode": "cloud",
+            "mode": "local-bridge" if self.local_bridge_mode else "cloud",
             "last_ingested": self._last_cloud_count,
             "last_sync_at": self._latest_sync_stamp(last_quotes),
             "quote_mode": quote_mode,
@@ -295,6 +304,11 @@ class TickChartFeed:
         )
         self.seed_last_closes()
         self.sync_screener(force=True)
+        if self.local_bridge_mode:
+            self.ensure_close_book()
+            self._feed_mode = "local-bridge"
+            logger.info("TickChart local-bridge mode: Sahmk sockets and automatic quote polls are off")
+            return
         self._tasks = [
             asyncio.create_task(self._supervise_network(), name="tickchart-supervisor"),
             asyncio.create_task(self._hydrate_close_history(), name="tickchart-close-history"),
@@ -418,7 +432,7 @@ class TickChartFeed:
             accepted.append(extras)
         if not accepted:
             return 0
-        self._quotes.apply_closes(accepted, accumulate_volume=False)
+        self._quotes.apply_closes(accepted, accumulate_volume=False, persist=self._persist_live_quotes())
         self.mark_desktop_live()
         self._last_cloud_count += len(accepted)
         self._last_cloud_ingest = datetime.now(timezone.utc).isoformat()
@@ -453,9 +467,65 @@ class TickChartFeed:
             missing.append(row)
         return self._quotes.apply_closes(missing) if missing else 0
 
-    async def pull_session(self) -> dict[str, Any]:
+    def ingest_local_snapshot(self, rows: list[dict[str, Any]]) -> int:
+        """Apply already-open TickerChart window quotes into the in-memory book."""
+
+        accepted: list[dict[str, Any]] = []
+        for payload in rows:
+            if not isinstance(payload, dict):
+                continue
+            symbol = str(payload.get("symbol") or "").strip().upper()
+            try:
+                price = float(payload.get("price") or payload.get("last_price") or 0)
+            except (TypeError, ValueError):
+                price = 0.0
+            if not symbol or price <= 0:
+                continue
+            extras: dict[str, Any] = {
+                "symbol": symbol,
+                "last_price": price,
+                "volume": payload.get("session_volume") or payload.get("volume"),
+                "value_traded": payload.get("value_traded") or payload.get("turnover"),
+                "change_percent": payload.get("change_percent") or payload.get("changePct"),
+                "high": payload.get("high"),
+                "low": payload.get("low"),
+                "open": payload.get("open"),
+            }
+            stamp = _live_session_day()
+            if stamp is not None:
+                extras["session_date"] = stamp
+            extras["market_time"] = datetime.now(timezone.utc)
+            accepted.append(extras)
+        if not accepted:
+            return 0
+        applied = self._quotes.apply_closes(accepted, accumulate_volume=False, persist=False)
+        self.mark_desktop_live()
+        self._last_cloud_count += applied
+        self._last_cloud_ingest = datetime.now(timezone.utc).isoformat()
+        return applied
+
+    async def pull_session(self, *, manual: bool = False) -> dict[str, Any]:
         """Immediately pull live ticks or last-close quotes for the sector/radar tape."""
 
+        if self.local_bridge_mode and not manual:
+            rows = self.market_rows()
+            live_count = sum(1 for row in rows if row.get("quote_mode") == "live")
+            close_count = sum(1 for row in rows if row.get("quote_mode") == "last_close")
+            return {
+                "success": True,
+                "source": "TickChart",
+                "watched": 0,
+                "ingested": 0,
+                "count": len(rows),
+                "live": live_count,
+                "last_close": close_count,
+                "quote_mode": "live" if live_count else ("last_close" if close_count or rows else "waiting"),
+                "last_sync_at": self._last_cloud_ingest,
+                "data": rows,
+                "price_source": "TickChart",
+                "feed_mode": "local-bridge",
+                "skipped": "local-bridge",
+            }
         self._public_quotes_at = 0.0
         self._live_reco_cache = None
         self._symbol_quote_at.clear()
@@ -508,8 +578,8 @@ class TickChartFeed:
             watched += 1
             ingested += await self.hydrate_symbol(symbol)
         if not any(self.radar_report(symbol).get("quote_mode") == "live" for symbol in symbols[:8]):
-            if self._needs_sahm_delayed_closes(symbols):
-                delayed = await self._pull_delayed_closes(symbols)
+            if self._needs_sahm_delayed_closes(symbols, manual=manual):
+                delayed = await self._pull_delayed_closes(symbols, manual=manual)
         rows = self.market_rows()
         live_count = sum(1 for row in rows if row.get("quote_mode") == "live")
         close_count = sum(1 for row in rows if row.get("quote_mode") == "last_close")
@@ -549,10 +619,12 @@ class TickChartFeed:
         except Exception:
             logger.warning("TickChart session bootstrap failed", exc_info=True)
 
-    def _needs_sahm_delayed_closes(self, symbols: list[str]) -> bool:
+    def _needs_sahm_delayed_closes(self, symbols: list[str], *, manual: bool = False) -> bool:
         """Sahm REST is a scarce fallback — skip it when TickChart or last-close already covers the tape."""
 
-        if self._trades_live or self._depth_live or self._desktop_live:
+        if self.local_bridge_mode and not manual:
+            return False
+        if not manual and (self._trades_live or self._depth_live or self._desktop_live):
             return False
         interval = float(getattr(self._settings, "sahmk_delayed_min_interval_seconds", 900) or 900)
         if self._delayed_pull_at and (time.monotonic() - self._delayed_pull_at) < interval:
@@ -566,7 +638,7 @@ class TickChartFeed:
                 priced += 1
         return priced < max(1, len(sample) // 3)
 
-    async def _pull_delayed_closes(self, symbols: list[str]) -> int:
+    async def _pull_delayed_closes(self, symbols: list[str], *, manual: bool = False) -> int:
         """Use delayed/close quotes so the tape is not stuck waiting for live ticks.
 
         Hits Sahm REST only when last-close/TickChart coverage is thin, the daily
@@ -575,7 +647,7 @@ class TickChartFeed:
 
         if not self._api_key:
             return 0
-        if not self._needs_sahm_delayed_closes(symbols):
+        if not self._needs_sahm_delayed_closes(symbols, manual=manual):
             return 0
         provider_factory = getattr(self, "_close_quotes_provider", None)
         if provider_factory is None and not self._owns_client:
@@ -1940,7 +2012,7 @@ class TickChartFeed:
     def refresh_live_session(self, *, force: bool = False, fetcher: Any = None) -> int:
         """Replace the quote book with today's measured prints. Outside the session this is a no-op."""
 
-        if fetcher is None and os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1":
+        if fetcher is None and (self.local_bridge_mode or os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1"):
             return 0
         phase = session_phase(now_riyadh())
         if phase not in {"preopen", "open", "auction"}:
@@ -1996,6 +2068,8 @@ class TickChartFeed:
     def schedule_public_quotes(self) -> bool:
         """Start a quote refresh beside the request when a last book is already on hand."""
 
+        if self.local_bridge_mode:
+            return True
         if session_phase(now_riyadh()) in {"preopen", "open", "auction"}:
             return True
         if os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1":
@@ -2030,7 +2104,7 @@ class TickChartFeed:
         while the socket is quiet.
         """
 
-        if fetcher is None and os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1":
+        if fetcher is None and (self.local_bridge_mode or os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1"):
             return 0
         phase = session_phase(now_riyadh())
         open_session = phase in {"preopen", "open", "auction"}
@@ -2118,7 +2192,7 @@ class TickChartFeed:
         """Fetch one symbol's daily OHLC when the card opens. Cached for hours."""
 
         ticker = str(symbol or "").strip().upper()
-        if not ticker or os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1":
+        if not ticker or self.local_bridge_mode or os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1":
             return
         now = time.monotonic()
         from app.services.ichimoku import history_has_cloud
@@ -2177,7 +2251,7 @@ class TickChartFeed:
         """Refresh one open-session quote so a watched card is not stuck on yesterday's close."""
 
         ticker = str(symbol or "").strip().upper()
-        if not ticker or os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1":
+        if not ticker or self.local_bridge_mode or os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1":
             return
         phase = session_phase(now_riyadh())
         if phase not in {"preopen", "open", "auction"}:
@@ -2219,6 +2293,9 @@ class TickChartFeed:
         from app.services.session_history import fetch_main_market_closes, listed_main_market_symbols
 
         self.ensure_close_book()
+        if self.local_bridge_mode:
+            ready, total = self.close_history_coverage(need=sessions + 1)
+            return {"imported": 0, "quotes": 0, "ready": ready, "symbols": total, "skipped": True}
         bars, quotes = fetch_main_market_closes(
             listed_main_market_symbols(),
             sessions=sessions,
@@ -3278,10 +3355,11 @@ class TickChartFeed:
             if stamp is not None:
                 extras["session_date"] = stamp
             extras["market_time"] = timestamp
+            persist = self._persist_live_quotes()
             if session_volume not in (None, ""):
-                self._quotes.apply_closes([extras], accumulate_volume=False)
+                self._quotes.apply_closes([extras], accumulate_volume=False, persist=persist)
             else:
-                self._quotes.remember(symbol, price, volume=volume, session_date=stamp, market_time=timestamp)
+                self._quotes.remember(symbol, price, volume=volume, session_date=stamp, market_time=timestamp, persist=persist)
             self.mark_desktop_live()
             self.observe_explosive(symbol)
             return True

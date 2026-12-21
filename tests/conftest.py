@@ -4,6 +4,7 @@ import os
 from collections.abc import Iterator
 
 os.environ.setdefault("RIZG_DISABLE_PUBLIC_QUOTES", "1")
+os.environ.setdefault("LOCAL_BRIDGE_MODE", "0")
 
 import pytest
 

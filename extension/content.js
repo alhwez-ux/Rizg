@@ -1,5 +1,7 @@
-const POLL_MS = 2500;
 let lastFingerprint = "";
+let lastSnapshot = null;
+let observer = null;
+let scheduled = 0;
 
 function westernDigits(value) {
   return String(value || "").replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
@@ -269,21 +271,62 @@ function fingerprint(payload) {
   return `${tasi}#${stocks}`;
 }
 
-async function tick(force) {
+function stockKey(row) {
+  return `${row.symbol}:${row.price}:${row.change}:${row.changePct}:${row.volume}:${row.turnover}:${row.trades}:${row.open}:${row.high}:${row.low}`;
+}
+
+function diffPayload(previous, next) {
+  if (!previous) return next;
+  const changed = [];
+  const before = new Map((previous.stocks || []).map((row) => [row.symbol, stockKey(row)]));
+  for (const row of next.stocks || []) {
+    if (before.get(row.symbol) !== stockKey(row)) changed.push(row);
+  }
+  const tasiChanged = fingerprint({ tasi: previous.tasi, stocks: [] }) !== fingerprint({ tasi: next.tasi, stocks: [] });
+  if (!tasiChanged && changed.length === 0 && previous.fidelity === next.fidelity && previous.expectedCount === next.expectedCount) {
+    return null;
+  }
+  return {
+    tasi: tasiChanged ? next.tasi : undefined,
+    stocks: changed,
+    fidelity: next.fidelity,
+    expectedCount: next.expectedCount,
+    diff: true,
+  };
+}
+
+async function publishDiff() {
   const payload = snapshot();
   if (!payload.tasi && payload.stocks.length === 0) return;
   const next = fingerprint(payload);
-  if (!force && next === lastFingerprint) return;
+  if (next === lastFingerprint) return;
+  const outgoing = diffPayload(lastSnapshot, payload);
+  if (!outgoing) return;
   lastFingerprint = next;
+  lastSnapshot = payload;
   try {
-    await chrome.runtime.sendMessage({ type: "rizg-live-feed", payload });
+    await chrome.runtime.sendMessage({ type: "rizg-live-feed", payload: outgoing });
   } catch {
     lastFingerprint = "";
+    lastSnapshot = null;
   }
 }
 
-if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
-  tick(true);
-  setInterval(() => tick(false), POLL_MS);
-  setInterval(() => tick(true), 20_000);
+function schedulePublish() {
+  if (scheduled) return;
+  scheduled = window.setTimeout(() => {
+    scheduled = 0;
+    void publishDiff();
+  }, 250);
+}
+
+function watchOpenWindow() {
+  if (observer) observer.disconnect();
+  observer = new MutationObserver(() => schedulePublish());
+  observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  void publishDiff();
+}
+
+if (window === window.top && typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
+  watchOpenWindow();
 }

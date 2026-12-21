@@ -132,7 +132,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     if tickchart.enabled:
         await tickchart.start()
-    if tickchart_autosync.enabled:
+    if settings.local_bridge_mode:
+        from app.services.local_bridge import bind_feed, start_local_bridge_server
+
+        bind_feed(tickchart)
+        start_local_bridge_server(port=int(settings.local_bridge_port or 4000))
+    elif tickchart_autosync.enabled:
         await tickchart_autosync.start()
     elif settings.enable_mock_feed and not settings.tickchart_enabled:
         await mock_feed.start()
@@ -142,7 +147,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from app.services.tasi_index import run_tasi_index_publisher
 
     index_stop = asyncio.Event()
-    index_task = asyncio.create_task(run_tasi_index_publisher(broadcaster, index_stop), name="tasi-index")
+    if settings.local_bridge_mode:
+        from app.services.tasi_index import run_local_bridge_index_publisher
+
+        index_task = asyncio.create_task(run_local_bridge_index_publisher(broadcaster, index_stop), name="tasi-index")
+    else:
+        index_task = asyncio.create_task(run_tasi_index_publisher(broadcaster, index_stop), name="tasi-index")
 
     yield
 
@@ -159,6 +169,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except asyncio.CancelledError:
         pass
     tasi_scheduler.shutdown()
+    if settings.local_bridge_mode:
+        from app.services.local_bridge import stop_local_bridge_server
+
+        stop_local_bridge_server()
     await tickchart_autosync.stop()
     await tickchart.stop()
     await mock_feed.stop()

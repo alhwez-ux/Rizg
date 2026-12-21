@@ -140,6 +140,45 @@ async def run_tasi_index_publisher(broadcaster: Any, stop: asyncio.Event) -> Non
             continue
 
 
+def quote_from_local_bridge() -> dict[str, Any] | None:
+    """TASI print already read from the open TickerChart Net window."""
+
+    from app.services.local_bridge import current_snapshot
+
+    snapshot = current_snapshot()
+    tasi = snapshot.get("tasi") if snapshot else None
+    if not isinstance(tasi, dict):
+        return current_tasi_index()
+    value = _finite(tasi.get("price"))
+    if value is None:
+        return current_tasi_index()
+    quote = {
+        "type": "index",
+        "symbol": INDEX_SYMBOL,
+        "value": round(value, 2),
+        "change": None if _finite(tasi.get("change")) is None else round(float(tasi.get("change")), 2),
+        "change_percent": None if _finite(tasi.get("changePct")) is None else round(float(tasi.get("changePct")), 4),
+        "previous": None,
+        "market_time": tasi.get("timestamp") or snapshot.get("receivedAt"),
+    }
+    global _cached
+    _cached = quote
+    return dict(quote)
+
+
+async def run_local_bridge_index_publisher(broadcaster: Any, stop: asyncio.Event) -> None:
+    """Publish the in-memory TickerChart TASI print. Yahoo is not polled."""
+
+    while not stop.is_set():
+        quote = quote_from_local_bridge()
+        if quote is not None:
+            await publish_cached_index(broadcaster, force=True)
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=_TICK_PUSH_SECONDS)
+        except TimeoutError:
+            continue
+
+
 def _epoch(value: Any) -> float | None:
     number = _finite(value)
     if number is None or number <= 0:
