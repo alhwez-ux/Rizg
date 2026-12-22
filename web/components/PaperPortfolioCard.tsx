@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
+import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { readFollowedCompanies } from "@/hooks/useMarketRadarList";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
@@ -28,6 +29,8 @@ import {
   CLOSE_SOURCE,
   removeClosedTrade,
   removePosition,
+  positionCost,
+  setPositionQty,
   DEFAULT_CAPITAL,
   emptyBook,
   FOLLOWED_SOURCE,
@@ -282,8 +285,8 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   const cash = availableCash(book);
   const feeRate = readCommissionPercent(commissionPct);
   const feeVat = vatOn ? COMMISSION_VAT : 0;
-  const grossBook = roundRiyal(book.positions.reduce((sum, item) => sum + item.qty * item.entryPrice, 0));
-  const grossWithFee = book.positions.reduce((sum, item) => sum + buyAmountWithCommission(roundRiyal(item.qty * item.entryPrice), feeRate, feeVat), 0);
+  const grossBook = roundRiyal(book.positions.reduce((sum, item) => sum + positionCost(item), 0));
+  const grossWithFee = book.positions.reduce((sum, item) => sum + buyAmountWithCommission(positionCost(item), feeRate, feeVat), 0);
   const value = marketValue(book, marks);
   const pnl = totalPnl(book, marks);
   const pnlPct = totalPnlPercent(book, marks);
@@ -821,6 +824,29 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     setNote(ar.portfolioSoldOk);
   };
 
+  const editShares = (id: string, name: string) => {
+    const raw = latinDigits(sellDraft[id] ?? "").replace(/[,\s]/g, "");
+    const typed = raw === "" ? Number.NaN : Number(raw);
+    if (!Number.isFinite(typed) || typed < 0) {
+      setNote("أدخل عدد الأسهم الجديد في الحقل ثم اضغط تعديل الكمية (0 يحذف المركز).");
+      return;
+    }
+    if (typed < 1 && !window.confirm(`حذف ${name} من المحفظة؟`)) return;
+    const preview = setPositionQty(book, id, typed);
+    if (preview.status === "cash") {
+      setNote("النقد المتاح لا يكفي لزيادة الكمية.");
+      return;
+    }
+    if (preview.status === "skip") return;
+    setBook((current) => setPositionQty(current, id, typed).book);
+    setSellDraft((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+    setNote(preview.status === "removed" ? `حُذف ${name} من المحفظة.` : `عُدّلت كمية ${name} إلى ${Math.floor(typed)} سهم بنفس متوسط التكلفة.`);
+  };
+
   const budgetAmount = () => {
     const typed = Number(allocation.replace(/,/g, ""));
     return Number.isFinite(typed) && typed > 0 ? typed : null;
@@ -1270,7 +1296,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                   <tbody>
                     {book.positions.map((item) => {
                       const view = positionView(item, marks);
-                      const allIn = buyAmountWithCommission(roundRiyal(item.qty * item.entryPrice), feeRate, feeVat);
+                      const allIn = buyAmountWithCommission(positionCost(item), feeRate, feeVat);
                       return (
                         <tr key={item.id} className="odd:bg-zinc-900/40">
                           <td>
@@ -1304,6 +1330,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                           </td>
                           <td dir="ltr" className="font-mono text-[11px] font-bold text-zinc-100">
                             {money(view.price)}
+                            <StaleSnapshotBadge symbol={item.symbol} />
                           </td>
                           <td dir="ltr" className={`font-mono text-[11px] font-bold ${pnlTone(view.pnlPct)}`}>
                             {view.pnlPct == null ? "—" : `${money(view.pnlPct)}%`}
@@ -1324,6 +1351,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                               onDraft={(next) => setSellDraft((current) => ({ ...current, [item.id]: next }))}
                               onSell={() => sellNow(item.id, view.price)}
                               onDelete={() => setBook((current) => removePosition(current, item.id))}
+                              onEdit={() => editShares(item.id, shortCompanyName(item.name))}
                             />
                           </td>
                         </tr>
@@ -1335,7 +1363,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
               <ul className="mt-1 grid min-w-0 gap-1.5 md:hidden">
                 {book.positions.map((item) => {
                   const view = positionView(item, marks);
-                  const allIn = buyAmountWithCommission(roundRiyal(item.qty * item.entryPrice), feeRate, feeVat);
+                  const allIn = buyAmountWithCommission(positionCost(item), feeRate, feeVat);
                   return (
                     <li key={item.id} className="min-w-0 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950">
                       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 border-b border-zinc-800 px-1.5 py-1">
@@ -1344,6 +1372,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                           {item.symbol}
                         </span>
                         <GuidanceBadge report={reports[item.symbol] ?? null} symbol={item.symbol} className="px-1.5 text-[10px]" />
+                        <StaleSnapshotBadge symbol={item.symbol} />
                       </div>
                       <div className="grid grid-cols-2 gap-px bg-zinc-800">
                         <HoldingCell label={ar.portfolioBuyPrice} value={money(item.entryPrice)} />
@@ -1364,6 +1393,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                           onDraft={(next) => setSellDraft((current) => ({ ...current, [item.id]: next }))}
                           onSell={() => sellNow(item.id, view.price)}
                           onDelete={() => setBook((current) => removePosition(current, item.id))}
+                          onEdit={() => editShares(item.id, shortCompanyName(item.name))}
                         />
                       </div>
                     </li>
@@ -1636,8 +1666,9 @@ function readSellQty(raw: string): number | null | "bad" {
 function positionView(item: PaperPosition, marks: ReadonlyMap<string, number>) {
   const mark = marks.get(item.symbol);
   const price = mark != null && mark > 0 ? mark : item.entryPrice;
-  const pnl = roundRiyal((price - item.entryPrice) * item.qty);
-  const pnlPct = item.entryPrice > 0 ? roundRiyal(((price - item.entryPrice) / item.entryPrice) * 100) : null;
+  const costBasis = positionCost(item);
+  const pnl = roundRiyal(roundRiyal(price * item.qty) - costBasis);
+  const pnlPct = costBasis > 0 ? roundRiyal((pnl / costBasis) * 100) : null;
   return { price, pnl, pnlPct };
 }
 
@@ -1647,6 +1678,7 @@ function TradeActions({
   onDraft,
   onSell,
   onDelete,
+  onEdit,
   row = false,
 }: {
   name: string;
@@ -1654,6 +1686,7 @@ function TradeActions({
   onDraft: (value: string) => void;
   onSell: () => void;
   onDelete: () => void;
+  onEdit: () => void;
   row?: boolean;
 }) {
   const fit = row ? "w-16 max-w-full" : "w-full";
@@ -1678,6 +1711,15 @@ function TradeActions({
         className={`${fit} min-w-0 rounded bg-rose-700 px-0.5 py-0.5 text-[10px] font-bold leading-4 text-white`}
       >
         {ar.portfolioSell}
+      </button>
+      <button
+        type="button"
+        onClick={onEdit}
+        aria-label={`تعديل الكمية ${name}`}
+        title="اكتب العدد الجديد في الحقل ثم اضغط (0 يحذف)"
+        className={`${fit} min-w-0 rounded border border-sky-600 px-0.5 py-0.5 text-[10px] leading-4 text-sky-200`}
+      >
+        تعديل الكمية
       </button>
       <button
         type="button"

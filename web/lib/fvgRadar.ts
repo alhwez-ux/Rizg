@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { isFundName } from "@/lib/purification";
+import { parseQuoteGate, type QuoteGate } from "@/lib/quoteGate";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol } from "@/lib/shariah";
 
@@ -20,6 +21,7 @@ export interface FvgRow {
   target: number | null;
   targetKind: FvgTargetKind;
   lastPrice: number;
+  quoteGate?: QuoteGate | null;
 }
 
 export interface FvgRadarResponse {
@@ -78,6 +80,7 @@ function parseRow(raw: unknown): FvgRow | null {
     target: toFiniteNumber(row.target),
     targetKind: targetKind(row.target_kind),
     lastPrice,
+    quoteGate: parseQuoteGate(row.quote_gate),
   };
 }
 

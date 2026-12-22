@@ -25,6 +25,8 @@ export interface PaperPosition {
   targetPrice?: number;
   stopPrice?: number;
   sellQty?: number;
+  /** Actual total cost in riyals. Source of truth for P&L; entryPrice is costBasis / qty. */
+  costBasis?: number;
 }
 
 export const EXIT_TARGET = "بلوغ الهدف";
@@ -94,8 +96,56 @@ export function buyAmountWithCommission(amount: number, rate = SNB_COMMISSION_RA
   return roundRiyal(amount + buyCommission(amount, rate, vat));
 }
 
+export function positionCost(item: PaperPosition): number {
+  const basis = Number(item.costBasis);
+  return roundRiyal(Number.isFinite(basis) && basis > 0 ? basis : item.qty * item.entryPrice);
+}
+
+/** One row per symbol: a new lot folds into the open holding at the weighted average cost. */
+function mergeHoldings(book: PaperBook, added: PaperPosition[]): PaperBook {
+  let positions = book.positions;
+  for (const lot of [...added].reverse()) {
+    const index = positions.findIndex((item) => item.symbol === lot.symbol);
+    if (index < 0) {
+      positions = [lot, ...positions];
+      continue;
+    }
+    const held = positions[index];
+    const qty = held.qty + lot.qty;
+    const costBasis = roundRiyal(positionCost(held) + positionCost(lot));
+    const merged: PaperPosition = { ...held, qty, costBasis, entryPrice: qty > 0 ? costBasis / qty : held.entryPrice };
+    positions = positions.map((item, at) => (at === index ? merged : item));
+  }
+  return { ...book, positions };
+}
+
+/** Set the share count directly at the same average cost. Zero or less removes the holding. */
+export function setPositionQty(book: PaperBook, id: string, qty: number): { book: PaperBook; status: "ok" | "removed" | "cash" | "skip" } {
+  const position = book.positions.find((item) => item.id === id);
+  if (!position || !Number.isFinite(qty)) return { book, status: "skip" };
+  const shares = Math.floor(qty + 1e-9);
+  if (shares <= 0) return { book: removePosition(book, id), status: "removed" };
+  if (shares === position.qty) return { book, status: "skip" };
+  const average = position.qty > 0 ? positionCost(position) / position.qty : position.entryPrice;
+  const costBasis = roundRiyal(average * shares);
+  if (costBasis - positionCost(position) > availableCash(book)) return { book, status: "cash" };
+  const sellQty = position.sellQty != null && position.sellQty >= shares ? undefined : position.sellQty;
+  return {
+    book: {
+      ...book,
+      positions: book.positions.map((item) => (item.id === id ? { ...item, qty: shares, costBasis, entryPrice: average, sellQty } : item)),
+    },
+    status: "ok",
+  };
+}
+
+function remainderCost(position: PaperPosition, remaining: number): number | undefined {
+  if (position.costBasis == null || !(position.qty > 0)) return undefined;
+  return roundRiyal((position.costBasis * remaining) / position.qty);
+}
+
 export function openCost(book: PaperBook): number {
-  return roundRiyal(book.positions.reduce((sum, item) => sum + item.qty * item.entryPrice, 0));
+  return roundRiyal(book.positions.reduce((sum, item) => sum + positionCost(item), 0));
 }
 
 export function realizedPnl(book: PaperBook): number {
@@ -331,8 +381,9 @@ export function planAdvisorBuys(input: {
 }
 
 export function applyAdvisorBuys(book: PaperBook, orders: AdvisorBuyOrder[], now = new Date()): PaperBook {
-  const positions = [
-    ...orders.map((order, index) => ({
+  return mergeHoldings(
+    book,
+    orders.map((order, index) => ({
       id: `${order.symbol}-advisor-${now.getTime()}-${index}`,
       symbol: order.symbol,
       name: order.name,
@@ -344,9 +395,7 @@ export function applyAdvisorBuys(book: PaperBook, orders: AdvisorBuyOrder[], now
       stopPrice: order.stop,
       sellQty: order.sellQty,
     })),
-    ...book.positions,
-  ];
-  return { ...book, positions };
+  );
 }
 
 export function writeAdvisorOrders(orders: AdvisorBuyOrder[]): void {
@@ -489,8 +538,9 @@ export function planCloseBuys(input: {
 }
 
 export function applyTaggedBuys(book: PaperBook, orders: TaggedBuy[], source: string, now = new Date()): PaperBook {
-  const positions = [
-    ...orders.map((order, index) => ({
+  return mergeHoldings(
+    book,
+    orders.map((order, index) => ({
       id: `${order.symbol}-${source}-${now.getTime()}-${index}`,
       symbol: order.symbol,
       name: order.name,
@@ -501,9 +551,7 @@ export function applyTaggedBuys(book: PaperBook, orders: TaggedBuy[], source: st
       targetPrice: order.targetPrice,
       stopPrice: order.stopPrice,
     })),
-    ...book.positions,
-  ];
-  return { ...book, positions };
+  );
 }
 
 /** Add one more lot, including a company that is already open. An empty budget buys a single share. */
@@ -564,14 +612,13 @@ export function fillExactShares(
       if (added.status === "cash" || blocked !== "cash") blocked = added.status;
       continue;
     }
-    const position = added.book.positions[0];
-    if (!position) continue;
+    const shares = Math.floor(qty);
     orders.push({
-      symbol: position.symbol,
-      name: position.name,
-      qty: position.qty,
-      price: position.entryPrice,
-      cost: roundRiyal(position.qty * position.entryPrice),
+      symbol: pick.symbol.trim().toUpperCase(),
+      name: pick.name,
+      qty: shares,
+      price: pick.price,
+      cost: roundRiyal(shares * pick.price),
     });
     next = added.book;
   }
@@ -610,8 +657,9 @@ export function storeAnotherLot(pick: GiftBuyPick, budget: number | null, source
 }
 
 export function applyGiftBuys(book: PaperBook, orders: PlannedGiftBuy[], now = new Date()): PaperBook {
-  const positions = [
-    ...orders.map((order) => ({
+  return mergeHoldings(
+    book,
+    orders.map((order) => ({
       id: `${order.symbol}-${now.getTime()}`,
       symbol: order.symbol,
       name: order.name,
@@ -620,9 +668,7 @@ export function applyGiftBuys(book: PaperBook, orders: PlannedGiftBuy[], now = n
       openedAt: now.toISOString(),
       source: GIFT_SOURCE,
     })),
-    ...book.positions,
-  ];
-  return { ...book, positions };
+  );
 }
 
 /** Drop one open company and return its cost to cash. Does not record a sale. */
@@ -640,7 +686,7 @@ export function removeClosedTrade(book: PaperBook, id: string): PaperBook {
 export function closePosition(book: PaperBook, id: string, exitPrice: number, now = new Date()): PaperBook {
   const position = book.positions.find((item) => item.id === id);
   if (!position || !(exitPrice > 0)) return book;
-  const realized = roundRiyal((exitPrice - position.entryPrice) * position.qty);
+  const realized = roundRiyal(exitPrice * position.qty - positionCost(position));
   const closed: ClosedTrade = {
     ...position,
     exitPrice,
@@ -679,7 +725,8 @@ export function sellQuantity(
     realized,
     exitReason: "بيع",
   };
-  const remainder: PaperPosition = { ...position, qty: roundRiyal(position.qty - sold) };
+  const left = roundRiyal(position.qty - sold);
+  const remainder: PaperPosition = { ...position, qty: left, costBasis: remainderCost(position, left) };
   return {
     book: {
       ...book,
@@ -719,6 +766,7 @@ function sellPlannedQuantity(book: PaperBook, id: string, exitPrice: number, now
   const remainder: PaperPosition = {
     ...position,
     qty: roundRiyal(position.qty - sold),
+    costBasis: remainderCost(position, roundRiyal(position.qty - sold)),
     targetPrice: undefined,
     sellQty: undefined,
   };

@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { isFundName } from "@/lib/purification";
+import { parseQuoteGate, type QuoteGate } from "@/lib/quoteGate";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol } from "@/lib/shariah";
 
@@ -25,6 +26,7 @@ export interface AmdRow {
   targetKind: AmdTargetKind;
   rr: number | null;
   lastPrice: number;
+  quoteGate?: QuoteGate | null;
 }
 
 export interface AmdRadarResponse {
@@ -129,5 +131,6 @@ function parseRow(raw: unknown): AmdRow | null {
     targetKind,
     rr: rr != null && rr > 0 ? rr : null,
     lastPrice,
+    quoteGate: parseQuoteGate(row.quote_gate),
   };
 }

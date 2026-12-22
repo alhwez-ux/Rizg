@@ -14,12 +14,12 @@ export interface HuntEntryBuy {
 export function planHuntEntryBuy(book: PaperBook, input: HuntEntryBuy, now = new Date()): { book: PaperBook; status: GiftBuyStatus } {
   const next = anotherLot(book, { symbol: input.symbol, name: input.name, price: input.entry }, null, HUNT_SOURCE, now);
   if (next.status !== "ok") return next;
-  const position = next.book.positions[0];
   const symbol = input.symbol.trim().toUpperCase();
-  if (!position || position.symbol !== symbol) return next;
+  const index = next.book.positions.findIndex((item) => item.symbol === symbol);
+  if (index < 0) return next;
   const stop = input.stop != null && input.stop > 0 && input.stop < input.entry ? input.stop : undefined;
   const target = input.target != null && input.target > input.entry ? input.target : undefined;
-  const positions = [{ ...position, stopPrice: stop, targetPrice: target }, ...next.book.positions.slice(1)];
+  const positions = next.book.positions.map((item, at) => (at === index ? { ...item, stopPrice: stop, targetPrice: target } : item));
   return { book: { ...next.book, positions }, status: "ok" };
 }
 

@@ -18,7 +18,7 @@ import { RankingRevealCard } from "@/components/RankingRevealCard";
 import { RecommendationsCard } from "@/components/RecommendationsCard";
 import { RizgLogo } from "@/components/RizgLogo";
 import { SectorHeatmapCard } from "@/components/SectorHeatmapCard";
-import { TickChartRefreshButton, TickChartSyncProvider, TickChartSyncSearch, TickChartSyncStatus } from "@/components/TickChartSyncChip";
+import { SahmkFallbackButton, TickChartRefreshButton, TickChartSyncProvider, TickChartSyncSearch, TickChartSyncStatus } from "@/components/TickChartSyncChip";
 import { DashboardControlPanel } from "@/components/DashboardControlPanel";
 import { HeaderCell } from "@/components/HeaderCell";
 import { DataSkeleton } from "@/components/DataSkeleton";
@@ -39,9 +39,7 @@ import { SmartAdvisorCard } from "@/components/SmartAdvisorCard";
 import { CorrectionRadarCard } from "@/components/CorrectionRadarCard";
 import { IntradayScalpCard } from "@/components/IntradayScalpCard";
 import { ReversalRadarCard } from "@/components/ReversalRadarCard";
-import { FvgRadarCard } from "@/components/FvgRadarCard";
-import { AmdRadarCard } from "@/components/AmdRadarCard";
-import { BosQualityCard } from "@/components/BosQualityCard";
+import { StructureRadarCard } from "@/components/StructureRadarCard";
 import { FastReboundCard } from "@/components/FastReboundCard";
 import { PullbackDipCard } from "@/components/PullbackDipCard";
 import { TasiForecastCard } from "@/components/TasiForecastCard";
@@ -67,6 +65,7 @@ import type { UnderWatchRow } from "@/lib/underWatch";
 import { isFundName } from "@/lib/purification";
 import { applyOsaimiReference, OSAIMI_SHARIAH_EVENT } from "@/lib/osaimiShariah";
 import { SHARIAH_ASSIGNMENTS_EVENT, syncShariahAssignments } from "@/lib/shariahAssignments";
+import { syncShariahOverrides } from "@/lib/shariahOverrides";
 import { CatalogueAddForm } from "@/components/CatalogueAddForm";
 import { FollowedStocksBoard } from "@/components/FollowedStocksBoard";
 import { CATALOGUE_ADDITIONS_EVENT, catalogueNameLocked, prepareCatalogueAdditions, removeCatalogueAddition } from "@/lib/catalogueAdditions";
@@ -90,6 +89,11 @@ type RailId =
   | "fvg"
   | "amd"
   | "bos"
+  | "structure"
+  | "reboundGroup"
+  | "expertsGroup"
+  | "myToolsGroup"
+  | "momentumGroup"
   | "fastRebound"
   | "pullback"
   | "forecast"
@@ -132,29 +136,70 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "followed", icon: "★" },
   { id: "advisor", icon: "✦" },
   { id: "radar", icon: "📡" },
-  { id: "expectedRatios", icon: "📈" },
-  { id: "scalp", icon: "⚡" },
-  { id: "reversal", icon: "↺" },
-  { id: "fvg", icon: "◇" },
-  { id: "amd", icon: "▣" },
-  { id: "bos", icon: "⚑" },
-  { id: "fastRebound", icon: "⤴" },
+  { id: "momentumGroup", icon: "⚡" },
+  { id: "reboundGroup", icon: "↺" },
+  { id: "structure", icon: "◇" },
   { id: "strategy", icon: "◈" },
-  { id: "correction", icon: "🔔" },
-  { id: "analysts", icon: "👁" },
-  { id: "consensus", icon: "⭐" },
-  { id: "recommendations", icon: "📌" },
-  { id: "funds", icon: "🏦" },
+  { id: "expertsGroup", icon: "👁" },
   { id: "weeklyGift", icon: "🎁" },
   { id: "ranking", icon: "🏅" },
   { id: "dividends", icon: "💵" },
-  { id: "recovery", icon: "🧮" },
-  { id: "purify", icon: "💧" },
   { id: "todayAlerts", icon: "🔔" },
-  { id: "portfolio", icon: "💼" },
+  { id: "myToolsGroup", icon: "💼" },
   { id: "discover", icon: "◎" },
-  { id: "pullback", icon: "⤵" },
 ];
+
+type GroupId = "reboundGroup" | "expertsGroup" | "myToolsGroup" | "momentumGroup";
+
+/** Grouped rail items. Members keep their own routes; reboundGroup itself is the stacked "الكل" view. */
+const RAIL_GROUPS: Record<GroupId, { label: string; chips: { id: RailId; label: string }[] }> = {
+  reboundGroup: {
+    label: "رادار الارتداد والتصحيح",
+    chips: [
+      { id: "reboundGroup", label: "الكل" },
+      { id: "correction", label: "تصحيح" },
+      { id: "pullback", label: "هبوط" },
+      { id: "fastRebound", label: "ارتداد" },
+      { id: "reversal", label: "انعكاس" },
+    ],
+  },
+  expertsGroup: {
+    label: "آراء الخبراء والصناديق",
+    chips: [
+      { id: "analysts", label: "بيوت الخبرة" },
+      { id: "consensus", label: "المحللين" },
+      { id: "recommendations", label: "الاغلاق" },
+      { id: "funds", label: "الصناديق" },
+    ],
+  },
+  myToolsGroup: {
+    label: "محفظتي والأدوات",
+    chips: [
+      { id: "portfolio", label: "محفظة رزق" },
+      { id: "recovery", label: "حاسبة التعديل" },
+      { id: "purify", label: "حاسبة التطهير" },
+    ],
+  },
+  momentumGroup: {
+    label: "المضاربة والزخم",
+    chips: [
+      { id: "scalp", label: "أسهم المضاربة" },
+      { id: "expectedRatios", label: "النسب المتوقعة" },
+    ],
+  },
+};
+
+function isGroupId(id: string): id is GroupId {
+  return id in RAIL_GROUPS;
+}
+
+function groupOf(focus: string): GroupId | null {
+  if (isGroupId(focus)) return focus;
+  for (const [group, spec] of Object.entries(RAIL_GROUPS) as [GroupId, (typeof RAIL_GROUPS)[GroupId]][]) {
+    if (spec.chips.some((chip) => chip.id === focus)) return group;
+  }
+  return null;
+}
 
 function railShown(id: RailId, visible: VisibilityMap): boolean {
   switch (id) {
@@ -181,6 +226,14 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
       return visible.toolAmd;
     case "bos":
       return visible.toolBos;
+    case "structure":
+      return visible.toolFvg || visible.toolAmd || visible.toolBos;
+    case "reboundGroup":
+      return visible.toolReversal || visible.toolFastRebound || visible.toolCorrection || visible.toolPullback;
+    case "expertsGroup":
+    case "myToolsGroup":
+    case "momentumGroup":
+      return RAIL_GROUPS[id].chips.some((chip) => railShown(chip.id, visible));
     case "fastRebound":
       return visible.toolFastRebound;
     case "pullback":
@@ -240,6 +293,13 @@ function railLabel(id: RailId, recoLabel: string): string {
       return ar.railAmd;
     case "bos":
       return ar.railBos;
+    case "structure":
+      return "رادار السيولة والهيكل";
+    case "reboundGroup":
+    case "expertsGroup":
+    case "myToolsGroup":
+    case "momentumGroup":
+      return RAIL_GROUPS[id].label;
     case "fastRebound":
       return ar.railFastRebound;
     case "pullback":
@@ -290,6 +350,8 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "fvg") return "fvg";
   if (section === "amd") return "amd";
   if (section === "bos") return "bos";
+  if (section === "structure") return "structure";
+  if (section === "reboundGroup") return "reboundGroup";
   if (section === "fastRebound" || section === "rebound") return "fastRebound";
   if (section === "pullback" || section === "dip") return "pullback";
   if (section === "forecast" || section === "indexForecast") return "forecast";
@@ -465,6 +527,7 @@ function DashboardShell() {
   const [shariahTick, setShariahTick] = useState(0);
   useEffect(() => {
     void syncShariahAssignments();
+    void syncShariahOverrides();
     const refresh = () => setShariahTick((value) => value + 1);
     window.addEventListener(SHARIAH_ASSIGNMENTS_EVENT, refresh);
     window.addEventListener(CATALOGUE_ADDITIONS_EVENT, refresh);
@@ -496,7 +559,7 @@ function DashboardShell() {
     loading: consensusLoading,
     error: consensusError,
   } = useAnalystConsensus(shariahFilter === "pure", 5);
-  const [catalogueFilter, setCatalogueFilter] = useState<CatalogueFilter>("pure");
+  const [catalogueFilter, setCatalogueFilter] = useState<CatalogueFilter>("all");
   const [catalogueQuery, setCatalogueQuery] = useState("");
   const [catalogueHidden, setCatalogueHidden] = useState<Set<string>>(() => new Set());
   const hideCatalogue = useCallback((symbol: string) => {
@@ -608,7 +671,14 @@ function DashboardShell() {
         else params.set(key, value);
       }
       const query = params.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname || "/", { scroll: false });
+      const href = query ? `${pathname}?${query}` : pathname || "/";
+      const keys = Object.keys(patch);
+      /** The page is force-dynamic, so router.replace would wait on a server render before the URL moves. */
+      if (keys.length === 1 && keys[0] === "shariah") {
+        window.history.replaceState(null, "", href);
+        return;
+      }
+      router.replace(href, { scroll: false });
     },
     [pathname, router, searchParams],
   );
@@ -619,9 +689,13 @@ function DashboardShell() {
   }, []);
 
   const selectRail = useCallback(
-    (id: RailId) => {
+    (picked: RailId) => {
       closeWatch();
-      if (focus === id) {
+      const id =
+        picked !== "reboundGroup" && isGroupId(picked)
+          ? RAIL_GROUPS[picked].chips.find((chip) => railShown(chip.id, visible))?.id ?? picked
+          : picked;
+      if (focus === id || (picked !== id && groupOf(focus) === picked)) {
         replaceQuery({ tab: null, section: null, sector: null, symbol: null, name: null });
         return;
       }
@@ -647,8 +721,13 @@ function DashboardShell() {
       }
       replaceQuery({ tab: "tools", section: id, sector: null, symbol: null, name: null });
     },
-    [closeWatch, focus, replaceQuery],
+    [closeWatch, focus, replaceQuery, visible],
   );
+
+  const activeGroup = groupOf(focus);
+  const groupChips = activeGroup
+    ? RAIL_GROUPS[activeGroup].chips.filter((chip) => chip.id === "reboundGroup" || railShown(chip.id, visible))
+    : [];
 
   const revealWatch = useCallback(() => {
     if (visibleWatchRows.length === 0) return;
@@ -803,7 +882,7 @@ function DashboardShell() {
               <div data-header-frame="shariah" className="flex w-full items-center justify-center">
                 <ShariahFilterBar
                   value={shariahFilter}
-                  onChange={(next) => replaceQuery({ shariah: next === "all" ? "all" : null })}
+                  onChange={(next) => replaceQuery({ shariah: next === "pure" ? "pure" : null })}
                 />
               </div>
             </HeaderCell>
@@ -827,7 +906,7 @@ function DashboardShell() {
                     onFilter={setCatalogueFilter}
                   />
                 ) : (
-                  <TickChartSyncSearch />
+                  <TickChartSyncSearch shariahFilter={shariahFilter} />
                 )}
               </div>
             </HeaderCell>
@@ -837,6 +916,7 @@ function DashboardShell() {
               {visible.theme ? <ThemeToggle /> : null}
               <DashboardControlPanel map={visible} onToggle={toggleVisible} onReset={resetVisible} />
               <TickChartRefreshButton />
+              <SahmkFallbackButton />
               {visible.notifications ? (
                 <NotificationCenter embedded shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
               ) : null}
@@ -865,7 +945,7 @@ function DashboardShell() {
           }}
         >
           {railItems.map((item, index) => {
-            const selected = focus === item.id;
+            const selected = focus === item.id || groupOf(focus) === item.id;
             return (
               <button
                 key={item.id}
@@ -880,7 +960,7 @@ function DashboardShell() {
                     return;
                   }
                   if (window.matchMedia("(max-width: 768px)").matches) {
-                    if (focus === item.id) {
+                    if (selected) {
                       setRailFolded((folded) => !folded);
                       return;
                     }
@@ -905,7 +985,7 @@ function DashboardShell() {
         role="region"
         data-section-panel
         aria-label={ar.brand}
-        style={{ "--panel-order": Math.max(0, railItems.findIndex((item) => item.id === focus)) * 2 + 1 } as CSSProperties}
+        style={{ "--panel-order": Math.max(0, railItems.findIndex((item) => item.id === focus || item.id === activeGroup)) * 2 + 1 } as CSSProperties}
         className="w-full min-w-0 animate-fadeIn space-y-6"
       >
         {visible.underWatch && visibleWatchRows.length ? (
@@ -915,6 +995,26 @@ function DashboardShell() {
           <UnderWatchSection rows={watchRows} onClose={closeWatch} />
         ) : null}
 
+        {!watchOpen && groupChips.length > 1 ? (
+          <div role="tablist" aria-label={activeGroup ? RAIL_GROUPS[activeGroup].label : undefined} className="flex flex-wrap justify-center gap-2">
+            {groupChips.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                role="tab"
+                aria-selected={focus === chip.id}
+                onClick={() => {
+                  if (focus !== chip.id) selectRail(chip.id);
+                }}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                  focus === chip.id ? "border-sky-400 bg-sky-500/20 text-sky-100" : "border-zinc-700 text-zinc-400 hover:border-zinc-500"
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {!watchOpen && focus === "weeklyGift" && visible.weeklyGift ? (
           <PanelBoundary>
             <WeeklyGiftCard
@@ -1055,7 +1155,7 @@ function DashboardShell() {
           </PanelBoundary>
         ) : null}
         {!watchOpen && focus === "ranking" && visible.toolRanking ? <PanelBoundary><RankingRevealCard shariahFilter={shariahFilter} /></PanelBoundary> : null}
-        {!watchOpen && focus === "correction" && visible.toolCorrection ? (
+        {!watchOpen && (focus === "correction" || focus === "reboundGroup") && visible.toolCorrection ? (
           <PanelBoundary>
             <CorrectionRadarCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
@@ -1065,27 +1165,19 @@ function DashboardShell() {
             <IntradayScalpCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
         ) : null}
-        {!watchOpen && focus === "reversal" && visible.toolReversal ? (
+        {!watchOpen && (focus === "reversal" || focus === "reboundGroup") && visible.toolReversal ? (
           <PanelBoundary>
             <ReversalRadarCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
         ) : null}
-        {!watchOpen && focus === "fvg" && visible.toolFvg ? (
+        {!watchOpen &&
+        (focus === "structure" || focus === "fvg" || focus === "amd" || focus === "bos") &&
+        (visible.toolFvg || visible.toolAmd || visible.toolBos) ? (
           <PanelBoundary>
-            <FvgRadarCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
+            <StructureRadarCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
         ) : null}
-        {!watchOpen && focus === "amd" && visible.toolAmd ? (
-          <PanelBoundary>
-            <AmdRadarCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
-          </PanelBoundary>
-        ) : null}
-        {!watchOpen && focus === "bos" && visible.toolBos ? (
-          <PanelBoundary>
-            <BosQualityCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
-          </PanelBoundary>
-        ) : null}
-        {!watchOpen && focus === "fastRebound" && visible.toolFastRebound ? (
+        {!watchOpen && (focus === "fastRebound" || focus === "reboundGroup") && visible.toolFastRebound ? (
           <PanelBoundary>
             <FastReboundCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
@@ -1095,7 +1187,7 @@ function DashboardShell() {
             <TasiForecastCard shariahFilter={shariahFilter} enabled />
           </PanelBoundary>
         ) : null}
-        {!watchOpen && focus === "pullback" && visible.toolPullback ? (
+        {!watchOpen && (focus === "pullback" || focus === "reboundGroup") && visible.toolPullback ? (
           <PanelBoundary>
             <PullbackDipCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
@@ -1133,8 +1225,8 @@ function DashboardShell() {
             ) : focus === "followed" ? (
               visible.followedRadar ? (
                 <FollowedStocksBoard
-                  companies={radarCards}
-                  emptyLabel={ar.marketRadarEmpty}
+                  companies={visibleRadarCards}
+                  emptyLabel={radarCards.length === 0 ? ar.marketRadarEmpty : ar.shariahFilterEmpty}
                   onOpen={openWatchedCompany}
                   onRemove={removeRadarCompany}
                   onAdd={addFollowedFromRow}
@@ -1144,7 +1236,7 @@ function DashboardShell() {
             ) : focus === "radar" ? (
               visible.followedRadar ? (
                 <RadarCardGrid
-                  cards={radarCards}
+                  cards={visibleRadarCards}
                   listEmpty={radarCards.length === 0}
                   shariahFilter={shariahFilter}
                   highlightSymbol={(radarSymbol || "").trim().toUpperCase()}
@@ -1205,7 +1297,7 @@ function DashboardShell() {
                 ) : null}
                 {visible.followedRadar ? (
                   <RadarCardGrid
-                    cards={radarCards}
+                    cards={visibleRadarCards}
                     listEmpty={radarCards.length === 0}
                     shariahFilter={shariahFilter}
                     highlightSymbol={(radarSymbol || "").trim().toUpperCase()}

@@ -1,0 +1,333 @@
+"use client";
+
+import { useMemo, useState } from "react";
+
+import { useAmdRadar } from "@/hooks/useAmdRadar";
+import { useBosQuality } from "@/hooks/useBosQuality";
+import { useFvgRadar } from "@/hooks/useFvgRadar";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { lastSuppressedReason } from "@/lib/alertEligibility";
+import type { AmdRow } from "@/lib/amdRadar";
+import type { BosRow } from "@/lib/bosQuality";
+import type { FvgRow } from "@/lib/fvgRadar";
+import { liveStockQuote, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
+import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate, type QuoteGate } from "@/lib/quoteGate";
+import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { shortCompanyName } from "@/lib/shortCompanyName";
+
+export type StructureChip = "all" | "agree2" | "bullish" | "ready";
+
+const CHIPS: { id: StructureChip; label: string }[] = [
+  { id: "all", label: "الكل" },
+  { id: "agree2", label: "2/3+" },
+  { id: "bullish", label: "صاعد" },
+  { id: "ready", label: "جاهز" },
+];
+
+type Source = "fvg" | "bos" | "amd";
+type SortColumn = "company" | "agreement" | "price";
+type Sort = { column: SortColumn; dir: "asc" | "desc" };
+
+const AGREEMENT_TONE = ["", "border-zinc-600 text-zinc-300", "border-amber-500/50 text-amber-200", "border-emerald-500/60 text-emerald-200"];
+
+interface StructureRow {
+  symbol: string;
+  name: string;
+  fvg: FvgRow | null;
+  bos: BosRow | null;
+  amd: AmdRow | null;
+  count: number;
+  bullish: boolean;
+  entry: boolean;
+  ready: boolean;
+  price: number;
+  zoneLow: number | null;
+  zoneHigh: number | null;
+  stop: number | null;
+  target: number | null;
+  gate: QuoteGate | null;
+}
+
+function fmt(value: number | null | undefined): string {
+  return value != null && Number.isFinite(value) ? value.toFixed(2) : "—";
+}
+
+function buildRow(
+  symbol: string,
+  fvg: FvgRow | null,
+  bos: BosRow | null,
+  amd: AmdRow | null,
+  feed: LiveFeedClientSnapshot,
+): StructureRow {
+  const setup = amd ?? fvg;
+  const bullish = bos ? bos.direction === "bullish" : setup != null;
+  const gate = symbolQuoteGate({
+    bridge: liveStockQuote(feed.stocks, symbol),
+    bridgeLive: feed.live,
+    receivedAt: feed.receivedAt,
+    server: amd?.quoteGate ?? fvg?.quoteGate ?? bos?.quoteGate ?? null,
+    localReason: lastSuppressedReason(symbol),
+  });
+  const entryStatus = amd?.status === "entry" || fvg?.status === "entry";
+  const count = Number(fvg != null) + Number(bos != null) + Number(amd != null);
+  return {
+    symbol,
+    name: amd?.name ?? fvg?.name ?? bos?.name ?? symbol,
+    fvg,
+    bos,
+    amd,
+    count,
+    bullish,
+    entry: entryStatus,
+    ready: entryStatus && bos?.direction === "bullish" && count >= 2 && gate != null && gate.alert_suppressed_reason == null,
+    price: amd?.lastPrice ?? fvg?.lastPrice ?? bos?.lastPrice ?? 0,
+    zoneLow: setup?.fvgLow ?? null,
+    zoneHigh: setup?.fvgHigh ?? null,
+    stop: amd?.stop ?? fvg?.stop ?? null,
+    target: amd?.target ?? fvg?.target ?? null,
+    gate,
+  };
+}
+
+function directionLabel(row: StructureRow): string {
+  if (row.bos) return row.bos.direction === "bullish" ? "صاعد · BOS بعد Sweep" : "هابط · BOS بعد Sweep";
+  return row.bullish ? "صاعد · بانتظار BOS" : "—";
+}
+
+function structuralGaps(row: StructureRow): string[] {
+  const missing: string[] = [];
+  if (!row.entry) missing.push("بانتظار الابتلاع");
+  if (row.bos?.direction !== "bullish") missing.push("بانتظار BOS صاعد");
+  if (row.count < 2) missing.push(`توافق ${row.count}/3`);
+  return missing;
+}
+
+function missingConditions(row: StructureRow): string[] {
+  const missing = structuralGaps(row);
+  if (!row.gate) missing.push("quote_gate");
+  else if (row.gate.alert_suppressed_reason) missing.push(`quote_gate: ${row.gate.alert_suppressed_reason}`);
+  return missing;
+}
+
+function compareRows(a: StructureRow, b: StructureRow, sort: Sort | null): number {
+  if (!sort) return b.count - a.count || Number(b.ready) - Number(a.ready) || a.symbol.localeCompare(b.symbol);
+  const sign = sort.dir === "asc" ? 1 : -1;
+  if (sort.column === "company") return sign * a.symbol.localeCompare(b.symbol);
+  if (sort.column === "agreement") return sign * (a.count - b.count) || a.symbol.localeCompare(b.symbol);
+  return sign * (a.price - b.price);
+}
+
+export function StructureRadarCard({
+  shariahFilter = "all",
+  initialChip = "all",
+  onOpenSymbol,
+}: {
+  shariahFilter?: ShariahFilter;
+  initialChip?: StructureChip;
+  onOpenSymbol?: (company: { symbol: string; name: string }) => void;
+}) {
+  const [chip, setChip] = useState<StructureChip>(initialChip);
+  const [sort, setSort] = useState<Sort | null>(null);
+  const [showWatch, setShowWatch] = useState(false);
+  const feed = useLiveFeedQuotes();
+  const fvg = useFvgRadar(true);
+  const bos = useBosQuality(true);
+  const amd = useAmdRadar(true);
+  const loading = fvg.loading || bos.loading || amd.loading;
+  const error = fvg.error ?? bos.error ?? amd.error;
+
+  const allRows = useMemo(() => {
+    const pick = <T extends { symbol: string }>(rows: T[]) => {
+      const map = new Map<string, T>();
+      for (const row of rows) if (passesShariahFilter(row.symbol, shariahFilter) && !map.has(row.symbol)) map.set(row.symbol, row);
+      return map;
+    };
+    const fvgMap = pick(fvg.rows);
+    const bosMap = pick(bos.rows);
+    const amdMap = pick(amd.rows);
+    const symbols = new Set([...fvgMap.keys(), ...bosMap.keys(), ...amdMap.keys()]);
+    return [...symbols].map((symbol) =>
+      buildRow(symbol, fvgMap.get(symbol) ?? null, bosMap.get(symbol) ?? null, amdMap.get(symbol) ?? null, feed),
+    );
+  }, [fvg.rows, bos.rows, amd.rows, shariahFilter, feed]);
+
+  const sourceCounts = useMemo(
+    () => ({
+      fvg: allRows.filter((row) => row.fvg).length,
+      bos: allRows.filter((row) => row.bos).length,
+      amd: allRows.filter((row) => row.amd).length,
+    }),
+    [allRows],
+  );
+
+  const filtered = useMemo(
+    () =>
+      allRows
+        .filter((row) => {
+          if (chip === "agree2") return row.count >= 2;
+          if (chip === "bullish") return row.bullish;
+          if (chip === "ready") return row.ready;
+          return true;
+        })
+        .sort((a, b) => compareRows(a, b, sort)),
+    [allRows, chip, sort],
+  );
+  const safeRows = filtered.filter((row) => row.ready);
+  const watchRows = filtered
+    .filter((row) => !row.ready)
+    .sort((a, b) => Number(b.bullish) - Number(a.bullish));
+  const closest =
+    safeRows.length === 0
+      ? allRows
+          .filter((row) => row.bullish && !row.ready && row.count >= 2 && (row.fvg != null || row.amd != null))
+          .map((row) => ({ row, gaps: structuralGaps(row).length, missing: missingConditions(row) }))
+          .sort((a, b) => b.row.count - a.row.count || a.gaps - b.gaps || a.row.symbol.localeCompare(b.row.symbol))[0] ?? null
+      : null;
+
+  const toggleSort = (column: SortColumn) =>
+    setSort((prev) => (prev?.column !== column ? { column, dir: "desc" } : prev.dir === "desc" ? { column, dir: "asc" } : null));
+
+  const header = (column: SortColumn, label: string) => {
+    const active = sort?.column === column ? sort.dir : null;
+    return (
+      <th aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"} className="px-2 py-2 font-semibold">
+        <button type="button" onClick={() => toggleSort(column)} className="inline-flex items-center gap-1 hover:text-zinc-100">
+          {label}
+          <span className="text-[10px] text-zinc-500">{active === "asc" ? "▲" : active === "desc" ? "▼" : "↕"}</span>
+        </button>
+      </th>
+    );
+  };
+
+  const renderTable = (rows: StructureRow[]) =>
+    rows.length > 0 ? (
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[640px] text-right text-xs">
+          <thead className="border-b border-zinc-800 text-zinc-400">
+            <tr>
+              {header("company", "الشركة / الرمز")}
+              {header("agreement", "التوافق")}
+              <th className="px-2 py-2 font-semibold">الاتجاه</th>
+              {header("price", "الحالي / منطقة الدخول")}
+              <th className="px-2 py-2 font-semibold">الوقف / الهدف 1</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={row.symbol}
+                onClick={() => onOpenSymbol?.({ symbol: row.symbol, name: row.name })}
+                className={`cursor-pointer border-b border-zinc-800/60 hover:bg-zinc-800/40 ${row.bullish ? "" : "opacity-70"}`}
+              >
+                <td className="px-2 py-2">
+                  <span className="flex items-center gap-2">
+                    <span
+                      title={row.gate ? quoteGateLabel(row.gate) : "—"}
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        !row.gate ? "bg-zinc-600" : quoteGateHealthy(row.gate) ? "bg-emerald-400" : row.gate.alert_suppressed_reason ? "bg-rose-400" : "bg-amber-400"
+                      }`}
+                    />
+                    <span className="text-zinc-100">{shortCompanyName(row.name)}</span>
+                    <span className="font-mono tabular-nums text-zinc-400">{row.symbol}</span>
+                  </span>
+                </td>
+                <td className="px-2 py-2">
+                  <span className="flex flex-wrap items-center gap-1">
+                    {(["fvg", "bos", "amd"] as Source[]).map((source) => {
+                      const tone = !row[source]
+                        ? "text-zinc-600"
+                        : source === "bos" && row.bos?.direction === "bearish"
+                          ? "bg-rose-500/20 text-rose-200"
+                          : "bg-sky-500/20 text-sky-100";
+                      return (
+                        <span key={source} className={`rounded px-1 font-mono text-[10px] ${tone}`}>
+                          {source === "bos" && row.bos ? (row.bos.direction === "bullish" ? "BOS↑" : "BOS↓") : source.toUpperCase()}
+                        </span>
+                      );
+                    })}
+                    <span className={`rounded border px-1 font-mono tabular-nums ${AGREEMENT_TONE[row.count]}`}>{row.count}/3</span>
+                  </span>
+                </td>
+                <td className={`px-2 py-2 ${row.bullish ? "text-emerald-300" : "text-rose-300"}`}>{directionLabel(row)}</td>
+                <td className="px-2 py-2 font-mono tabular-nums">
+                  {fmt(row.price)}
+                  <span className="text-zinc-500"> / </span>
+                  {row.zoneLow != null ? `${fmt(row.zoneLow)}–${fmt(row.zoneHigh)}` : "—"}
+                </td>
+                <td className="px-2 py-2 font-mono tabular-nums">
+                  <span className="text-rose-300">{fmt(row.stop)}</span>
+                  <span className="text-zinc-500"> / </span>
+                  <span className="text-emerald-300">{fmt(row.target)}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : null;
+
+  return (
+    <div data-structure-radar className="flex min-w-0 max-w-full flex-col gap-4">
+      <section className="rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-4 text-zinc-100 shadow-glow sm:p-6">
+        <h2 className="text-center text-xl font-bold text-zinc-50">رادار السيولة والهيكل</h2>
+        <div className="mt-2 flex flex-wrap justify-center gap-2 text-[11px] text-zinc-400">
+          {(["fvg", "bos", "amd"] as Source[])
+            .filter((source) => source !== "amd" || sourceCounts.amd > 0)
+            .map((source) => (
+              <span key={source} className="rounded border border-zinc-700 px-2 py-0.5 font-mono">
+                {source.toUpperCase()} {sourceCounts[source]}
+              </span>
+            ))}
+        </div>
+        <div role="tablist" className="mt-3 flex flex-wrap justify-center gap-2">
+          {CHIPS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={chip === item.id}
+              onClick={() => setChip(item.id)}
+              className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                chip === item.id ? "border-sky-400 bg-sky-500/20 text-sky-100" : "border-zinc-700 text-zinc-400 hover:border-zinc-500"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {error && allRows.length === 0 ? <p className="mt-4 text-center text-sm text-rose-300">{error}</p> : null}
+        {loading && allRows.length === 0 ? <p className="mt-4 text-center text-sm text-zinc-400">جارٍ الفحص…</p> : null}
+        <h3 className="mt-4 text-sm font-semibold text-emerald-200">الدخول الآمن ({safeRows.length})</h3>
+        {!loading && safeRows.length === 0 ? (
+          <p className="mt-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-center text-sm text-zinc-400">
+            لا يوجد سهم يحقق شروط الدخول الآمن الآن: دخول مؤكد + BOS صاعد بعد Sweep + توافق 2/3 على الأقل + بوابة السعر والتنبيه سليمة.
+            {closest ? (
+              <span className="mt-2 block text-xs text-zinc-300">
+                أقرب سهم للتأهل — هيكلياً فقط، بانتظار تأكيد السعر والحجم اللحظي (ليس اختياراً لحظياً ولا تنبيه دخول):{" "}
+                <span className="font-mono tabular-nums">{closest.row.symbol}</span> {shortCompanyName(closest.row.name)} ·{" "}
+                <span className="font-mono tabular-nums">{closest.row.count}/3</span> ·{" "}
+                <span className="text-amber-200">{closest.missing.join(" + ")}</span>
+              </span>
+            ) : null}
+          </p>
+        ) : null}
+        {renderTable(safeRows)}
+
+        {watchRows.length > 0 ? (
+          <div className="mt-3 text-center">
+            <button
+              type="button"
+              aria-expanded={showWatch}
+              onClick={() => setShowWatch((prev) => !prev)}
+              className="rounded-full border border-zinc-700 px-3 py-1 text-xs text-zinc-400 hover:border-zinc-500"
+            >
+              {showWatch ? "إخفاء الأسهم تحت المراقبة" : `عرض بقية الأسهم تحت المراقبة (${watchRows.length})`}
+            </button>
+          </div>
+        ) : null}
+        {showWatch ? renderTable(watchRows) : null}
+      </section>
+    </div>
+  );
+}

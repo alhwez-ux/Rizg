@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { isFundName } from "@/lib/purification";
+import { parseQuoteGate, type QuoteGate } from "@/lib/quoteGate";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol } from "@/lib/shariah";
 
@@ -17,6 +18,7 @@ export interface BosRow {
   bos: number;
   bosClose: number;
   lastPrice: number;
+  quoteGate?: QuoteGate | null;
 }
 
 export interface BosQualityResponse {
@@ -74,5 +76,6 @@ function parseRow(raw: unknown): BosRow | null {
     bos,
     bosClose,
     lastPrice,
+    quoteGate: parseQuoteGate(row.quote_gate),
   };
 }
