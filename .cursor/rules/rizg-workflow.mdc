@@ -1,0 +1,32 @@
+---
+description: Rizg project root, scoped Git/Vercel workflow, and guardrails that must never regress
+alwaysApply: true
+---
+
+# Rizg workflow
+
+## Project root
+- Work only inside `C:\Users\user\Desktop\Rizg`. Never switch to another folder, repo, or copy, and never ask where to put updates, even if the IDE workspace shows no folder.
+
+## Scoped commit + deploy (after every requested change)
+1. Verify no syntax/build errors in the touched files (e.g. `npx tsc --noEmit` in `web/`, `python -m py_compile <file>` for backend). The no-tests rule still applies unless the user asks for tests.
+2. Stage ONLY the exact files touched for that task: `git add -- <file1> <file2> ...`
+   - NEVER `git add .`, `git add -A`, or `git commit -a`.
+   - Leave unrelated, untracked, and local-only files (data/, logs, .tmp/, ohlc_cache) untouched.
+3. Commit, then push to the active branch (`git push origin HEAD`) so Vercel deploys. Don't ask before committing or pushing.
+- If a staged file imports an untracked file that hasn't been committed, the Vercel build will fail. Report it rather than silently adding unrelated files.
+- Vercel project `rizg` is under scope `speed-al-arm-web`, Root Directory `web`. Run any CLI deploy from the repo root with `--scope speed-al-arm-web`.
+
+## Guardrails (never regress)
+- Shariah: Dr. Al-Osaimee 2026-10-26 list, `shariah=pure` sync, 4701/4071/Sukuk exclusions.
+- `quote_gate` / `alert_quality_gate` stay enforced.
+- Sorting rules 2, 6, 9, 10 stay intact.
+- Sahmk auto-polling stays OFF.
+
+## Existing behaviors to keep unless explicitly asked
+- Unified structure radar (`رادار السيولة والهيكل`), safe entry (`الدخول الآمن`), and closest-to-qualify without live-tick ranking.
+- Consolidated sidebar groups.
+- Weighted-average portfolio and 4140 cost-basis P&L.
+- A–E grades.
+- 3-tone `جاهز` transition alert (chime + alerts-feed item, mute/autoplay aware).
+- Volatility-sorted speculative stocks (prior-session range, `مضاربة - تذبذب عالٍ` label, never promoted to safe entry).
