@@ -9,7 +9,7 @@ import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 
 const POLL_MS = 60_000;
 
-export function useAnalystConsensus(pureOnly: boolean, windowDays = 0) {
+export function useAnalystConsensus(pureOnly: boolean, windowDays = 0, enabled = true) {
   const [payload, setPayload] = useState<AnalystConsensusResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -32,7 +32,7 @@ export function useAnalystConsensus(pureOnly: boolean, windowDays = 0) {
   }, [pureOnly, windowDays]);
 
   useEffect(() => {
-    if (!isConnected) {
+    if (!enabled || !isConnected) {
       setLoading(false);
       return;
     }
@@ -51,7 +51,7 @@ export function useAnalystConsensus(pureOnly: boolean, windowDays = 0) {
       window.clearInterval(timer);
       window.removeEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     };
-  }, [isConnected, refresh]);
+  }, [enabled, isConnected, refresh]);
 
   return { payload, rows: payload?.data ?? [], loading, error, refresh };
 }

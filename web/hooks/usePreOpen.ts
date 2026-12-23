@@ -10,7 +10,7 @@ import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 const LIVE_POLL_MS = 4_000;
 const IDLE_POLL_MS = 30_000;
 
-export function usePreOpen() {
+export function usePreOpen(enabled = true) {
   const [payload, setPayload] = useState<PreOpenScanResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -33,7 +33,7 @@ export function usePreOpen() {
   }, []);
 
   useEffect(() => {
-    if (!isConnected) {
+    if (!enabled || !isConnected) {
       setLoading(false);
       return;
     }
@@ -56,7 +56,7 @@ export function usePreOpen() {
       window.clearTimeout(timer);
       window.removeEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     };
-  }, [inWindow, isConnected, refresh]);
+  }, [inWindow, enabled, isConnected, refresh]);
 
   return {
     payload,

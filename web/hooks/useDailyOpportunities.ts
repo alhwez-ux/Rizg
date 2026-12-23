@@ -10,7 +10,7 @@ import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 
 const POLL_MS = 15_000;
 
-export function useDailyOpportunities(pureOnly: boolean) {
+export function useDailyOpportunities(pureOnly: boolean, enabled = true) {
   const [payload, setPayload] = useState<DailyOpportunitiesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -32,7 +32,7 @@ export function useDailyOpportunities(pureOnly: boolean) {
   }, [pureOnly]);
 
   useEffect(() => {
-    if (!isConnected) {
+    if (!enabled || !isConnected) {
       setLoading(false);
       return;
     }
@@ -56,7 +56,7 @@ export function useDailyOpportunities(pureOnly: boolean) {
       window.clearTimeout(timer);
       window.removeEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     };
-  }, [isConnected, refresh]);
+  }, [enabled, isConnected, refresh]);
 
   return { payload, rows: payload?.data ?? [], loading, error, refresh };
 }

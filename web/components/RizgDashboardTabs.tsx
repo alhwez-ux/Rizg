@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
 import { AuthControls } from "@/components/AuthControls";
 import { PinDock } from "@/components/PinDock";
@@ -508,7 +508,6 @@ function CatalogueWatchFrame({
 }
 
 function DashboardShell() {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { tone } = useTasiTone();
@@ -548,17 +547,28 @@ function DashboardShell() {
       window.removeEventListener(OSAIMI_SHARIAH_EVENT, refresh);
     };
   }, []);
+  const [digital, setDigital] = useState(false);
+  const onHome = focus === "home";
   const { rows: dividendRows, hint: dividendHint, asOf: dividendAsOf, error: dividendError, loading: dividendLoading } =
-    useDividends(shariahFilter === "pure");
-  const { payload: preopenPayload, loading: preopenLoading, error: preopenError } = usePreOpen();
-  const { payload: fundsPayload, loading: fundsLoading, error: fundsError } = useSmartMoney();
-  const { payload: dailyPayload, loading: dailyLoading, error: dailyError } = useDailyOpportunities(shariahFilter === "pure");
-  const { payload: analystPayload, loading: analystLoading, error: analystError } = useAnalystConsensus(shariahFilter === "pure");
+    useDividends(shariahFilter === "pure", focus === "dividends");
+  const { payload: preopenPayload, loading: preopenLoading, error: preopenError } = usePreOpen(
+    onHome || focus === "preopen" || focus === "recommendations" || focus === "discover",
+  );
+  const { payload: fundsPayload, loading: fundsLoading, error: fundsError } = useSmartMoney(onHome || focus === "funds");
+  const { payload: dailyPayload, loading: dailyLoading, error: dailyError } = useDailyOpportunities(
+    shariahFilter === "pure",
+    onHome || focus === "daily" || focus === "advisor" || digital,
+  );
+  const { payload: analystPayload, loading: analystLoading, error: analystError } = useAnalystConsensus(
+    shariahFilter === "pure",
+    0,
+    focus === "analysts",
+  );
   const {
     payload: consensusPayload,
     loading: consensusLoading,
     error: consensusError,
-  } = useAnalystConsensus(shariahFilter === "pure", 5);
+  } = useAnalystConsensus(shariahFilter === "pure", 5, focus === "consensus" || digital);
   const [catalogueFilter, setCatalogueFilter] = useState<CatalogueFilter>("all");
   const [catalogueQuery, setCatalogueQuery] = useState("");
   const [catalogueHidden, setCatalogueHidden] = useState<Set<string>>(() => new Set());
@@ -635,7 +645,6 @@ function DashboardShell() {
     preopenPayload?.scanned_at ?? "",
     shariahFilter,
   );
-  const [digital, setDigital] = useState(false);
   const [watchSnapshot, setWatchSnapshot] = useState<UnderWatchRow[]>([]);
   const watchSymbols = useMemo(() => (watchOpen ? watchSnapshot.map((row) => row.symbol) : []), [watchOpen, watchSnapshot]);
   const watchPrices = useTapeLastPrices(watchSymbols);
@@ -672,15 +681,10 @@ function DashboardShell() {
       }
       const query = params.toString();
       const href = query ? `${pathname}?${query}` : pathname || "/";
-      const keys = Object.keys(patch);
-      /** The page is force-dynamic, so router.replace would wait on a server render before the URL moves. */
-      if (keys.length === 1 && keys[0] === "shariah") {
-        window.history.replaceState(null, "", href);
-        return;
-      }
-      router.replace(href, { scroll: false });
+      /** The page is force-dynamic and reads no params on the server, so router.replace would only wait on a server render. */
+      window.history.replaceState(null, "", href);
     },
-    [pathname, router, searchParams],
+    [pathname, searchParams],
   );
 
   const closeWatch = useCallback(() => {

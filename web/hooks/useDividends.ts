@@ -8,7 +8,7 @@ import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 
 const POLL_MS = 60_000;
 
-export function useDividends(pureOnly: boolean) {
+export function useDividends(pureOnly: boolean, enabled = true) {
   const [rows, setRows] = useState<DividendRow[]>([]);
   const [hint, setHint] = useState("");
   const [asOf, setAsOf] = useState("");
@@ -34,7 +34,7 @@ export function useDividends(pureOnly: boolean) {
   }, [pureOnly]);
 
   useEffect(() => {
-    if (!isConnected) {
+    if (!enabled || !isConnected) {
       setLoading(false);
       return;
     }
@@ -53,7 +53,7 @@ export function useDividends(pureOnly: boolean) {
       window.clearInterval(timer);
       window.removeEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     };
-  }, [isConnected, refresh]);
+  }, [enabled, isConnected, refresh]);
 
   return { rows, hint, asOf, error, loading, refresh };
 }

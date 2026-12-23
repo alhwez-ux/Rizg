@@ -9,7 +9,7 @@ import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 
 const POLL_MS = 12_000;
 
-export function useSmartMoney() {
+export function useSmartMoney(enabled = true) {
   const [payload, setPayload] = useState<SmartMoneyScanResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,7 +31,7 @@ export function useSmartMoney() {
   }, []);
 
   useEffect(() => {
-    if (!isConnected) {
+    if (!enabled || !isConnected) {
       setLoading(false);
       return;
     }
@@ -54,7 +54,7 @@ export function useSmartMoney() {
       window.clearTimeout(timer);
       window.removeEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     };
-  }, [isConnected, refresh]);
+  }, [enabled, isConnected, refresh]);
 
   return {
     payload,
