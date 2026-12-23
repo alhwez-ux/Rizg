@@ -36,8 +36,8 @@ import {
   FOLLOWED_SOURCE,
   SAFE_SOURCE,
   marketValue,
-  PAPER_KEY,
   readStoredBook,
+  writeStoredBook,
   realizedPnl,
   planAdvisorBuys,
   planBalancedBudgetBuys,
@@ -67,6 +67,7 @@ import {
   type SurgePick,
   type PaperBook,
 } from "@/lib/paperPortfolio";
+import { startPortfolioSync, subscribeRemoteBook, subscribeSyncStatus, syncStatus, SYNC_STATUS_LABEL, type SyncStatus } from "@/lib/portfolioSync";
 import { buildStrategyRows, parseLiquidityBook, strategyEntryBuy, strategyPriceTone, type LiquidityPrint } from "@/lib/rizgStrategy";
 import { catalogueCompanies } from "@/lib/stockCatalogue";
 import { fetchPreOpenScan, type PreOpenRow } from "@/lib/preopen";
@@ -78,13 +79,11 @@ import { shortCompanyName } from "@/lib/shortCompanyName";
 import { fetchWeeklyGift } from "@/lib/weeklyGift";
 
 const AUTO_EXIT_KEY = "rizg-paper-auto-exit";
-function writeBook(book: PaperBook): void {
-  try {
-    window.localStorage.setItem(PAPER_KEY, JSON.stringify(book));
-  } catch {
-    /* the open page still shows the trades of this visit */
-  }
-}
+const SYNC_TONE: Record<SyncStatus, string> = {
+  synced: "border-emerald-500/40 text-emerald-200",
+  pending: "border-amber-500/40 text-amber-200",
+  conflict: "border-rose-500/50 text-rose-200",
+};
 
 function money(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return "—";
@@ -133,6 +132,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   const [sellDraft, setSellDraft] = useState<Record<string, string>>({});
   const [commissionPct, setCommissionPct] = useState("0.155");
   const [vatOn, setVatOn] = useState(true);
+  const [sync, setSync] = useState<SyncStatus>(syncStatus);
   const { isConnected } = useConnectionGuard();
   const symbols = useMemo(() => book.positions.map((item) => item.symbol), [book.positions]);
   const catalogue = useMemo(() => {
@@ -174,10 +174,21 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     }
     setFollowed(readFollowedCompanies());
     setReady(true);
+    const stopSync = startPortfolioSync();
+    const offStatus = subscribeSyncStatus(setSync);
+    const offBook = subscribeRemoteBook((remote) => {
+      setBook(remote);
+      setCapitalDraft(String(remote.capital));
+    });
+    return () => {
+      stopSync();
+      offStatus();
+      offBook();
+    };
   }, []);
 
   useEffect(() => {
-    if (ready) writeBook(book);
+    if (ready) writeStoredBook(book);
   }, [book, ready]);
 
   useEffect(() => {
@@ -929,7 +940,12 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
       <div className="h-0.5 bg-gradient-to-l from-emerald-800 via-amber-300 to-emerald-950" />
       <header className="border-b border-zinc-800 px-2 py-2 sm:px-3">
         <div className="flex flex-wrap items-center justify-between gap-1">
-          <h2 className="text-lg font-bold leading-6 text-zinc-50">{ar.railPortfolio}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-bold leading-6 text-zinc-50">
+            {ar.railPortfolio}
+            <span data-sync-status={sync} role="status" className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${SYNC_TONE[sync]}`}>
+              {SYNC_STATUS_LABEL[sync]}
+            </span>
+          </h2>
           <button type="button" onClick={reset} className="text-xs text-zinc-400 hover:text-rose-200">
             {ar.portfolioReset}
           </button>

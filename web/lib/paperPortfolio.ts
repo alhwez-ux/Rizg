@@ -1,3 +1,5 @@
+import { recordLocalBook } from "@/lib/portfolioSync";
+
 export const PAPER_KEY = "rizg-paper-portfolio";
 export const ADVISOR_ORDERS_KEY = "rizg-advisor-orders";
 export const DEFAULT_CAPITAL = 100_000;
@@ -644,10 +646,12 @@ export function readStoredBook(): PaperBook {
 export function writeStoredBook(book: PaperBook): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(PAPER_KEY, JSON.stringify(book));
+    const next = JSON.stringify(book);
+    if (window.localStorage.getItem(PAPER_KEY) !== next) window.localStorage.setItem(PAPER_KEY, next);
   } catch {
     /* the open page still shows the trades of this visit */
   }
+  recordLocalBook(book);
 }
 
 export function storeAnotherLot(pick: GiftBuyPick, budget: number | null, source: string, now = new Date()): GiftBuyStatus {

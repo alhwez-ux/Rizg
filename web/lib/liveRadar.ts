@@ -1,6 +1,7 @@
 import { apiFetch } from "@/lib/api";
 import type { LiquidityTick } from "@/lib/liquidity";
 import { authoritativeTickPrice } from "@/lib/livePrice";
+import { parseQuoteGate, type QuoteGate } from "@/lib/quoteGate";
 import { toFiniteNumber } from "@/lib/screener";
 import { isValidLongPlan } from "@/lib/tradeGeometry";
 import { HIDDEN_ACCUM_FLAG } from "@/lib/underWatch";
@@ -71,6 +72,8 @@ export interface LiveRadarReport {
   hidden_accumulation?: boolean;
   ichimoku_trend?: "up" | "range" | "down" | null;
   ichimoku_signal?: "entry" | "give" | "exit" | "weaken" | "watch" | null;
+  /** Server price and alert verification for this symbol. */
+  quote_gate?: QuoteGate | null;
 }
 
 export interface LiveRadarResponse {
@@ -219,6 +222,7 @@ function parseReport(raw: unknown): LiveRadarReport | null {
     watch_flag: row.watch_flag == null ? null : String(row.watch_flag),
     explosive: Boolean(row.explosive),
     hidden_accumulation: Boolean(row.hidden_accumulation) || String(row.watch_flag || "") === HIDDEN_ACCUM_FLAG,
+    quote_gate: parseQuoteGate(row.quote_gate),
     ichimoku_trend:
       row.ichimoku_trend === "up" || row.ichimoku_trend === "range" || row.ichimoku_trend === "down"
         ? row.ichimoku_trend
