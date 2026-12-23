@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { liveFeedClientFresh, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
+import { feedSourceState, liveFeedClientFresh, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
 import type { LiveStockQuote } from "@/lib/liveFeed";
 
 const EMPTY: LiveFeedClientSnapshot = { live: false, receivedAt: null, tasi: null, stocks: [] };
@@ -30,17 +30,19 @@ export async function refreshLiveFeedClient(): Promise<LiveFeedClientSnapshot> {
     try {
       const response = await fetch("/api/live-feed", { cache: "no-store", credentials: "include" });
       const payload = response.ok ? ((await response.json().catch(() => null)) as Record<string, unknown> | null) : null;
-      const stocks = Array.isArray(payload?.stocks) ? (payload.stocks as LiveStockQuote[]) : [];
-      const receivedAt = typeof payload?.receivedAt === "string" ? payload.receivedAt : null;
-      const live = liveFeedClientFresh({ live: payload?.live === true, receivedAt });
-      publish({
-        live,
-        receivedAt,
-        tasi: payload?.tasi && typeof payload.tasi === "object" ? (payload.tasi as LiveFeedClientSnapshot["tasi"]) : null,
-        stocks,
-      });
+      if (!payload) {
+        /** A failed or slow poll keeps the last bridge store instead of blanking prices. */
+        publish({ ...current, live: false, sourceState: feedSourceState(false, current) });
+        return;
+      }
+      const incoming = Array.isArray(payload.stocks) ? (payload.stocks as LiveStockQuote[]) : [];
+      const stocks = incoming.length ? incoming : current.stocks;
+      const receivedAt = typeof payload.receivedAt === "string" ? payload.receivedAt : current.receivedAt;
+      const live = liveFeedClientFresh({ live: payload.live === true, receivedAt });
+      const tasi = payload.tasi && typeof payload.tasi === "object" ? (payload.tasi as LiveFeedClientSnapshot["tasi"]) : current.tasi;
+      publish({ live, receivedAt, tasi, stocks, sourceState: feedSourceState(live, { tasi, stocks }) });
     } catch {
-      publish({ ...current, live: liveFeedClientFresh(current) });
+      publish({ ...current, live: false, sourceState: feedSourceState(false, current) });
     } finally {
       inflight = null;
     }

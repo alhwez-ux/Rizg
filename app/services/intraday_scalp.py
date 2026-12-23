@@ -225,6 +225,7 @@ def score_snapshot(snapshot: dict[str, Any], *, moment: datetime | None = None, 
     stop = _money(entry - risk)
     if not (target > entry > stop > 0):
         return None
+    hist_pct = _positive(snapshot.get("hist_range_pct"))
     return {
         "symbol": symbol,
         "name": company_name_for(symbol) or str(snapshot.get("name") or symbol),
@@ -242,6 +243,8 @@ def score_snapshot(snapshot: dict[str, Any], *, moment: datetime | None = None, 
         "target": target,
         "stop": stop,
         "threshold": threshold,
+        "hist_vol_pct": round(hist_pct, 2) if hist_pct is not None else None,
+        "hist_sessions": int(snapshot.get("hist_sessions") or 0),
         "shariah_status": status,
         "shariah_label": shariah_label(symbol),
     }
@@ -283,7 +286,7 @@ def scan_intraday_scalps(
             continue
         seen.add(scored["symbol"])
         rows.append(scored)
-    rows.sort(key=lambda row: (row["score"], row["range_pct"], row["wave_count"]), reverse=True)
+    rows.sort(key=lambda row: (row["hist_vol_pct"] or -1.0, row["range_pct"], row["score"]), reverse=True)
     payload["data"] = rows[:SCAN_LIMIT]
     payload["count"] = len(payload["data"])
     payload["hint"] = OPEN_HINT

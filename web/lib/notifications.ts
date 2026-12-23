@@ -2,6 +2,7 @@ import { apiFetch } from "@/lib/api";
 import { alertMessageLine, formatAlertStamp, rememberAlertAt } from "@/lib/alertTime";
 import { sessionAlertTitle } from "@/lib/closeAlertGate";
 import { companyIdentity, displayCompanyTitle } from "@/lib/listedCompanies";
+import { parseQuoteGate, type QuoteGate } from "@/lib/quoteGate";
 import { isBlockedSymbol, isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
 
 export { alertMessageLine, formatAlertStamp };
@@ -26,6 +27,12 @@ export interface MarketAlert {
   liquidityMultiple?: number;
   retrace?: boolean;
   reason?: string;
+  isStaleSnapshot?: boolean;
+  readDate?: string;
+  /** Session net flow in SAR behind the alert, when the server sent it. */
+  netFlow?: number;
+  /** Server quote gate verdict for this alert. */
+  gate?: QuoteGate;
 }
 
 const KIND_ORDER: Record<AlertKind, number> = { surge: 0, trap: 1, inflow: 2, opportunity: 3 };
@@ -118,6 +125,10 @@ export interface LiveAlertRow {
   liquidity_state?: string | null;
   retrace?: boolean;
   reason?: string;
+  is_stale_snapshot?: boolean;
+  read_date?: string | null;
+  net_flow?: number | string | null;
+  gate?: unknown;
 }
 
 export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Date()): MarketAlert | null {
@@ -145,7 +156,17 @@ export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Da
     at,
     Number.isFinite(rank) ? rank : undefined,
   );
-  const noted = reason ? { ...alert, reason } : alert;
+  const netFlow = row.net_flow == null || row.net_flow === "" ? null : Number(row.net_flow);
+  const gate = parseQuoteGate(row.gate);
+  const reasoned: MarketAlert = {
+    ...(reason ? { ...alert, reason } : alert),
+    ...(netFlow != null && Number.isFinite(netFlow) ? { netFlow } : {}),
+    ...(gate ? { gate } : {}),
+  };
+  const noted: MarketAlert =
+    row.is_stale_snapshot === true
+      ? { ...reasoned, isStaleSnapshot: true, ...(row.read_date ? { readDate: String(row.read_date) } : {}) }
+      : reasoned;
   if (kind !== "surge") return noted;
   const alertPrice = finitePrice(row.alert_price ?? row.last_price);
   const targetPrice = finitePrice(row.target_price);
@@ -208,15 +229,23 @@ export function parseSurgeQuotes(rows: LiveAlertRow[] | null | undefined): Surge
 }
 
 export async function collectSurgeQuotes(): Promise<SurgeQuote[]> {
-  const response = await apiFetch("/api/v1/tickchart/alerts");
-  const payload = (await response.json().catch(() => null)) as { data?: LiveAlertRow[] } | null;
-  if (!response.ok || !payload) return [];
-  return parseSurgeQuotes(payload.data);
+  try {
+    const response = await apiFetch("/api/v1/tickchart/alerts");
+    const payload = (await response.json().catch(() => null)) as { data?: LiveAlertRow[] } | null;
+    if (!response.ok || !payload) return [];
+    return parseSurgeQuotes(payload.data);
+  } catch {
+    return [];
+  }
 }
 
 export async function collectLiveAlerts(): Promise<MarketAlert[]> {
-  const response = await apiFetch("/api/v1/tickchart/alerts");
-  const payload = (await response.json().catch(() => null)) as { data?: LiveAlertRow[] } | null;
-  if (!response.ok || !payload) return [];
-  return parseLiveAlerts(payload.data);
+  try {
+    const response = await apiFetch("/api/v1/tickchart/alerts");
+    const payload = (await response.json().catch(() => null)) as { data?: LiveAlertRow[] } | null;
+    if (!response.ok || !payload) return [];
+    return parseLiveAlerts(payload.data);
+  } catch {
+    return [];
+  }
 }

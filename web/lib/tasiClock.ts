@@ -36,6 +36,36 @@ export function tasiPhaseLabel(phase: TasiPhase): string {
   return PHASE_LABEL[phase];
 }
 
+/** Header labels next to the TASI print. */
+export function tasiHeaderPhaseLabel(moment: Date = new Date()): "تداول مستمر" | "مزاد الإغلاق" | "بعد الإغلاق" | "مغلق" | "مزاد الافتتاح" {
+  const phase = tasiSessionPhase(moment);
+  if (phase === "open") return "تداول مستمر";
+  if (phase === "auction") return "مزاد الإغلاق";
+  if (phase === "preopen") return "مزاد الافتتاح";
+  if (phase === "weekend") return "مغلق";
+  const riyadh = nowRiyadh(moment);
+  const minutes = riyadh.getUTCHours() * 60 + riyadh.getUTCMinutes();
+  return minutes >= 15 * 60 + 30 ? "بعد الإغلاق" : "مغلق";
+}
+
+/** Freshness badge for the canonical 127.0.0.1:4000 feed. */
+export function feedFreshnessBadge(live: boolean, moment: Date = new Date()): "محدّث" | "غير محدّث" | "مزاد · غير نهائي" | "إغلاق" {
+  const phase = tasiSessionPhase(moment);
+  if (phase === "auction") return "مزاد · غير نهائي";
+  if (phase === "open" || phase === "preopen") return live ? "محدّث" : "غير محدّث";
+  return "إغلاق";
+}
+
+export function formatRiyadhClock(moment: Date = new Date()): string {
+  return moment.toLocaleTimeString("en-GB", {
+    timeZone: "Asia/Riyadh",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
 export function recommendationButtonLabel(live: boolean): "توصيات لحظية" | "توصيات الإغلاق" {
   return live ? "توصيات لحظية" : "توصيات الإغلاق";
 }

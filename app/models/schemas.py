@@ -764,6 +764,8 @@ class IntradayScalpRow(BaseModel):
     target: float
     stop: float
     threshold: float
+    hist_vol_pct: float | None = None
+    hist_sessions: int = 0
     shariah_status: str | None = None
     shariah_label: str = ""
 

@@ -1,6 +1,7 @@
 import { TASI_COMPLIANCE_UNIVERSE, type ComplianceStatusLabel, type UniverseStock } from "../prisma/tasiUniverse";
 import { osaimiCompliant } from "./osaimiShariah";
 import { publishShariahAssignment, readUserShariah, statusFromLists, writeUserShariah } from "./shariahAssignments";
+import { readShariahOverride } from "./shariahOverrides";
 
 export type ShariahFilter = "all" | "pure";
 
@@ -11,7 +12,7 @@ const PURE_DEBT_RATIO = 0.12;
 const PURE_IMPURE_INCOME = 0.005;
 
 const BY_SYMBOL = new Map(TASI_COMPLIANCE_UNIVERSE.map((item) => [item.symbol, item]));
-const UNLISTED_SYMBOLS = new Set(["4701"]);
+const UNLISTED_SYMBOLS = new Set(["4701", "4071"]);
 
 export function isUnlistedSymbol(symbol: string): boolean {
   return UNLISTED_SYMBOLS.has(symbol.trim().toUpperCase());
@@ -32,6 +33,12 @@ export function classifyShariah(
 }
 
 export function shariahStatus(symbol: string): ComplianceStatusLabel | null {
+  const ticker = symbol.trim().toUpperCase();
+  return readShariahOverride(ticker) ?? listedShariahStatus(ticker);
+}
+
+/** Classification from Dr. Al-Osaimee's list and the financial screen, before any manual override. */
+export function listedShariahStatus(symbol: string): ComplianceStatusLabel | null {
   const ticker = symbol.trim().toUpperCase();
   const item = BY_SYMBOL.get(ticker);
   const listed = osaimiCompliant(ticker);
@@ -97,8 +104,8 @@ export function passesShariahFilter(symbol: string, mode: ShariahFilter): boolea
 }
 
 export function parseShariahFilter(value: string | null | undefined): ShariahFilter {
-  if (value === "all" || value === "الكل" || value === "الكل المسموح") return "all";
-  return "pure";
+  if (value === "pure" || value === "نقية فقط" || value === "الأسهم النقية حصراً") return "pure";
+  return "all";
 }
 
 export { MAX_DEBT_RATIO, MAX_IMPURE_INCOME, MAX_INTEREST_SECURITIES };

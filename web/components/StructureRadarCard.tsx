@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { lastSuppressedReason } from "@/lib/alertEligibility";
+import { mergeAlertLog } from "@/lib/alertLog";
+import { isAudioUnlocked, playReadyChime } from "@/lib/audio";
+import type { MarketAlert } from "@/lib/notifications";
 import type { AmdRow } from "@/lib/amdRadar";
 import type { BosRow } from "@/lib/bosQuality";
 import type { FvgRow } from "@/lib/fvgRadar";
@@ -15,14 +18,35 @@ import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate, type QuoteGate } fro
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
-export type StructureChip = "all" | "agree2" | "bullish" | "ready";
+export type StructureChip = "all" | "agree2" | "bullish" | "ready" | "quiet";
 
 const CHIPS: { id: StructureChip; label: string }[] = [
   { id: "all", label: "الكل" },
   { id: "agree2", label: "2/3+" },
   { id: "bullish", label: "صاعد" },
   { id: "ready", label: "جاهز" },
+  { id: "quiet", label: "تجميع هادئ" },
 ];
+
+const QUIET_MAX_CHANGE_PCT = 1;
+const READY_COOLDOWN_MS = 5 * 60_000;
+
+function readyAlert(row: StructureRow, now: Date): MarketAlert {
+  return {
+    id: `structure-ready:${row.symbol}:${now.getTime()}`,
+    kind: "opportunity",
+    type: "success",
+    symbol: row.symbol,
+    name: row.name,
+    title: "رادار السيولة والهيكل · جاهز",
+    message: `دخول آمن: توافق ${row.count}/3 · منطقة ${fmt(row.zoneLow)}–${fmt(row.zoneHigh)} · وقف ${fmt(row.stop)} · هدف ${fmt(row.target)}`,
+    at: now.toISOString(),
+    time: now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" }),
+    alertPrice: row.price,
+    targetPrice: row.target ?? undefined,
+    gate: row.gate ?? undefined,
+  };
+}
 
 type Source = "fvg" | "bos" | "amd";
 type SortColumn = "company" | "agreement" | "price";
@@ -40,6 +64,10 @@ interface StructureRow {
   bullish: boolean;
   entry: boolean;
   ready: boolean;
+  quiet: boolean;
+  changePct: number | null;
+  volume: number | null;
+  trades: number | null;
   price: number;
   zoneLow: number | null;
   zoneHigh: number | null;
@@ -61,8 +89,9 @@ function buildRow(
 ): StructureRow {
   const setup = amd ?? fvg;
   const bullish = bos ? bos.direction === "bullish" : setup != null;
+  const quote = liveStockQuote(feed.stocks, symbol);
   const gate = symbolQuoteGate({
-    bridge: liveStockQuote(feed.stocks, symbol),
+    bridge: quote,
     bridgeLive: feed.live,
     receivedAt: feed.receivedAt,
     server: amd?.quoteGate ?? fvg?.quoteGate ?? bos?.quoteGate ?? null,
@@ -70,6 +99,16 @@ function buildRow(
   });
   const entryStatus = amd?.status === "entry" || fvg?.status === "entry";
   const count = Number(fvg != null) + Number(bos != null) + Number(amd != null);
+  const ready = entryStatus && bos?.direction === "bullish" && count >= 2 && gate != null && gate.alert_suppressed_reason == null;
+  const changePct = quote?.changePct ?? null;
+  const quiet =
+    !ready &&
+    setup != null &&
+    bos?.direction !== "bearish" &&
+    changePct != null &&
+    Math.abs(changePct) <= QUIET_MAX_CHANGE_PCT &&
+    gate != null &&
+    gate.alert_suppressed_reason == null;
   return {
     symbol,
     name: amd?.name ?? fvg?.name ?? bos?.name ?? symbol,
@@ -79,7 +118,11 @@ function buildRow(
     count,
     bullish,
     entry: entryStatus,
-    ready: entryStatus && bos?.direction === "bullish" && count >= 2 && gate != null && gate.alert_suppressed_reason == null,
+    ready,
+    quiet,
+    changePct,
+    volume: quote?.volume ?? null,
+    trades: quote?.trades ?? null,
     price: amd?.lastPrice ?? fvg?.lastPrice ?? bos?.lastPrice ?? 0,
     zoneLow: setup?.fvgLow ?? null,
     zoneHigh: setup?.fvgHigh ?? null,
@@ -151,6 +194,27 @@ export function StructureRadarCard({
     );
   }, [fvg.rows, bos.rows, amd.rows, shariahFilter, feed]);
 
+  const prevReady = useRef(new Map<string, boolean>());
+  const readyFiredAt = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (loading) return;
+    const now = new Date();
+    const fresh: StructureRow[] = [];
+    for (const row of allRows) {
+      const prior = prevReady.current.get(row.symbol);
+      prevReady.current.set(row.symbol, row.ready);
+      if (prior !== false || !row.ready) continue;
+      const last = readyFiredAt.current.get(row.symbol) ?? 0;
+      if (now.getTime() - last < READY_COOLDOWN_MS) continue;
+      readyFiredAt.current.set(row.symbol, now.getTime());
+      fresh.push(row);
+    }
+    if (fresh.length === 0) return;
+    mergeAlertLog(fresh.map((row) => readyAlert(row, now)));
+    const muted = window.localStorage.getItem("rizg-sound-muted") === "1";
+    if (!muted && isAudioUnlocked() && document.visibilityState === "visible") playReadyChime();
+  }, [allRows, loading]);
+
   const sourceCounts = useMemo(
     () => ({
       fvg: allRows.filter((row) => row.fvg).length,
@@ -167,6 +231,7 @@ export function StructureRadarCard({
           if (chip === "agree2") return row.count >= 2;
           if (chip === "bullish") return row.bullish;
           if (chip === "ready") return row.ready;
+          if (chip === "quiet") return row.quiet;
           return true;
         })
         .sort((a, b) => compareRows(a, b, sort)),
@@ -298,6 +363,34 @@ export function StructureRadarCard({
 
         {error && allRows.length === 0 ? <p className="mt-4 text-center text-sm text-rose-300">{error}</p> : null}
         {loading && allRows.length === 0 ? <p className="mt-4 text-center text-sm text-zinc-400">جارٍ الفحص…</p> : null}
+        {chip === "quiet" ? (
+          <>
+            <h3 className="mt-4 flex items-center gap-2 text-sm font-semibold text-sky-200">
+              تجميع هادئ ({filtered.length})
+              <span className="rounded border border-amber-500/50 px-1.5 text-[10px] text-amber-200">مراقبة فقط</span>
+            </h3>
+            <p className="mt-2 text-xs text-zinc-400">
+              تغيّر سعري ضمن ±{QUIET_MAX_CHANGE_PCT}% مع جاهزية هيكلية مبكرة (FVG وبدون BOS هابط). ليست تنبيه دخول ولا تنتقل إلى الدخول الآمن.
+            </p>
+            {!loading && filtered.length === 0 ? (
+              <p className="mt-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-center text-sm text-zinc-400">لا توجد أسهم بتجميع هادئ الآن.</p>
+            ) : null}
+            {renderTable(filtered)}
+            {filtered.length > 0 ? (
+              <ul className="mt-2 space-y-1 text-[11px] text-zinc-500">
+                {filtered.map((row) => (
+                  <li key={row.symbol}>
+                    <span className="font-mono tabular-nums">{row.symbol}</span> · ملاحظة تحقق: التغير{" "}
+                    <span className="font-mono tabular-nums">{fmt(row.changePct)}%</span> · الحجم{" "}
+                    <span className="font-mono tabular-nums">{row.volume?.toLocaleString("en-US") ?? "—"}</span> · الصفقات{" "}
+                    <span className="font-mono tabular-nums">{row.trades?.toLocaleString("en-US") ?? "—"}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </>
+        ) : (
+          <>
         <h3 className="mt-4 text-sm font-semibold text-emerald-200">الدخول الآمن ({safeRows.length})</h3>
         {!loading && safeRows.length === 0 ? (
           <p className="mt-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-center text-sm text-zinc-400">
@@ -327,6 +420,8 @@ export function StructureRadarCard({
           </div>
         ) : null}
         {showWatch ? renderTable(watchRows) : null}
+          </>
+        )}
       </section>
     </div>
   );

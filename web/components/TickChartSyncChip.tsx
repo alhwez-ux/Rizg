@@ -6,6 +6,7 @@ import { HeaderCell } from "@/components/HeaderCell";
 import { TasiSchedulerChip } from "@/components/TasiSchedulerChip";
 import { ar } from "@/lib/ar";
 import { resolveListedCompany, searchListedCompanies, type ListedCompany } from "@/lib/listedCompanies";
+import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { GradeBadge } from "@/components/GradeBadge";
 import { companyRankFor } from "@/lib/rankingMatrix";
 import { financialGrade } from "@/lib/rankingGrade";
@@ -28,7 +29,7 @@ type TickChartSyncModel = {
   setQuery: (value: string) => void;
   suggestions: ListedCompany[];
   setSuggestions: (items: ListedCompany[]) => void;
-  busy: "follow" | "refresh" | null;
+  busy: "follow" | "refresh" | "fallback" | null;
   lastSyncAt: string | null;
   message: string | null;
   linkLate: boolean;
@@ -36,7 +37,14 @@ type TickChartSyncModel = {
   status: TickChartStatus | null;
   follow: (picked?: ListedCompany) => Promise<void>;
   refresh: () => Promise<void>;
+  fallback: () => Promise<void>;
 };
+
+function localSahmkFallbackAvailable(): boolean {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname;
+  return host === "localhost" || host === "127.0.0.1";
+}
 
 const TickChartSyncContext = createContext<TickChartSyncModel | null>(null);
 
@@ -44,6 +52,27 @@ function useTickChartSyncModel() {
   const model = useContext(TickChartSyncContext);
   if (!model) throw new Error("TickChartSync controls must render inside TickChartSyncProvider");
   return model;
+}
+
+export function SahmkFallbackButton() {
+  const { busy, fallback } = useTickChartSyncModel();
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    setAvailable(localSahmkFallbackAvailable());
+  }, []);
+  if (!available) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => void fallback()}
+      disabled={busy !== null}
+      title={busy === "fallback" ? ar.sahmkFallbackBusy : ar.sahmkFallback}
+      aria-label={ar.sahmkFallback}
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-amber-500/40 bg-zinc-950 text-[11px] font-bold text-amber-100 transition hover:border-amber-300 hover:bg-amber-500/15 disabled:opacity-50"
+    >
+      سهمك
+    </button>
+  );
 }
 
 export function TickChartRefreshButton() {
@@ -79,7 +108,7 @@ export function TickChartSyncProvider({
   const [status, setStatus] = useState<TickChartStatus | null>(null);
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<ListedCompany[]>([]);
-  const [busy, setBusy] = useState<"follow" | "refresh" | null>(null);
+  const [busy, setBusy] = useState<"follow" | "refresh" | "fallback" | null>(null);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [linkLate, setLinkLate] = useState(false);
@@ -188,6 +217,27 @@ export function TickChartSyncProvider({
     }
   };
 
+  const fallback = async () => {
+    setBusy("fallback");
+    setMessage(ar.sahmkFallbackBusy);
+    try {
+      const response = await fetch("/api/sahmk-fallback", { method: "POST", credentials: "include", cache: "no-store" });
+      const body = (await response.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
+      if (!response.ok || body?.ok === false) {
+        throw new Error(body?.message || ar.sahmkFallbackError);
+      }
+      const next = await fetchTickChartStatus();
+      if (next) setStatus(next);
+      setLinkLate(false);
+      if (next?.last_sync_at) setLastSyncAt(next.last_sync_at);
+      setMessage(ar.sahmkFallbackDone);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : ar.sahmkFallbackError);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <TickChartSyncContext.Provider
       value={{
@@ -204,6 +254,7 @@ export function TickChartSyncProvider({
         status,
         follow,
         refresh,
+        fallback,
       }}
     >
       {children}
@@ -347,8 +398,17 @@ export function TickChartSyncStatus({
   );
 }
 
-export function TickChartSyncSearch() {
+export function TickChartSyncSearch({ shariahFilter = "all" }: { shariahFilter?: ShariahFilter }) {
   const { query, setQuery, suggestions, setSuggestions, busy, follow } = useTickChartSyncModel();
+  const allowed = (item: ListedCompany) => passesShariahFilter(item.symbol, shariahFilter);
+  const followAllowed = async (picked?: ListedCompany) => {
+    const local = picked || resolveListedCompany(query.trim());
+    if (local && !allowed(local)) {
+      setSuggestions([]);
+      return;
+    }
+    await follow(picked);
+  };
 
   return (
     <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 overflow-visible min-[720px]:flex-nowrap">
@@ -359,12 +419,12 @@ export function TickChartSyncSearch() {
             onChange={(event) => {
               const next = event.target.value;
               setQuery(next);
-              setSuggestions(searchListedCompanies(next, 6));
+              setSuggestions(searchListedCompanies(next, 12).filter(allowed).slice(0, 6));
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
-                void follow();
+                void followAllowed();
               }
               if (event.key === "Escape") setSuggestions([]);
             }}
@@ -380,7 +440,7 @@ export function TickChartSyncSearch() {
                 <li key={item.symbol}>
                   <button
                     type="button"
-                    onClick={() => void follow(item)}
+                    onClick={() => void followAllowed(item)}
                     className="flex w-full items-center justify-between gap-3 px-3 py-2 text-start text-sm text-zinc-200 hover:bg-sky-500/15"
                   >
                     <span className="min-w-0 break-words">{item.name}</span>
@@ -395,7 +455,7 @@ export function TickChartSyncSearch() {
         </div>
         <button
           type="button"
-          onClick={() => void follow()}
+          onClick={() => void followAllowed()}
           disabled={busy !== null || !query.trim()}
           className="min-h-11 shrink-0 rounded-xl bg-sky-600 px-4 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50"
         >

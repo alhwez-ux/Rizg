@@ -6,6 +6,7 @@ import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { priceToneClass } from "@/components/priceToneClass";
+import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { useIntradayScalp } from "@/hooks/useIntradayScalp";
 import { ar } from "@/lib/ar";
@@ -84,7 +85,20 @@ export function IntradayScalpCard({
                 <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${STAGE_TONE[row.stage]}`}>
                   {row.stageLabel}
                 </span>
+                <span className="inline-flex rounded-full border border-rose-400/50 bg-rose-500/15 px-2.5 py-1 text-xs font-bold text-rose-100">
+                  مضاربة - تذبذب عالٍ
+                </span>
               </div>
+              <p data-scalp-hist className="mt-2 inline-flex w-fit rounded border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-300">
+                {row.histVolPct != null ? (
+                  <>
+                    مدى تاريخي (آخر <span dir="ltr" className="mx-1">{row.histSessions}</span> جلسات):{" "}
+                    <span dir="ltr" className="ms-1 font-mono tabular-nums">{row.histVolPct.toFixed(2)}%</span>
+                  </>
+                ) : (
+                  "مدى تاريخي: لا تتوفر جلسات سابقة"
+                )}
+              </p>
               <p className="mt-1 text-xs text-zinc-400">
                 {ar.scalpUpWaves} <span dir="ltr">{row.upWaves}</span>
                 {" · "}
@@ -113,6 +127,7 @@ export function IntradayScalpCard({
 function ScalpPrice({ row }: { row: IntradayScalpRow }) {
   const tone = scalpPriceTone(row);
   return (
+    <>
     <p
       data-price-tone={tone ?? "none"}
       dir="ltr"
@@ -120,6 +135,8 @@ function ScalpPrice({ row }: { row: IntradayScalpRow }) {
     >
       {formatPrice(row.lastPrice)}
     </p>
+    <StaleSnapshotBadge symbol={row.symbol} />
+    </>
   );
 }
 

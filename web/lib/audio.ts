@@ -64,6 +64,16 @@ export function playAdvisorCue(): void {
   tone(ctx, 1175, now + 0.21, 0.14, 0.1);
 }
 
+/** Three ascending tones for a structure radar symbol turning ready. */
+export function playReadyChime(): void {
+  const ctx = context();
+  if (!ctx || ctx.state !== "running") return;
+  const now = ctx.currentTime;
+  tone(ctx, 523, now, 0.12, 0.1);
+  tone(ctx, 659, now + 0.13, 0.12, 0.1);
+  tone(ctx, 784, now + 0.26, 0.2, 0.1);
+}
+
 /** A single soft tone for an early warning. It does not repeat by itself. */
 export function playSoftCue(): void {
   const ctx = context();

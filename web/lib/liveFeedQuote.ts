@@ -1,26 +1,30 @@
-import { liveFeedIsFresh, type LiveFeedSnapshot, type LiveStockQuote } from "@/lib/liveFeed";
+import type { LiveFeedSnapshot, LiveStockQuote } from "@/lib/liveFeed";
+
+export type FeedSourceState = "live" | "cached_closed" | "awaiting_first_ingest";
+
+export const CACHED_CLOSED_LABEL = "آخر قراءة محفوظة · المصدر مغلق";
 
 export type LiveFeedClientSnapshot = {
   live: boolean;
   receivedAt: string | null;
   tasi: LiveFeedSnapshot["tasi"];
   stocks: LiveStockQuote[];
+  sourceState?: FeedSourceState;
 };
+
+/** A snapshot is live only when the bridge says so; any stored print otherwise is cached_closed. */
+export function feedSourceState(
+  live: boolean,
+  snapshot: { tasi?: unknown; stocks?: unknown[] | null } | null | undefined,
+): FeedSourceState {
+  if (live) return "live";
+  return snapshot && (snapshot.tasi || snapshot.stocks?.length) ? "cached_closed" : "awaiting_first_ingest";
+}
 
 export function liveFeedClientFresh(payload: { live?: boolean; receivedAt?: string | null } | null | undefined, now = new Date()): boolean {
   if (!payload?.live) return false;
-  if (!payload.receivedAt) return true;
-  return liveFeedIsFresh(
-    {
-      source: "tickerchart-web",
-      receivedAt: payload.receivedAt,
-      tasi: null,
-      stocks: [],
-      fidelity: "watch",
-      expectedCount: null,
-    },
-    now,
-  );
+  void now;
+  return true;
 }
 
 export function liveStockQuote(stocks: LiveStockQuote[] | null | undefined, symbol: string): LiveStockQuote | null {

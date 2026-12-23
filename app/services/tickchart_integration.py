@@ -1606,13 +1606,17 @@ class TickChartFeed:
             atr = _json_number(getattr(levels, "atr", None)) if levels is not None else None
             history = self._quotes.close_history(ticker)
             ranges: list[float] = []
+            range_pcts: list[float] = []
             volumes: list[float] = []
             for bar in (history[:-1] if history else [])[-10:]:
                 high = _json_number(bar.get("high"))
                 low = _json_number(bar.get("low"))
+                close = _json_number(bar.get("close"))
                 volume = _json_number(bar.get("volume"))
                 if high and low and high > low:
                     ranges.append(high - low)
+                    if close and close > 0:
+                        range_pcts.append((high - low) / close * 100)
                 if volume and volume > 0:
                     volumes.append(volume)
             baseline = atr if atr and atr > 0 else (float(median(ranges)) if ranges else None)
@@ -1648,6 +1652,8 @@ class TickChartFeed:
                     "high": high,
                     "low": low,
                     "atr": baseline,
+                    "hist_range_pct": float(median(range_pcts)) if range_pcts else None,
+                    "hist_sessions": len(range_pcts),
                     "volume": volume,
                     "average_volume": float(median(volumes)) if volumes else None,
                     "value_traded": value,

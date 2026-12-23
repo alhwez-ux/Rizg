@@ -18,14 +18,19 @@ export function isActiveTradingSession(now: Date = new Date()): boolean {
   return tasiSessionPhase(now) === "open";
 }
 
-/** Close-recommendation publication stays locked while `جلسة تداول` is active. */
+/** `مزاد الإغلاق` (15:00–15:30). Auction prints are never the final close. */
+export function isClosingAuction(now: Date = new Date()): boolean {
+  return tasiSessionPhase(now) === "auction";
+}
+
+/** Close-recommendation publication stays locked through `جلسة تداول` and `مزاد الإغلاق` until the official close. */
 export function closeSectionLocked(now: Date = new Date()): boolean {
-  return isActiveTradingSession(now);
+  return isActiveTradingSession(now) || isClosingAuction(now);
 }
 
 export function sessionAlertTitle(title: string, now: Date = new Date()): string {
   if (!isCloseRecommendationLabel(title)) return title;
-  if (!isActiveTradingSession(now)) return title;
+  if (!closeSectionLocked(now)) return title;
   return INTRADAY_PRECLOSE_TITLE;
 }
 
@@ -53,7 +58,7 @@ export function canDispatchAlertNotice(input: {
   now?: Date;
 }): boolean {
   const now = input.now ?? new Date();
-  if (isActiveTradingSession(now) && isCloseRecommendationLabel(input.title)) return false;
+  if (closeSectionLocked(now) && isCloseRecommendationLabel(input.title)) return false;
   return quotesAllowAlertDispatch({ quotesFresh: input.quotesFresh, tasiStale: input.tasiStale, now });
 }
 

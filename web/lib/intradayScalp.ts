@@ -20,6 +20,9 @@ export interface IntradayScalpRow {
   entry: number;
   target: number;
   stop: number;
+  /** Median daily high-low range % over prior sessions; excludes today's ticks. */
+  histVolPct?: number | null;
+  histSessions?: number;
   shariahStatus: string | null;
 }
 
@@ -45,8 +48,9 @@ export async function fetchIntradayScalps(): Promise<IntradayScalpResponse> {
 
 export function parseIntradayScalps(payload: unknown): IntradayScalpResponse {
   const body = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
-  const data = Array.isArray(body.data) ? body.data.map(parseRow).filter((row): row is IntradayScalpRow => row != null) : [];
-  data.sort((left, right) => right.score - left.score || right.rangePct - left.rangePct || left.symbol.localeCompare(right.symbol));
+  const data = orderScalpByRange(
+    Array.isArray(body.data) ? body.data.map(parseRow).filter((row): row is IntradayScalpRow => row != null) : [],
+  );
   return {
     success: body.success !== false,
     sessionPhase: String(body.session_phase ?? ""),
@@ -72,9 +76,15 @@ export function scalpSetupKey(row: Pick<IntradayScalpRow, "symbol" | "waveCount"
   return [row.symbol, row.waveCount, row.upWaves, row.downWaves, row.stage].join(":");
 }
 
-/** Wider session range first. Score stays the published number and is only a tie-break. */
+/** Higher prior-session volatility first; rows without history go last. Live range and score only break ties. */
 export function orderScalpByRange(rows: readonly IntradayScalpRow[]): IntradayScalpRow[] {
-  return [...rows].sort((left, right) => right.rangePct - left.rangePct || right.score - left.score || left.symbol.localeCompare(right.symbol));
+  return [...rows].sort(
+    (left, right) =>
+      (right.histVolPct ?? -1) - (left.histVolPct ?? -1) ||
+      right.rangePct - left.rangePct ||
+      right.score - left.score ||
+      left.symbol.localeCompare(right.symbol),
+  );
 }
 
 /**
@@ -162,6 +172,8 @@ function parseRow(raw: unknown): IntradayScalpRow | null {
     entry,
     target,
     stop,
+    histVolPct: (toFiniteNumber(row.hist_vol_pct) ?? 0) > 0 ? toFiniteNumber(row.hist_vol_pct) : null,
+    histSessions: Math.max(0, Math.round(toFiniteNumber(row.hist_sessions) ?? 0)),
     shariahStatus: status,
   };
 }

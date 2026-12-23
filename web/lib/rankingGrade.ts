@@ -90,6 +90,31 @@ export function readyGrade(row: GradeInput): FinancialGrade | null {
   );
 }
 
+const MEASURED_FIELDS = [
+  "net_income",
+  "profit_growth",
+  "dividend_yield",
+  "roe",
+  "roa",
+  "pe_ratio",
+  "debt_ratio",
+  "accumulated_loss_ratio",
+] as const;
+
+/**
+ * A grade only from a ready letter or reported financials; otherwise null so the cell stays blank.
+ * A neutral 50 score with no financials behind it is not a classification.
+ */
+export function measuredFinancialGrade(row: GradeInput & Partial<Record<(typeof MEASURED_FIELDS)[number], number | null>>): FinancialGrade | null {
+  const letter = letterGrade(row.financial_grade) || letterGrade(row.rating) || letterGrade(row.grade);
+  if (letter) return isLosingCompany(row) ? "E" : letter;
+  const measured = MEASURED_FIELDS.some((key) => {
+    const value = row[key];
+    return value != null && Number.isFinite(value);
+  });
+  return measured ? readyGrade(row) : null;
+}
+
 /**
  * Every row gets one grade. A declared loss stays E.
  * Names with no financial list are banded by measured session value: leaders A/B, middle C, smaller names D.
