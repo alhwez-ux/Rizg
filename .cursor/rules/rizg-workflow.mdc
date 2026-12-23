@@ -17,6 +17,11 @@ alwaysApply: true
 - If a staged file imports an untracked file that hasn't been committed, the Vercel build will fail. Report it rather than silently adding unrelated files.
 - Vercel project `rizg` is under scope `speed-al-arm-web`, Root Directory `web`. Run any CLI deploy from the repo root with `--scope speed-al-arm-web`.
 
+## Performance baseline
+- Lazy-compute only the active tab/section's data; memoize radar/portfolio filters.
+- Sidebar clicks and tab switches must not re-run heavy scans.
+- Persistence writes only on add/edit/delete actions, never on navigation or filter toggles.
+
 ## Guardrails (never regress)
 - Shariah: Dr. Al-Osaimee 2026-10-26 list, `shariah=pure` sync, 4701/4071/Sukuk exclusions.
 - `quote_gate` / `alert_quality_gate` stay enforced.
@@ -24,9 +29,9 @@ alwaysApply: true
 - Sahmk auto-polling stays OFF.
 
 ## Existing behaviors to keep unless explicitly asked
-- Unified structure radar (`رادار السيولة والهيكل`), safe entry (`الدخول الآمن`), and closest-to-qualify without live-tick ranking.
+- Unified structure radar (`رادار السيولة والهيكل`), safe entry (`الدخول الآمن`), structural `أقرب سهم للتأهل` without live-tick ranking, and the `تجميع هادئ` sub-filter.
 - Consolidated sidebar groups.
 - Weighted-average portfolio and 4140 cost-basis P&L.
-- A–E grades.
+- A–E grades in the catalogue.
 - 3-tone `جاهز` transition alert (chime + alerts-feed item, mute/autoplay aware).
 - Volatility-sorted speculative stocks (prior-session range, `مضاربة - تذبذب عالٍ` label, never promoted to safe entry).
