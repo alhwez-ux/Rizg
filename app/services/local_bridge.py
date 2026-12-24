@@ -1,10 +1,14 @@
-"""In-memory local TickerChart bridge: one open window, diff ingest, no disk writes."""
+"""Local TickerChart bridge: one open window, diff ingest, plus a last-known-good snapshot on disk."""
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import threading
+import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -14,13 +18,94 @@ LOCAL_BRIDGE_PORT = 4000
 LOCAL_INGEST_PATH = "/ingest"
 DEFAULT_BRIDGE_TOKEN = "rizg-tc-bridge-2026"
 LIVE_FEED_SOURCE = "tickerchart-web"
-LIVE_FEED_MAX_AGE_MS = 30_000
+# The extension re-sends every visible quote each 90s; one missed sync still stays live.
+LIVE_FEED_MAX_AGE_MS = 150_000
+LIVE_FEED_SESSION_HOLD_MS = 180_000
+
+SOURCE_LIVE = "live"
+SOURCE_CACHED_CLOSED = "cached_closed"
+SOURCE_AWAITING = "awaiting_first_ingest"
+CACHED_CLOSED_LABEL = "آخر قراءة محفوظة · المصدر مغلق"
+PERSIST_MIN_INTERVAL_S = 2.0
+# Heartbeats alone cannot keep a snapshot live once the last real print is older than this.
+HEARTBEAT_MAX_DATA_AGE_MS = 600_000
+DEFAULT_CLOUD_RELAY_URL = "https://rizg.vercel.app/api/live-feed"
+# The web feed drops to fallback 30s after its last push, so a live snapshot is re-sent inside that window.
+CLOUD_RELAY_INTERVAL_S = 15.0
 
 _lock = threading.RLock()
 _snapshot: dict[str, Any] | None = None
 _feed: Any = None
 _server_thread: threading.Thread | None = None
 _server: Any = None
+_persist_path: Path | None = Path(
+    os.environ.get("RIZG_BRIDGE_SNAPSHOT_PATH")
+    or Path(__file__).resolve().parents[2] / "data" / "bridge_last_known.json"
+)
+_persisted_at = 0.0
+_relay_thread: threading.Thread | None = None
+_relay_stop = threading.Event()
+
+
+def set_persist_path(path: Path | str | None) -> None:
+    global _persist_path, _persisted_at
+    with _lock:
+        _persist_path = Path(path) if path else None
+        _persisted_at = 0.0
+
+
+def _persist(snapshot: dict[str, Any], *, force: bool = False) -> None:
+    """Atomically write the last valid snapshot so a bridge restart or closed tab keeps the last reading."""
+
+    global _persisted_at
+    path = _persist_path
+    if path is None:
+        return
+    now = time.monotonic()
+    if not force and now - _persisted_at < PERSIST_MIN_INTERVAL_S:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+        _persisted_at = now
+    except OSError:
+        logger.warning("local bridge could not persist the last-known snapshot", exc_info=True)
+
+
+def restore_last_known() -> bool:
+    """Load the last valid snapshot from disk when memory is empty. It is served as cached_closed, never live."""
+
+    global _snapshot
+    path = _persist_path
+    if path is None or not path.exists():
+        return False
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(body, dict) or not body.get("receivedAt"):
+        return False
+    tasi = _parse_tasi(body.get("tasi")) if isinstance(body.get("tasi"), dict) else None
+    if tasi is not None and isinstance(body.get("tasi"), dict):
+        tasi["timestamp"] = str(body["tasi"].get("timestamp") or body["receivedAt"])
+    stocks = _parse_stocks(body.get("stocks"))
+    if tasi is None and not stocks:
+        return False
+    with _lock:
+        if _snapshot is not None:
+            return False
+        _snapshot = {
+            "source": LIVE_FEED_SOURCE,
+            "receivedAt": str(body["receivedAt"]),
+            "tasi": tasi,
+            "stocks": stocks,
+            "fidelity": _fidelity(body.get("fidelity")),
+            "expectedCount": body.get("expectedCount"),
+            "restored": True,
+        }
+    return True
 
 
 def local_bridge_enabled(settings: Any | None = None) -> bool:
@@ -51,10 +136,12 @@ def current_snapshot() -> dict[str, Any] | None:
 
 
 def reset_local_bridge_for_tests() -> None:
-    global _snapshot, _feed
+    global _snapshot, _feed, _persist_path, _persisted_at
     with _lock:
         _snapshot = None
         _feed = None
+        _persist_path = None
+        _persisted_at = 0.0
 
 
 def snapshot_age_ms(snapshot: dict[str, Any] | None, now: datetime | None = None) -> int | None:
@@ -70,15 +157,34 @@ def snapshot_age_ms(snapshot: dict[str, Any] | None, now: datetime | None = None
     return max(0, int((moment - received).total_seconds() * 1000))
 
 
+def session_hold_active(now: datetime | None = None) -> bool:
+    from app.services.tasi_clock import session_phase
+
+    return session_phase(now) in {"preopen", "open", "auction"}
+
+
 def snapshot_is_fresh(snapshot: dict[str, Any] | None, now: datetime | None = None) -> bool:
     age = snapshot_age_ms(snapshot, now)
-    return age is not None and age <= LIVE_FEED_MAX_AGE_MS
+    if age is None or (snapshot or {}).get("restored"):
+        return False
+    data_at = (snapshot or {}).get("dataAt")
+    data_age = snapshot_age_ms({"receivedAt": data_at}, now) if data_at else age
+    if data_age is not None and data_age > HEARTBEAT_MAX_DATA_AGE_MS:
+        return False
+    if age <= LIVE_FEED_MAX_AGE_MS:
+        return True
+    if not session_hold_active(now):
+        return False
+    body = snapshot or {}
+    has_print = bool(body.get("tasi") or body.get("stocks"))
+    return has_print and age <= LIVE_FEED_SESSION_HOLD_MS
 
 
-def live_payload(snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
+def live_payload(snapshot: dict[str, Any] | None = None, now: datetime | None = None) -> dict[str, Any]:
     body = snapshot if snapshot is not None else current_snapshot()
-    now = datetime.now(timezone.utc)
-    live = snapshot_is_fresh(body, now)
+    moment = now or datetime.now(timezone.utc)
+    live = snapshot_is_fresh(body, moment)
+    now = moment
     stocks = list((body or {}).get("stocks") or [])
     tasi = (body or {}).get("tasi")
     expected = (body or {}).get("expectedCount")
@@ -87,13 +193,19 @@ def live_payload(snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
     if isinstance(expected, (int, float)) and expected > 0:
         floor = min(int(expected), max(80, round(float(expected) * 0.45)))
     incomplete = bool(live and ((expected and stock_count < floor) or (not expected and 0 < stock_count < 80)))
+    has_print = bool(tasi or stocks)
+    source_state = SOURCE_LIVE if live else SOURCE_CACHED_CLOSED if has_print else SOURCE_AWAITING
+    received_at = None if body is None else body.get("receivedAt")
     return {
         "ok": True,
         "live": live,
         "fallback": not live,
         "source": LIVE_FEED_SOURCE if live else None,
+        "sourceState": source_state,
+        "sourceLabel": CACHED_CLOSED_LABEL if source_state == SOURCE_CACHED_CLOSED else None,
+        "lastUpdatedAt": received_at,
         "ageMs": snapshot_age_ms(body, now),
-        "receivedAt": None if body is None else body.get("receivedAt"),
+        "receivedAt": received_at,
         "tasi": tasi,
         "stocks": stocks,
         "stockCount": stock_count,
@@ -120,9 +232,14 @@ def apply_ingest(payload: dict[str, Any] | None) -> dict[str, Any]:
         tasi = incoming_tasi or (previous or {}).get("tasi")
         if tasi is None and not stocks:
             return live_payload(previous)
+        printed = incoming_tasi is not None or bool(incoming_stocks)
+        if not printed and (previous or {}).get("restored"):
+            return live_payload(previous)
+        stamp = datetime.now(timezone.utc).isoformat()
         snapshot = {
             "source": LIVE_FEED_SOURCE,
-            "receivedAt": datetime.now(timezone.utc).isoformat(),
+            "receivedAt": stamp,
+            "dataAt": stamp if printed else (previous or {}).get("dataAt") or (previous or {}).get("receivedAt"),
             "tasi": tasi,
             "stocks": stocks,
             "fidelity": _fidelity(body.get("fidelity") or (previous or {}).get("fidelity")),
@@ -130,6 +247,8 @@ def apply_ingest(payload: dict[str, Any] | None) -> dict[str, Any]:
         }
         _snapshot = snapshot
         feed = _feed
+        if incoming_tasi is not None or incoming_stocks:
+            _persist(snapshot)
     if feed is not None and incoming_stocks:
         try:
             _apply_feed_ticks(feed, incoming_stocks)
@@ -157,6 +276,97 @@ def local_tasi_turnover() -> float | None:
     return None
 
 
+def cloud_relay_url() -> str:
+    """Web live-feed endpoint for relayed prints. An empty RIZG_CLOUD_RELAY_URL turns the relay off."""
+
+    raw = os.environ.get("RIZG_CLOUD_RELAY_URL")
+    return DEFAULT_CLOUD_RELAY_URL if raw is None else raw.strip()
+
+
+def relay_body(snapshot: dict[str, Any] | None, now: datetime | None = None) -> dict[str, Any] | None:
+    """The live snapshot as a web live-feed POST body. A cached or restored snapshot is never relayed."""
+
+    if not snapshot or not snapshot_is_fresh(snapshot, now):
+        return None
+    tasi = snapshot.get("tasi")
+    stocks = list(snapshot.get("stocks") or [])
+    if not tasi and not stocks:
+        return None
+    return {
+        "tasi": tasi,
+        "stocks": stocks,
+        "fidelity": snapshot.get("fidelity") or "watch",
+        "expectedCount": snapshot.get("expectedCount"),
+    }
+
+
+def relay_once(post: Any, now: datetime | None = None) -> bool:
+    """Send the current live snapshot through ``post(url, body, token)``. Returns True when it was sent."""
+
+    url = cloud_relay_url()
+    body = relay_body(current_snapshot(), now)
+    if not url or body is None:
+        return False
+    token = (os.environ.get("RIZG_BRIDGE_TOKEN") or DEFAULT_BRIDGE_TOKEN).strip()
+    try:
+        return bool(post(url, body, token))
+    except Exception:
+        logger.warning("cloud relay push failed", exc_info=True)
+        return False
+
+
+def _post_live_feed(url: str, body: dict[str, Any], token: str) -> bool:
+    from urllib.parse import urlparse
+
+    import httpx
+
+    from app.core.local_only import external_permit
+
+    host = urlparse(url).hostname or ""
+    with external_permit(host):
+        response = httpx.post(
+            url,
+            json=body,
+            headers={"X-Rizg-Bridge-Token": token},
+            timeout=8.0,
+        )
+    if response.status_code >= 400:
+        logger.warning("cloud relay rejected: status=%s", response.status_code)
+        return False
+    return True
+
+
+def start_cloud_relay(*, interval_s: float = CLOUD_RELAY_INTERVAL_S) -> bool:
+    """Copy live bridge prints to the web feed on one daemon thread. Ingest on :4000 is unaffected."""
+
+    global _relay_thread
+    if not cloud_relay_url():
+        return False
+    with _lock:
+        if _relay_thread is not None and _relay_thread.is_alive():
+            return True
+        _relay_stop.clear()
+
+        def run() -> None:
+            while not _relay_stop.is_set():
+                relay_once(_post_live_feed)
+                _relay_stop.wait(interval_s)
+
+        _relay_thread = threading.Thread(target=run, name="rizg-cloud-relay", daemon=True)
+        _relay_thread.start()
+    logger.info("cloud relay pushing live bridge prints to %s", cloud_relay_url())
+    return True
+
+
+def stop_cloud_relay() -> None:
+    global _relay_thread
+    thread = _relay_thread
+    _relay_thread = None
+    _relay_stop.set()
+    if thread is not None and thread.is_alive():
+        thread.join(timeout=2.0)
+
+
 def start_local_bridge_server(*, host: str = LOCAL_BRIDGE_HOST, port: int = LOCAL_BRIDGE_PORT) -> bool:
     """Bind the ingest listener once. Returns False when the port is already taken."""
 
@@ -177,12 +387,58 @@ def start_local_bridge_server(*, host: str = LOCAL_BRIDGE_HOST, port: int = LOCA
             access_log=False,
         )
         server = uvicorn.Server(config)
+        import socket
+
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind((host, port))
+        except OSError:
+            logger.warning("local bridge ingest could not bind http://%s:%s%s", host, port, LOCAL_INGEST_PATH)
+            return False
+        finally:
+            probe.close()
         thread = threading.Thread(target=server.run, name="rizg-local-bridge", daemon=True)
         _server = server
         _server_thread = thread
         thread.start()
         logger.info("local bridge ingest listening on http://%s:%s%s", host, port, LOCAL_INGEST_PATH)
         return True
+
+
+async def sync_external_bridge(stop: Any, *, host: str = LOCAL_BRIDGE_HOST, port: int = LOCAL_BRIDGE_PORT) -> None:
+    """Copy the standalone :4000 snapshot into this process when the port is already taken."""
+
+    import asyncio
+
+    import httpx
+
+    url = f"http://{host}:{port}{LOCAL_INGEST_PATH}"
+    last_stamp = None
+    async with httpx.AsyncClient(timeout=2.0) as client:
+        while not stop.is_set():
+            try:
+                response = await client.get(url)
+                body = response.json() if response.status_code == 200 else None
+            except Exception:
+                body = None
+            if isinstance(body, dict):
+                stamp = body.get("receivedAt")
+                stocks = body.get("stocks") if isinstance(body.get("stocks"), list) else []
+                tasi = body.get("tasi") if isinstance(body.get("tasi"), dict) else None
+                if stamp and stamp != last_stamp and (tasi or stocks):
+                    apply_ingest(
+                        {
+                            "tasi": tasi,
+                            "stocks": stocks,
+                            "fidelity": body.get("fidelity"),
+                            "expectedCount": body.get("expectedCount"),
+                        }
+                    )
+                    last_stamp = stamp
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=0.5)
+            except TimeoutError:
+                continue
 
 
 def stop_local_bridge_server() -> None:

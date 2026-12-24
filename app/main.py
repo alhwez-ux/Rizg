@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -132,11 +133,29 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     if tickchart.enabled:
         await tickchart.start()
+    bridge_sync_task = None
+    daily_close_task = None
+    bridge_stop = asyncio.Event()
     if settings.local_bridge_mode:
-        from app.services.local_bridge import bind_feed, start_local_bridge_server
+        from app.services.local_bridge import bind_feed, start_local_bridge_server, sync_external_bridge
 
         bind_feed(tickchart)
-        start_local_bridge_server(port=int(settings.local_bridge_port or 4000))
+        if not start_local_bridge_server(port=int(settings.local_bridge_port or 4000)):
+            bridge_sync_task = asyncio.create_task(
+                sync_external_bridge(bridge_stop, port=int(settings.local_bridge_port or 4000)),
+                name="local-bridge-sync",
+            )
+        from app.services.tickchart_daily import run_daily_close_publisher
+
+        daily_close_task = asyncio.create_task(
+            run_daily_close_publisher(
+                bridge_stop,
+                feed=tickchart,
+                ohlc_root=Path(__file__).resolve().parents[1] / "data" / "ohlc_cache",
+                token=str(settings.tickchart_ingest_token or "").strip(),
+            ),
+            name="tickchart-daily-close",
+        )
     elif tickchart_autosync.enabled:
         await tickchart_autosync.start()
     elif settings.enable_mock_feed and not settings.tickchart_enabled:
@@ -172,6 +191,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if settings.local_bridge_mode:
         from app.services.local_bridge import stop_local_bridge_server
 
+        bridge_stop.set()
+        for task in (bridge_sync_task, daily_close_task):
+            if task is None:
+                continue
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         stop_local_bridge_server()
     await tickchart_autosync.stop()
     await tickchart.stop()
@@ -184,6 +212,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings)
+    if settings.local_bridge_mode:
+        from app.core.local_only import install_local_only_guard
+
+        install_local_only_guard()
 
     app = FastAPI(
         title=settings.app_name,
