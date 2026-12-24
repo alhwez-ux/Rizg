@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { LossFlag } from "@/components/LossFlag";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
@@ -34,6 +35,7 @@ import { formatPrice } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
 import { closedSessionDay, holdClosedRows } from "@/lib/closedListPin";
 import { sessionPollMs } from "@/lib/sessionPoll";
+import { mergeSurprises, moverSurpriseRow, sessionMovers, verificationPricesFromLiveFeed } from "@/lib/sessionMovers";
 import { isPostCloseSession } from "@/lib/tasiClock";
 import { isBlockedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
@@ -92,6 +94,7 @@ export function ExpectedRatiosCard({
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
   const { isConnected } = useConnectionGuard();
+  const feed = useLiveFeedQuotes();
   const [pin, setPin] = useState<ExpectedRatioPin | null>(null);
   const [quotes, setQuotes] = useState<Map<string, number>>(() => new Map());
   const [clock, setClock] = useState(() => Date.now());
@@ -149,9 +152,28 @@ export function ExpectedRatiosCard({
     };
   }, [isConnected, watching]);
 
+  useEffect(() => {
+    if (!watching || !feed.live) return;
+    const prices = verificationPricesFromLiveFeed(feed);
+    if (!prices.size) return;
+    setQuotes((current) => {
+      const merged = new Map(current);
+      for (const [symbol, price] of prices) merged.set(symbol, Math.max(merged.get(symbol) ?? 0, price));
+      return merged;
+    });
+    setPin((current) => {
+      if (!current) return current;
+      const next = withVerification(current, prices, new Date());
+      if (next !== current) writeExpectedPin(next);
+      return next;
+    });
+  }, [feed, watching]);
+
+  const movers = useMemo(() => sessionMovers(feed, "all", new Date(clock)).map(moverSurpriseRow), [clock, feed]);
+  const incomingSurprises = useMemo(() => mergeSurprises(payload?.surprises ?? [], movers), [movers, payload?.surprises]);
   const source = pin?.rows.length ? pin.rows : (payload?.data ?? []);
   const rows = source.filter((row) => passesShariahFilter(row.symbol, shariahFilter) && !isBlockedSymbol(row.symbol, row.shariahStatus, row.name));
-  const surpriseBook = holdClosedRows("expected-surprises", payload?.surprises ?? [], {
+  const surpriseBook = holdClosedRows("expected-surprises", incomingSurprises, {
     closed: isPostCloseSession(new Date(clock)),
     day: closedSessionDay(new Date(clock)),
   });
@@ -164,6 +186,7 @@ export function ExpectedRatiosCard({
   const surprises = surpriseBook.filter(
     (row) =>
       passesShariahFilter(row.symbol, shariahFilter) &&
+      !isBlockedSymbol(row.symbol, row.shariahStatus, row.name) &&
       !rows.some((item) => item.symbol === row.symbol) &&
       !near.some((item) => item.symbol === row.symbol),
   );

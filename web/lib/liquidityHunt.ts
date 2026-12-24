@@ -2,6 +2,7 @@ import { apiFetch } from "@/lib/api";
 import { isFundName } from "@/lib/purification";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol } from "@/lib/shariah";
+import { moneyRound, tickSize } from "@/lib/tradeTargets";
 
 const READ_TIMEOUT_MS = 20_000;
 
@@ -17,6 +18,8 @@ export interface HuntRow {
   sweep: number;
   structure: number;
   entry: number | null;
+  /** Watch rows: the close that confirms the break, one tick above the structure high. Display only. */
+  trigger?: number | null;
   stop: number | null;
   target: number | null;
   targetKind: HuntTargetKind;
@@ -83,6 +86,7 @@ function parseRow(raw: unknown): HuntRow | null {
     sweep,
     structure,
     entry: status === "entry" ? entry : null,
+    trigger: status === "entry" ? null : breakTrigger(structure),
     stop,
     target: toFiniteNumber(row.target),
     targetKind,
@@ -91,6 +95,11 @@ function parseRow(raw: unknown): HuntRow | null {
     safeEntry: row.safe_entry === true && status === "entry",
     lastPrice,
   };
+}
+
+function breakTrigger(structure: number): number | null {
+  if (!(structure > 0)) return null;
+  return Number((moneyRound(structure, "up") + tickSize(structure)).toFixed(2));
 }
 
 export interface HuntTargetNotice {

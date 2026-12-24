@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { ar } from "@/lib/ar";
+import { formatSessionDay, freshestUpdate, LAST_UPDATE_SOURCE_LABEL } from "@/lib/lastUpdate";
 import { formatRelativeAgo } from "@/lib/relativeTime";
-import { fetchTickChartStatus } from "@/lib/tickchartStatus";
+import { fetchTickChartStatus, type TickChartStatus } from "@/lib/tickchartStatus";
 
 export function TrustBar() {
   return (
@@ -18,7 +20,8 @@ export function TrustBar() {
 
 function LiveDataStatus() {
   const { apiUp } = useConnectionGuard();
-  const [syncAt, setSyncAt] = useState<number | null>(null);
+  const feed = useLiveFeedQuotes();
+  const [status, setStatus] = useState<TickChartStatus | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -29,10 +32,9 @@ function LiveDataStatus() {
   useEffect(() => {
     let alive = true;
     const load = async () => {
-      const status = await fetchTickChartStatus();
-      if (!alive) return;
-      const stamp = status?.last_sync_at ? Date.parse(status.last_sync_at) : Number.NaN;
-      if (Number.isFinite(stamp)) setSyncAt(stamp);
+      const next = await fetchTickChartStatus();
+      if (!alive || !next) return;
+      setStatus(next);
     };
     void load();
     const timer = window.setInterval(() => {
@@ -47,7 +49,12 @@ function LiveDataStatus() {
   const tone = apiUp == null ? "checking" : apiUp ? "up" : "down";
   const dot = tone === "up" ? "var(--rizg-gain)" : tone === "down" ? "var(--rizg-loss)" : "#d4a017";
   const label = tone === "up" ? ar.apiStatusUp : tone === "down" ? ar.apiStatusDown : ar.apiStatusChecking;
-  const when = syncAt == null ? ar.lastUpdateWaiting : `${ar.lastUpdate}: ${formatRelativeAgo(now - syncAt)}`;
+  const update = freshestUpdate(status, feed);
+  const sessionDay = formatSessionDay(update?.sessionDay);
+  const when =
+    update == null
+      ? ar.lastUpdateWaiting
+      : `${ar.lastUpdate}: ${formatRelativeAgo(now - update.at)} · ${LAST_UPDATE_SOURCE_LABEL[update.source]}${sessionDay ? ` · جلسة ${sessionDay}` : ""}`;
 
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px]">

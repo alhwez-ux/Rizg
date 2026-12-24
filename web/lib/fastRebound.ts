@@ -91,6 +91,7 @@ function parseRow(raw: unknown): FastReboundRow | null {
   const stop = toFiniteNumber(row.stop);
   const target = toFiniteNumber(row.target);
   const inverted = entry != null && ((stop != null && !(stop < entry)) || (target != null && !(target > entry)));
+  const levels = inverted ? { entry: null, stop: null, target: null } : { entry, stop, target };
   return {
     symbol,
     name,
@@ -103,14 +104,24 @@ function parseRow(raw: unknown): FastReboundRow | null {
     rangeLabel: String(row.range_label ?? ""),
     readiness,
     readinessLabel: String(row.readiness_label ?? ""),
-    guidance,
-    entry: inverted ? null : entry,
-    stop: inverted ? null : stop,
-    target: inverted ? null : target,
+    guidance: guidance ?? derivedGuidance(readiness, levels, lastPrice),
+    ...levels,
     setupKey: String(row.setup_key ?? `${symbol}:none`),
     lastPrice,
     sessionOpen: toFiniteNumber(row.session_open),
   };
+}
+
+/** Fallback when the backend sends none. Volatile names top out at a cautious entry, never a safe one. */
+export function derivedGuidance(
+  readiness: FastReboundReadiness,
+  levels: { entry: number | null; stop: number | null; target: number | null },
+  price: number,
+): FastReboundGuidance {
+  if (levels.stop != null && price <= levels.stop) return "خروج حذر";
+  if (levels.target != null && price >= levels.target) return "خروج حذر";
+  if (readiness === "confirmed" && levels.entry != null) return "دخول حذر";
+  return "مراقبة";
 }
 
 function readinessOf(value: unknown): FastReboundReadiness {

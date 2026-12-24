@@ -148,6 +148,10 @@ class TickChartStatusResponse(BaseModel):
     last_file: str | None = None
     last_ingested: int = 0
     last_sync_at: str | None = None
+    last_sync_source: str | None = None
+    history_source: str | None = None
+    history_day: str | None = None
+    history_fallback_at: str | None = None
     quote_mode: str = "waiting"
     last_quotes: int = 0
     price_source: str = "TickChart"

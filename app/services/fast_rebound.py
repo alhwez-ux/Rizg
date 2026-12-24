@@ -24,6 +24,7 @@ from app.services.shariah import (
     sector_for,
 )
 from app.services.tasi_clock import now_riyadh
+from app.services.tick_grid import tick_below, tick_round
 
 LOOKBACK = 60
 MIN_BARS = 12
@@ -318,6 +319,11 @@ def _readiness(
             state, score, label = "confirmed", 100, str(confirmed.get("badge") or CONFIRM_BADGE)
             if setup == "none":
                 setup = "rebound"
+
+    if state == "confirmed" and entry is None and price > 0:
+        entry = tick_round(price)
+        if stop is None and isinstance(pivot, (int, float)) and 0 < float(pivot) < entry:
+            stop = tick_below(float(pivot))
 
     return {
         "state": state,

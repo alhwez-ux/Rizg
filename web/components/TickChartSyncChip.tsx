@@ -20,6 +20,7 @@ import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { tasiSessionPhase } from "@/lib/tasiClock";
 import { stocksPayloadFresh } from "@/lib/tasiQuoteSource";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { freshestUpdate, LAST_UPDATE_SOURCE_LABEL } from "@/lib/lastUpdate";
 
 type RankNote = { symbol: string; category: string | null; grade: ReturnType<typeof financialGrade> } | null;
 
@@ -207,7 +208,7 @@ export function TickChartSyncProvider({
       const next = await fetchTickChartStatus();
       if (next) setStatus(next);
       setLinkLate(false);
-      setLastSyncAt(pulled.last_sync_at || next?.last_sync_at || new Date().toISOString());
+      setLastSyncAt(pulled.last_sync_at || next?.last_sync_at || null);
       setMessage(pulled.count > 0 ? `${ar.tickchartRefreshed} (${pulled.count})` : ar.tickchartRefreshed);
     } catch (err) {
       setLinkLate(true);
@@ -336,12 +337,17 @@ export function TickChartSyncStatus({
       <TasiSchedulerChip />
     </div>
   );
+  const update = freshestUpdate(
+    status ? { ...status, last_sync_at: newerStamp(lastSyncAt, status.last_sync_at) } : lastSyncAt ? ({ last_sync_at: lastSyncAt } as TickChartStatus) : null,
+    bridge,
+  );
   const stampBody = (
     <p className="whitespace-nowrap text-center text-[11px] leading-5 text-zinc-500">
       {ar.tickchartLastSync}
       <span dir="ltr" className="ms-2 font-mono text-zinc-300">
-        {formatSyncTime(lastSyncAt || status?.last_sync_at)}
+        {formatSyncTime(update ? new Date(update.at).toISOString() : null)}
       </span>
+      {update ? <span className="ms-1 text-zinc-500">· {LAST_UPDATE_SOURCE_LABEL[update.source]}</span> : null}
     </p>
   );
 
@@ -511,6 +517,14 @@ export function TickChartSyncChip({
 }
 
 export default TickChartSyncChip;
+
+function newerStamp(a: string | null | undefined, b: string | null | undefined): string | null {
+  const left = a ? Date.parse(a) : Number.NaN;
+  const right = b ? Date.parse(b) : Number.NaN;
+  if (!Number.isFinite(left)) return Number.isFinite(right) ? (b as string) : null;
+  if (!Number.isFinite(right)) return a as string;
+  return left >= right ? (a as string) : (b as string);
+}
 
 function formatSyncTime(value: string | null | undefined): string {
   if (!value) return ar.tickchartLastSyncNever;

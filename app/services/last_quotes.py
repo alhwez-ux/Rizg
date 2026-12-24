@@ -15,6 +15,7 @@ _DEFAULT_PATH = Path("data/tickchart_last_quotes.json")
 _BUNDLED_TAPE = Path(__file__).resolve().parents[1] / "data" / "tasi_close_tape.json"
 _HISTORY_LIMIT = 90
 TICKERCHART_SOURCE = "tickerchart"
+YAHOO_SOURCE = "yahoo"
 
 
 class LastQuoteBook:
@@ -325,8 +326,8 @@ class LastQuoteBook:
                     value = _positive(item.get(key))
                     if value is not None:
                         stored[key] = round(value, 2)
-                if item.get("source") == TICKERCHART_SOURCE:
-                    stored["source"] = TICKERCHART_SOURCE
+                if item.get("source") in {TICKERCHART_SOURCE, YAHOO_SOURCE}:
+                    stored["source"] = item["source"]
                 grouped.setdefault(ticker, []).append(stored)
             for ticker, incoming in grouped.items():
                 current = {

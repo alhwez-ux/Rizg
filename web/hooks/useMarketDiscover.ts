@@ -6,8 +6,9 @@ import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { apiFetch } from "@/lib/api";
 import {
   DISCOVER_STORAGE_KEY,
-  discoverActiveSlot,
+  discoverCaptureSlot,
   discoverScanMatchesDay,
+  discoverSlotStartMs,
   discoverCloseCapture,
   discoverSessionDay,
   discoverSessionLive,
@@ -29,6 +30,7 @@ import type { ShariahFilter } from "@/lib/shariah";
 import { tasiSessionPhase } from "@/lib/tasiClock";
 
 const OPEN_POLL_MS = 12_000;
+const SLOT_SETTLE_MS = 45_000;
 
 function marketRow(raw: Record<string, unknown>): ScreenerRow {
   const signal = String(raw.signal ?? "");
@@ -66,10 +68,11 @@ function withSessionTurnover(rows: ScreenerRow[], payload: unknown): ScreenerRow
   });
 }
 
-/** Market tape first, then the lighter quote strip, then the short screener list. */
-async function loadDiscoverRows(): Promise<ScreenerRow[]> {
+/** Market tape first, then the lighter quote strip, then the short screener list. Each slot gets its own URL. */
+async function loadDiscoverRows(slotTag: string): Promise<ScreenerRow[]> {
   for (const path of ["/api/v1/tickchart/market", "/api/v1/tickchart/tape", "/api/v1/screener"]) {
-    const response = await apiFetch(path, { timeoutMs: 20_000 });
+    const bust = `slot=${encodeURIComponent(slotTag)}&_=${Date.now()}`;
+    const response = await apiFetch(`${path}?${bust}`, { timeoutMs: 20_000, cache: "no-store" });
     if (!response.ok) continue;
     const payload = (await response.json().catch(() => null)) as { data?: unknown; radar?: unknown; watchlist?: unknown } | null;
     const rows = withSessionTurnover(rowsFromPayload(payload), payload);
@@ -126,9 +129,9 @@ function slotSettled(day: string, slot: string, filter: ShariahFilter, live: boo
   return saved == null || saved === filter;
 }
 
-/** The slot that should be on screen. After the close this is 15:30, so an empty book can still be filled. */
+/** The slot being captured: a half-hour mark 09:30–15:30, then one post-close read on trading days. */
 function fillSlot(moment: Date): string | null {
-  return discoverActiveSlot(moment) ?? (discoverSlotIndicator(moment).pinned ? discoverSlotIndicator(moment).lastSlot : null);
+  return discoverCaptureSlot(moment);
 }
 
 function slotKeys(day: string): string[] {
@@ -205,8 +208,10 @@ export function useMarketDiscover(
     let alive = true;
     const load = async () => {
       if (!alive || slotSettled(day, slot, filter, live, pinned)) return;
+      // Let the backend book roll past the boundary so the slot is not frozen on the previous read.
+      if (Date.now() - discoverSlotStartMs(new Date(), slot) < SLOT_SETTLE_MS) return;
       try {
-        const rows = await loadDiscoverRows();
+        const rows = await loadDiscoverRows(`${day}T${slot}`);
         if (!alive || !rows.length || slotSettled(day, slot, filter, live, pinned)) return;
         setScreenerSlot(slot);
         setScreener(rows);

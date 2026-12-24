@@ -85,8 +85,28 @@ const DISCOVER_NAME_FALLBACK: Record<string, string> = {
   "1325": "حديد وطني",
 };
 
+/** One post-close capture after the 15:30 mark, kept beside the half-hour slots. */
+export const DISCOVER_CLOSE_SLOT = "close";
+const DISCOVER_CLOSE_MINUTES = DISCOVER_LAST_MINUTES + 1;
+
 export function isDiscoverSlot(slot: string): boolean {
-  return DISCOVER_SLOTS.has(slot);
+  return DISCOVER_SLOTS.has(slot) || slot === DISCOVER_CLOSE_SLOT;
+}
+
+/** Slot to capture now: each half-hour mark 09:30–15:30, then the post-close slot. Null otherwise. */
+export function discoverCaptureSlot(moment: Date = new Date()): string | null {
+  const active = discoverActiveSlot(moment);
+  if (active) return active;
+  if (!tradingWeekday(moment)) return null;
+  return riyadhMinutes(moment) > DISCOVER_LAST_MINUTES ? DISCOVER_CLOSE_SLOT : null;
+}
+
+/** Epoch ms when a slot opened on the moment's Riyadh day. */
+export function discoverSlotStartMs(moment: Date, slot: string): number {
+  const riyadh = nowRiyadh(moment);
+  const minutes = slot === DISCOVER_CLOSE_SLOT ? DISCOVER_CLOSE_MINUTES : Number(slot.slice(0, 2)) * 60 + Number(slot.slice(3, 5));
+  const midnight = Date.UTC(riyadh.getUTCFullYear(), riyadh.getUTCMonth(), riyadh.getUTCDate());
+  return midnight + minutes * 60_000 - (riyadh.getTime() - moment.getTime());
 }
 
 function riyadhMinutes(moment: Date): number {

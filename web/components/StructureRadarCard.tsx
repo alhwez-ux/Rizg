@@ -18,6 +18,7 @@ import { liveStockQuote, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote
 import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate, type QuoteGate } from "@/lib/quoteGate";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
+import { isPostCloseSession, nowRiyadh } from "@/lib/tasiClock";
 
 export type StructureChip = "all" | "agree2" | "bullish" | "ready" | "quiet";
 
@@ -81,6 +82,21 @@ function fmt(value: number | null | undefined): string {
   return value != null && Number.isFinite(value) ? value.toFixed(2) : "—";
 }
 
+/** Alert de-duplication, not quote quality: one deduped toast must not hold a symbol out of جاهز. */
+const ALERT_DEDUPE_REASONS = new Set(["DUPLICATE", "COOLDOWN"]);
+const CLOSE_PRINT_MINUTES = 15 * 60 + 20;
+
+/** After 15:30, the bridge's last print of today's session is the final close, not a stale quote. */
+function finalClosePrint(receivedAt: string | null, now = new Date()): boolean {
+  if (!receivedAt || !isPostCloseSession(now)) return false;
+  const at = Date.parse(receivedAt);
+  if (!Number.isFinite(at)) return false;
+  const printed = nowRiyadh(new Date(at));
+  const today = nowRiyadh(now);
+  const sameDay = printed.toISOString().slice(0, 10) === today.toISOString().slice(0, 10);
+  return sameDay && printed.getUTCHours() * 60 + printed.getUTCMinutes() >= CLOSE_PRINT_MINUTES;
+}
+
 function buildRow(
   symbol: string,
   fvg: FvgRow | null,
@@ -91,12 +107,13 @@ function buildRow(
   const setup = amd ?? fvg;
   const bullish = bos ? bos.direction === "bullish" : setup != null;
   const quote = liveStockQuote(feed.stocks, symbol);
+  const local = lastSuppressedReason(symbol);
   const gate = symbolQuoteGate({
     bridge: quote,
-    bridgeLive: feed.live,
+    bridgeLive: feed.live || finalClosePrint(feed.receivedAt),
     receivedAt: feed.receivedAt,
     server: amd?.quoteGate ?? fvg?.quoteGate ?? bos?.quoteGate ?? null,
-    localReason: lastSuppressedReason(symbol),
+    localReason: local && !ALERT_DEDUPE_REASONS.has(local) ? local : null,
   });
   const entryStatus = amd?.status === "entry" || fvg?.status === "entry";
   const count = Number(fvg != null) + Number(bos != null) + Number(amd != null);

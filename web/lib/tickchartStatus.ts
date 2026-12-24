@@ -16,6 +16,10 @@ export interface TickChartStatus {
   last_file: string | null;
   last_ingested: number;
   last_sync_at: string | null;
+  last_sync_source?: "TickChart" | "Yahoo" | string | null;
+  history_source?: "tickerchart" | "yahoo" | string | null;
+  history_day?: string | null;
+  history_fallback_at?: string | null;
   source: string;
   quote_mode?: "live" | "last_close" | "waiting" | string;
   quotes_fresh?: boolean;
@@ -127,7 +131,7 @@ async function pullSessionTape(): Promise<SessionRefreshResult> {
     quote_mode: payload?.quote_mode,
     live: payload?.live,
     last_close: payload?.last_close,
-    last_sync_at: payload?.last_sync_at ?? new Date().toISOString(),
+    last_sync_at: payload?.last_sync_at ?? null,
   };
 }
 

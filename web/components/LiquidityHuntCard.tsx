@@ -216,7 +216,15 @@ function HuntRowView({
               : `inline-block max-w-full rounded border px-0.5 font-mono font-black tabular-nums ${entryPriceClass}`
           }
         >
-          {row.entry == null ? "—" : formatPrice(row.entry)}
+          {row.entry != null ? (
+            formatPrice(row.entry)
+          ) : row.trigger != null ? (
+            <span data-hunt-trigger title="إغلاق فوق هذا السعر يؤكد كسر الهيكل" className="text-amber-200/80">
+              ≥ {formatPrice(row.trigger)}
+            </span>
+          ) : (
+            "—"
+          )}
         </span>
       </td>
       <td className={`${NUM} text-sky-100`} dir="ltr">
