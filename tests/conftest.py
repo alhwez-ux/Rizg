@@ -23,6 +23,49 @@ def _isolate_sahm_quota() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _isolate_data_files(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stores built without an explicit path must never write into this machine's data/ folder."""
+
+    from app.services import (
+        analyst_consensus,
+        daily_opportunities,
+        entry_snapshot_store,
+        expected_calibration,
+        expected_ratio_store,
+        followed,
+        last_quotes,
+        ranking_store,
+        session_epoch,
+        under_watch,
+        watchlist,
+    )
+
+    root = tmp_path_factory.mktemp("data")
+    for module in (
+        entry_snapshot_store,
+        expected_calibration,
+        expected_ratio_store,
+        followed,
+        last_quotes,
+        ranking_store,
+        session_epoch,
+        under_watch,
+        watchlist,
+    ):
+        monkeypatch.setattr(module, "_DEFAULT_PATH", root / module._DEFAULT_PATH.name)
+    monkeypatch.setattr(
+        daily_opportunities,
+        "_DEFAULT_STORE",
+        entry_snapshot_store.EntrySnapshotStore(root / "intraday_entry_snapshots.json"),
+    )
+    monkeypatch.setattr(
+        analyst_consensus,
+        "_STORE",
+        entry_snapshot_store.EntrySnapshotStore(root / "analyst_entry_snapshots.json"),
+    )
+
+
+@pytest.fixture(autouse=True)
 def _instant_live_signals() -> Iterator[None]:
     """Unit tests of raw tape rules should not wait on the live confirmation latch."""
 

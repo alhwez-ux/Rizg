@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +22,7 @@ from app.services.shariah import (
 )
 from app.services.signals import is_valid_long_plan, long_trade_levels
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
+from app.services.tick_grid import tick_below, tick_ceil, tick_floor, tick_round
 
 SCAN_MODE = "intraday"
 MIN_REWARD = Decimal("1.5")
@@ -296,6 +297,10 @@ def _rebound_score(row: dict[str, Any], setup: str) -> float:
     return 50.0
 
 
+def _grid(snap: Any, value: Decimal) -> Decimal:
+    return Decimal(str(snap(float(value))))
+
+
 def _ensure_two_r(entry: Any, target: Any, stop: Any) -> tuple[float, float, float, float] | None:
     """Keep the locked entry and stop. Extend the target until reward is at least 1:1.5.
 
@@ -309,6 +314,11 @@ def _ensure_two_r(entry: Any, target: Any, stop: Any) -> tuple[float, float, flo
     target_price = _money(target, ROUND_HALF_UP)
     if price is None or stop_price is None or target_price is None:
         return None
+    price = _grid(tick_round, price)
+    stop_price = _grid(tick_floor, stop_price)
+    if stop_price >= price:
+        stop_price = _grid(tick_below, price)
+    target_price = _grid(tick_floor, target_price)
     if not (target_price > price > stop_price > 0):
         return None
     risk = price - stop_price
@@ -316,7 +326,7 @@ def _ensure_two_r(entry: Any, target: Any, stop: Any) -> tuple[float, float, flo
         return None
     ratio = (target_price - price) / risk
     if ratio < MIN_REWARD:
-        target_price = (price + MIN_REWARD * risk).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+        target_price = _grid(tick_ceil, price + MIN_REWARD * risk)
         ratio = (target_price - price) / risk
     if ratio < MIN_REWARD or not (target_price > price > stop_price > 0):
         return None

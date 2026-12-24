@@ -14,6 +14,7 @@ from typing import Any
 from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, is_unlisted_symbol, sector_for
 from app.services.tasi_clock import now_riyadh
+from app.services.tick_grid import tick_below, tick_floor
 
 LOOKBACK = 48
 MIN_BARS = 9
@@ -22,7 +23,6 @@ RECENT = 8
 MAX_SWEEP = 0.045
 REJECTION = 0.45
 CUSHION = 0.0015
-STOP_TICK = 0.01
 RR_MULTIPLE = 2.0
 MIN_REWARD_R = 0.10
 MAX_ROWS = 24
@@ -197,7 +197,7 @@ def evaluate_liquidity_hunt(history: Any, *, live_price: float | None = None) ->
     structure = float(chosen["structure"])
     bos_at = chosen["bos_at"]
     price = _positive(live_price) or bars[-1]["close"]
-    stop = _px(sweep - STOP_TICK)
+    stop = tick_below(sweep)
     held = bos_at is not None and not _lost(bars[-1]["close"], structure)
     status = "entry" if held else "watch"
     anchor = bars[int(bos_at)]["close"] if held and bos_at is not None else price
@@ -211,6 +211,7 @@ def evaluate_liquidity_hunt(history: Any, *, live_price: float | None = None) ->
         confirmed=held,
         bos_at=int(bos_at) if bos_at is not None else None,
     )
+    target = tick_floor(target)
     if target <= anchor and not (price >= target):
         return None
     stop_hit = price <= stop
@@ -231,7 +232,7 @@ def evaluate_liquidity_hunt(history: Any, *, live_price: float | None = None) ->
         "structure": _px(structure),
         "entry": _px(bars[int(bos_at)]["close"]) if held and bos_at is not None else None,
         "stop": stop,
-        "target": _px(target),
+        "target": target,
         "target_kind": kind,
         "target_hit": target_hit,
         "stop_hit": stop_hit,

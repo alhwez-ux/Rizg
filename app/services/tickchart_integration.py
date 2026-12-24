@@ -2389,9 +2389,28 @@ class TickChartFeed:
         if not bars:
             return 0
         applied = self.import_close_history(bars)
+        applied += self._fill_history_from_cache()
         self._daily_atr_memo.clear()
         logger.info("TickerChart daily history: %s bars applied from %s rows", applied, len(bars))
         return applied
+
+    def _fill_history_from_cache(self) -> int:
+        """Sessions after the last FlatFiles bar come from the on-disk daily cache; TickerChart bars stay."""
+
+        book_path = getattr(self._quotes, "_path", None)
+        if book_path is None:
+            return 0
+        rows: list[dict[str, Any]] = []
+        for path in (Path(book_path).parent / "ohlc_cache").glob("*.json"):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            symbol = str(payload.get("symbol") or path.stem).strip().upper() if isinstance(payload, dict) else ""
+            for bar in (payload.get("bars") or []) if symbol else []:
+                if isinstance(bar, dict):
+                    rows.append({**bar, "symbol": symbol})
+        return self.import_close_history(rows) if rows else 0
 
     async def _hydrate_close_history(self) -> None:
         try:

@@ -16,7 +16,7 @@ from app.models.schemas import (
     DividendsResponse,
 )
 from app.services.ranking_store import RankingStore
-from app.services.shariah import company_name_for, is_prohibited
+from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, is_unlisted_symbol
 from app.services.sector_rotation import SAMPLE_SECTOR_TAPE, SectorRotationEngine, companies_for_sector
 from app.services.signals import keep_long_recommendations
 from app.services.session_history import overlay_session_closes
@@ -229,6 +229,10 @@ async def run_tadawul_daily_sync(_request: Request) -> SchedulerRunResponse:
     )
 
 
+def _excluded(symbol: str, name: object = None) -> bool:
+    return is_prohibited(symbol) or is_unlisted_symbol(symbol) or is_debt_instrument(symbol, str(name or "") or None)
+
+
 async def _live_rankings_response(request: Request) -> RankingMatrixResponse:
     await warm_public_quotes(getattr(request.app.state, "tickchart", None))
     store = _ranking_store(request)
@@ -237,7 +241,7 @@ async def _live_rankings_response(request: Request) -> RankingMatrixResponse:
     rows: list[dict] = []
     for row in cached:
         symbol = str(row.get("symbol") or "").upper()
-        if not symbol or is_prohibited(symbol):
+        if not symbol or _excluded(symbol, row.get("name")):
             continue
         live = tape.get(symbol) or {}
         merged = dict(row)
@@ -258,7 +262,7 @@ async def _live_rankings_response(request: Request) -> RankingMatrixResponse:
                 "category": "تكرتشارت لحظي",
             }
             for item in tape.values()
-            if not is_prohibited(str(item.get("symbol") or ""))
+            if not _excluded(str(item.get("symbol") or ""), item.get("name"))
         ]
     tickerchart_priced = {
         str(symbol).strip().upper() for symbol, item in tape.items() if (item or {}).get("last_price") is not None

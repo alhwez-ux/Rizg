@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -14,6 +14,7 @@ from app.services.institutional_strategy import reward_ratio
 from app.services.shariah import classified_status, company_name_for, is_prohibited, is_pure, sector_for, shariah_label
 from app.services.signals import is_valid_long_plan
 from app.services.tasi_clock import now_riyadh
+from app.services.tick_grid import tick_below, tick_ceil, tick_floor, tick_round
 
 _BOOK_PATH = Path(__file__).resolve().parents[1] / "data" / "analyst_consensus.json"
 _HINT = (
@@ -53,13 +54,13 @@ def scale_long_plan(
     reward_pct = (template_target_price - base) / base
     if risk_pct <= 0 or reward_pct <= 0:
         return None
-    entry = live.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    stop = (entry * (Decimal("1") - risk_pct)).quantize(Decimal("0.01"), rounding=ROUND_FLOOR)
-    target = (entry * (Decimal("1") + reward_pct)).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+    entry = Decimal(str(tick_round(float(live))))
+    stop = Decimal(str(tick_floor(float(entry * (Decimal("1") - risk_pct)))))
+    target = Decimal(str(tick_ceil(float(entry * (Decimal("1") + reward_pct)))))
     if stop >= entry:
-        stop = entry - Decimal("0.01")
+        stop = Decimal(str(tick_below(float(entry))))
     if target <= entry:
-        target = entry + Decimal("0.01")
+        target = Decimal(str(tick_ceil(float(entry) * 1.0001)))
     if not is_valid_long_plan(entry, target, stop):
         return None
     return entry, target, stop
@@ -471,9 +472,9 @@ def _publish(
         )
         if locked is None:
             return None
-        entry = Decimal(str(locked["entry_price"]))
-        target = Decimal(str(locked["target_price"]))
-        stop = Decimal(str(locked["stop_loss"]))
+        entry = Decimal(str(tick_round(float(locked["entry_price"]))))
+        target = Decimal(str(tick_ceil(float(locked["target_price"]))))
+        stop = Decimal(str(tick_floor(float(locked["stop_loss"]))))
         locked_at = locked.get("triggered_at")
     if not is_valid_long_plan(entry, target, stop):
         return None

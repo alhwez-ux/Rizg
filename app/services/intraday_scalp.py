@@ -16,6 +16,7 @@ from typing import Any
 from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import classified_status, company_name_for, is_prohibited, is_pure, sector_for, shariah_label
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
+from app.services.tick_grid import tick_floor
 
 RANGE_WEIGHT = 0.35
 VOLUME_WEIGHT = 0.30
@@ -221,8 +222,8 @@ def score_snapshot(snapshot: dict[str, Any], *, moment: datetime | None = None, 
         return None
     entry = _money(price)
     risk = threshold
-    target = _money(entry + risk * 1.3)
-    stop = _money(entry - risk)
+    target = tick_floor(entry + risk * 1.3)
+    stop = tick_floor(entry - risk)
     if not (target > entry > stop > 0):
         return None
     hist_pct = _positive(snapshot.get("hist_range_pct"))

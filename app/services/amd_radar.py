@@ -12,6 +12,7 @@ from typing import Any
 from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, is_unlisted_symbol, sector_for
 from app.services.tasi_clock import now_riyadh
+from app.services.tick_grid import tick_below, tick_floor
 
 LOOKBACK = 48
 MIN_BARS = 13
@@ -24,7 +25,6 @@ REJECTION = 0.55
 BMS_SPAN = 6
 FVG_SPAN = 2
 ACTIVE_SPAN = 8
-STOP_TICK = 0.01
 RR_MULTIPLE = 2.0
 MAX_ROWS = 24
 
@@ -255,11 +255,12 @@ def evaluate_amd(history: Any, *, live_price: float | None = None) -> dict[str, 
     gap_index = int(setup["fvg_index"])
     confirmed = _confirmed(bars, gap_index, bottom, top)
     reversal_low = confirmed[1]["low"] if confirmed else bars[-1]["low"]
-    stop = _px(min(float(setup["sweep"]), reversal_low) - STOP_TICK)
+    stop = tick_below(min(float(setup["sweep"]), reversal_low))
     anchor = _px(confirmed[1]["close"]) if confirmed else price
     if stop >= anchor:
         return None
     target, kind = _target(bars, {**setup, "stop": stop}, anchor)
+    target = None if target is None else tick_floor(target)
     if target is None or target <= anchor:
         return None
     last = bars[-1]
@@ -283,7 +284,7 @@ def evaluate_amd(history: Any, *, live_price: float | None = None) -> dict[str, 
         "fvg_high": _px(top),
         "entry": _px(confirmed[1]["close"]) if confirmed and not breached else None,
         "stop": stop,
-        "target": _px(target),
+        "target": target,
         "target_kind": kind,
         "rr": rr,
         "last_price": _px(price),

@@ -15,13 +15,13 @@ from typing import Any
 from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, is_unlisted_symbol, sector_for
 from app.services.tasi_clock import now_riyadh
+from app.services.tick_grid import tick_below, tick_floor
 
 LOOKBACK = 40
 MIN_BARS = 12
 MIN_DIP = 0.04
 MAX_DIP = 0.35
 RECENT = 6
-STOP_TICK = 0.01
 MAX_ROWS = 24
 KIND_RANK = {"bos": 0, "sweep": 1, "fvg": 2, "support": 3}
 
@@ -167,6 +167,7 @@ def _targets(bars: list[dict[str, float]], entry: float, stop: float, peak: floa
         target2 = levels[-1] if levels[-1] > target1 else levels[1]
         if target2 <= target1:
             target2 = _px(target1 + risk)
+    target1, target2 = tick_floor(target1), tick_floor(target2)
     if not (stop < entry < target1 < target2):
         return None
     return target1, target2
@@ -234,7 +235,7 @@ def _bos_plan(bars: list[dict[str, float]], peak: float, peak_at: int) -> dict[s
             local_dip = min(bar["low"] for bar in window)
             if (peak - local_dip) / peak < MIN_DIP or local_dip >= high:
                 continue
-            stop = _px(local_dip - STOP_TICK)
+            stop = tick_below(local_dip)
             if stop >= close:
                 continue
             return {"kind": "bos", "status": "entry", "entry": close, "stop": stop}
@@ -256,7 +257,7 @@ def _sweep_plan(bars: list[dict[str, float]], peak: float, peak_at: int) -> dict
                 continue
             if (peak - min(level, bar["low"])) / peak < MIN_DIP:
                 continue
-            stop = _px(bar["low"] - STOP_TICK)
+            stop = tick_below(bar["low"])
             if stop >= bar["close"]:
                 continue
             return {"kind": "sweep", "status": "entry", "entry": bar["close"], "stop": stop}
@@ -290,7 +291,7 @@ def _fvg_plan(bars: list[dict[str, float]], peak_at: int, dip_at: int, dip: floa
         status = "near"
     else:
         return None
-    stop = _px(min(dip, candle["low"]) - STOP_TICK)
+    stop = tick_below(min(dip, candle["low"]))
     if stop >= entry:
         return None
     return {"kind": "fvg", "status": status, "entry": entry, "stop": stop}
@@ -311,7 +312,7 @@ def _support_plan(bars: list[dict[str, float]], peak: float, peak_at: int) -> di
         tagged = level * 0.992 <= last["low"] <= level * 1.008 and last["close"] > level
         if not tagged:
             continue
-        stop = _px(min(last["low"], level) - STOP_TICK)
+        stop = tick_below(min(last["low"], level))
         if stop >= last["close"]:
             continue
         return {"kind": "support", "status": "entry", "entry": last["close"], "stop": stop}

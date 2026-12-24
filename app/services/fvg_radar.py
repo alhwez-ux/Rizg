@@ -11,11 +11,11 @@ from typing import Any
 from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, is_unlisted_symbol, sector_for
 from app.services.tasi_clock import now_riyadh
+from app.services.tick_grid import tick_below
 
 LOOKBACK = 40
 MIN_BARS = 8
 SWING = 1
-STOP_TICK = 0.01
 BODY_MULT = 1.1
 PREV_BODY_SHARE = 0.35
 ENGULF_BODY_SHARE = 0.55
@@ -193,7 +193,7 @@ def next_liquidity(bars: list[dict[str, float]], anchor: int, above: float) -> t
 
 
 def _stop_under(low: float) -> float:
-    return _px(low - STOP_TICK)
+    return tick_below(low)
 
 
 def _reading(

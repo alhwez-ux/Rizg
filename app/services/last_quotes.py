@@ -137,6 +137,9 @@ class LastQuoteBook:
                     row["volume"] = previous["volume"]
                 _fit_session_range(row, previous, number, new_session=new_session)
                 self._quotes[ticker] = row
+                applied += 1
+                if not dated:
+                    continue
                 bars = list(self._history.get(ticker) or [])
                 if bars and str(bars[-1].get("date")) == day:
                     bars[-1]["close"] = number
@@ -152,7 +155,6 @@ class LastQuoteBook:
                         if value is not None:
                             bars[-1][key] = value
                 self._history[ticker] = bars[-_HISTORY_LIMIT:]
-                applied += 1
             if applied:
                 self._dirty = True
                 if persist:
@@ -318,11 +320,11 @@ class LastQuoteBook:
                 if keep_today and day >= today:
                     continue
                 volume = _positive(item.get("volume") or item.get("session_volume")) or 0.0
-                stored = {"date": day, "close": close, "volume": volume}
+                stored = {"date": day, "close": round(close, 2), "volume": round(volume)}
                 for key in ("open", "high", "low"):
                     value = _positive(item.get(key))
                     if value is not None:
-                        stored[key] = value
+                        stored[key] = round(value, 2)
                 if item.get("source") == TICKERCHART_SOURCE:
                     stored["source"] = TICKERCHART_SOURCE
                 grouped.setdefault(ticker, []).append(stored)
