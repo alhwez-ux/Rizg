@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { ar } from "@/lib/ar";
 import { VISIBILITY_GROUPS, type VisibilityKey, type VisibilityMap } from "@/lib/dashboardVisibility";
@@ -19,6 +19,15 @@ export function DashboardControlPanel({
   trailing?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
   return (
     <div className="flex items-center justify-center">
@@ -43,10 +52,12 @@ export function DashboardControlPanel({
             <p className="text-xs text-zinc-400">{ar.controlPanelHint}</p>
             <button
               type="button"
-              onClick={onReset}
-              className="rounded-full border border-zinc-700 px-3 py-1 text-xs font-semibold text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"
+              onClick={() => setOpen(false)}
+              aria-label={ar.controlPanelClose}
+              title={ar.controlPanelClose}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-700 text-lg leading-none text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"
             >
-              {ar.controlPanelReset}
+              ×
             </button>
           </div>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -80,6 +91,22 @@ export function DashboardControlPanel({
                 </ul>
               </fieldset>
             ))}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onReset}
+              className="rounded-full border border-zinc-700 px-3 py-1 text-xs font-semibold text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"
+            >
+              {ar.controlPanelReset}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="rounded-full border border-sky-500/40 bg-sky-500/15 px-4 py-1 text-xs font-semibold text-sky-100 hover:bg-sky-500/25"
+            >
+              إغلاق
+            </button>
           </div>
         </div>
         </div>
