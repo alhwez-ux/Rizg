@@ -221,6 +221,7 @@ export function LiquidityRadarCard({
               volumeRatio: report.volume_ratio,
               buyRatio: report.buy_ratio,
               netFlow: report.net_flow,
+              changePercent: report.change_percent,
             }
           : null,
       ),

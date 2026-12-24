@@ -1,5 +1,6 @@
 import type { AmdRow } from "@/lib/amdRadar";
 import type { BosRow } from "@/lib/bosQuality";
+import { priceChasedEntry } from "@/lib/entryReadyGate";
 import type { FvgRow } from "@/lib/fvgRadar";
 import { isFundName } from "@/lib/purification";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol } from "@/lib/shariah";
@@ -109,7 +110,7 @@ export function strategyEntryBuy(row: Pick<StrategyRow, "symbol" | "name" | "ent
 export function strategyPriceTone(row: Pick<StrategyRow, "price" | "entry" | "target1">): "entry" | "sell" | null {
   if (!(row.price > 0) || !(row.entry > 0)) return null;
   if (row.target1 > 0 && row.price >= row.target1) return "sell";
-  return row.price >= row.entry ? "entry" : null;
+  return row.price >= row.entry && !priceChasedEntry(row.price, row.entry) ? "entry" : null;
 }
 
 export function buildStrategyRows(sources: StrategySources): StrategyRow[] {

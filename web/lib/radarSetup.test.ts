@@ -28,10 +28,10 @@ const confirmed = advanceRadarSetup(poke, { lastPrice: 50.55 }, day);
 assert.ok(confirmed);
 assert.equal(confirmed.status, "active");
 assert.equal(confirmed.entry, 50.55);
-assert.equal(confirmed.exit, 50.14);
+assert.equal(confirmed.exit, 50.1);
 assert.ok(confirmed.exit > born.exit);
-assert.equal(confirmed.nextResistance, 50.96);
-assert.equal(confirmed.second, 51.37);
+assert.equal(confirmed.nextResistance, 51);
+assert.equal(confirmed.second, 51.45);
 assert.equal(confirmed.probes, 0);
 
 const withVolume = advanceRadarSetup(born, { lastPrice: 50.5, volumeRatio: 1.3 }, day);

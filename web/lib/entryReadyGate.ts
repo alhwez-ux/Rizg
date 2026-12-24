@@ -5,10 +5,13 @@ import { rsi, RSI_PERIOD } from "@/lib/wadaaniStructure";
 
 /** Tight slip under the published entry. The entry, stop, and targets stay unchanged. */
 export const ENTRY_SLIPPAGE = 0.002;
+/** Above this run over the entry the published risk/reward no longer holds, so the row is not ready. */
+export const ENTRY_CHASE = 0.05;
 
 export const GATE_SOURCE = "تأخر المصدر";
 export const GATE_MISSING_ROW = "صف ناقص";
 export const GATE_BELOW_ENTRY = "السعر دون الدخول";
+export const GATE_CHASED = "السعر ابتعد عن الدخول";
 export const GATE_UNDER_STOP = "تحت الوقف";
 export const GATE_LIQUIDITY = "السيولة غير مؤكدة";
 export const GATE_BELOW_AVERAGE = "السيولة دون متوسط السهم";
@@ -57,7 +60,11 @@ export interface ReadyGateResult {
 
 export function livePriceAtEntry(livePrice: number, entry: number): boolean {
   if (!(livePrice > 0) || !(entry > 0)) return false;
-  return livePrice + 1e-9 >= entry * (1 - ENTRY_SLIPPAGE);
+  return livePrice + 1e-9 >= entry * (1 - ENTRY_SLIPPAGE) && !priceChasedEntry(livePrice, entry);
+}
+
+export function priceChasedEntry(livePrice: number, entry: number): boolean {
+  return livePrice > 0 && entry > 0 && livePrice > entry * (1 + ENTRY_CHASE) + 1e-9;
 }
 
 export function bullishStructure(confirm: string): boolean {
@@ -190,7 +197,8 @@ export function evaluateReadyGate(
     reasons.push(GATE_UNDER_STOP);
     return { ok: false, invalidated: true, livePrice, reasons, estimate: false };
   }
-  if (!livePriceAtEntry(livePrice, row.entry)) reasons.push(GATE_BELOW_ENTRY);
+  if (priceChasedEntry(livePrice, row.entry)) reasons.push(GATE_CHASED);
+  else if (!livePriceAtEntry(livePrice, row.entry)) reasons.push(GATE_BELOW_ENTRY);
 
   const momentum = book?.rsi.get(row.symbol) ?? null;
   const liquidityGate = evaluateLiquidityGate({

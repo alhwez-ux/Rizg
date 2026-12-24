@@ -87,6 +87,10 @@ function parseRow(raw: unknown): FastReboundRow | null {
   const readiness = readinessOf(row.readiness);
   const status = row.shariah_status === "PURE" || row.shariah_status === "MIXED" ? row.shariah_status : null;
   const guidance = GUIDANCE.has(String(row.guidance ?? "")) ? (String(row.guidance) as FastReboundGuidance) : null;
+  const entry = toFiniteNumber(row.entry);
+  const stop = toFiniteNumber(row.stop);
+  const target = toFiniteNumber(row.target);
+  const inverted = entry != null && ((stop != null && !(stop < entry)) || (target != null && !(target > entry)));
   return {
     symbol,
     name,
@@ -100,9 +104,9 @@ function parseRow(raw: unknown): FastReboundRow | null {
     readiness,
     readinessLabel: String(row.readiness_label ?? ""),
     guidance,
-    entry: toFiniteNumber(row.entry),
-    stop: toFiniteNumber(row.stop),
-    target: toFiniteNumber(row.target),
+    entry: inverted ? null : entry,
+    stop: inverted ? null : stop,
+    target: inverted ? null : target,
     setupKey: String(row.setup_key ?? `${symbol}:none`),
     lastPrice,
     sessionOpen: toFiniteNumber(row.session_open),

@@ -135,6 +135,7 @@ function scalpLevelsDiffer(lock: ScalpLevelLock, row: IntradayScalpRow): boolean
 export function alignScalpRow(row: IntradayScalpRow, livePrice: number | null | undefined): IntradayScalpRow {
   const live = livePrice != null && Number.isFinite(livePrice) && livePrice > 0 ? livePrice : null;
   if (live == null || !Number.isFinite(row.entry) || row.entry <= 0) return row;
+  if (Number.isFinite(row.stop) && row.stop > 0 && live <= row.stop) return { ...row, lastPrice: live };
   const shift = live - row.entry;
   const entry = live;
   const target = row.target + shift;

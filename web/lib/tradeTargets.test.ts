@@ -3,7 +3,16 @@ import assert from "node:assert/strict";
 import { buildRadarTradePlan, graduatedTargets } from "./tradeTargets";
 
 const plan = graduatedTargets(63.45, 62.82);
-assert.deepEqual(plan, { t1: 64.08, t2: 64.71, t3: 65.34 });
+assert.deepEqual(plan, { t1: 64.05, t2: 64.7, t3: 65.3 });
+
+const tightResistance = graduatedTargets(100, 98, [100.1, 111]);
+assert.deepEqual(tightResistance, { t1: 102, t2: 104, t3: 106 });
+
+const limited = buildRadarTradePlan({ lastPrice: 21.5, atr: 1.2, changePercent: 7.5 });
+assert.equal(limited, null);
+
+const wideAtr = buildRadarTradePlan({ lastPrice: 10, atr: 0.9 });
+assert.equal(wideAtr?.stop, 9.2);
 
 const withRange = graduatedTargets(100, 98, [101.2, 106]);
 assert.equal(withRange?.t1, 101.2);
@@ -32,7 +41,7 @@ assert.deepEqual(quoted, { entry: 24.5, stop: 24.1, first: 24.9, second: 25.2 })
 
 const supported = buildRadarTradePlan({ lastPrice: 50, atr: 0.5, support: 49.7 });
 assert.equal(supported?.entry, 50);
-assert.equal(supported?.stop, 49.45);
+assert.equal(supported?.stop, 49.44);
 assert.ok(supported != null && supported.first > 50 && supported.second > supported.first);
 
 const repaired = buildRadarTradePlan({ lastPrice: 10, suggestedEntry: 10, targetPrice: 9, stopLoss: 11 });

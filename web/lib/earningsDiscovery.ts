@@ -2,6 +2,7 @@ import {
   GATE_ESTIMATE,
   evaluateReadyGate,
   livePriceAtEntry,
+  priceChasedEntry,
   readyGateReason,
   type ReadyGateBook,
 } from "@/lib/entryReadyGate";
@@ -38,7 +39,7 @@ export interface EarningsRow extends StrategyRow {
 export function entryPhase(row: Pick<StrategyRow, "price" | "entry" | "stop" | "target1">): EntryPhase {
   if (!(row.price > 0) || !(row.entry > 0)) return "other";
   if (row.target1 > 0 && row.price >= row.target1) return "other";
-  if (row.price >= row.entry) return "ready";
+  if (row.price >= row.entry) return priceChasedEntry(row.price, row.entry) ? "other" : "ready";
   if (!(row.price > row.stop)) return "other";
   if ((row.entry - row.price) / row.entry <= NEAR_ENTRY) return "near";
   return "other";
@@ -56,7 +57,8 @@ export function entryStatusLabel(
   if (row.phase === "ready") return "جاهزة للدخول";
   if (row.stop > 0 && row.price <= row.stop) return "تحت الوقف";
   if (row.target1 > 0 && row.price >= row.target1) return "تحقق الهدف";
-  if (row.entry > 0 && !livePriceAtEntry(row.price, row.entry) && row.price > row.stop) {
+  if (priceChasedEntry(row.price, row.entry)) return "ابتعد عن الدخول · لا مطاردة";
+  if (row.entry > 0 && row.price < row.entry && !livePriceAtEntry(row.price, row.entry) && row.price > row.stop) {
     return "دون الدخول · بانتظار الثبات";
   }
   if (row.phase === "near") return "قريبة من الدخول";

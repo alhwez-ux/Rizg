@@ -1,4 +1,4 @@
-import { buildRadarTradePlan, graduatedTargets, type RadarTradeInput } from "@/lib/tradeTargets";
+import { buildRadarTradePlan, graduatedTargets, moneyRound, tickSize, type RadarTradeInput } from "@/lib/tradeTargets";
 
 export type RadarSetupStatus = "active" | "invalidated";
 
@@ -22,12 +22,6 @@ const STORAGE_KEY = "rizg-radar-setup-v1";
 function price(value: number | string | null | undefined): number | null {
   const number = typeof value === "number" ? value : Number(value);
   return Number.isFinite(number) && number > 0 ? number : null;
-}
-
-function moneyRound(value: number, mode: "up" | "down" | "near"): number {
-  const scaled = Number((value * 100).toFixed(6));
-  const rounded = mode === "up" ? Math.ceil(scaled) : mode === "down" ? Math.floor(scaled) : Math.round(scaled);
-  return rounded / 100;
 }
 
 export function riyadhSessionDate(now: Date = new Date()): string {
@@ -71,7 +65,7 @@ function raisedExit(previous: RadarSetup, entry: number, broken: number): number
   if (exit > previous.exit && exit < entry) return exit;
   const lifted = moneyRound(previous.exit + (entry - previous.exit) * 0.5, "down");
   if (lifted > previous.exit && lifted < entry) return lifted;
-  const tick = moneyRound(entry - 0.01, "down");
+  const tick = moneyRound(entry - tickSize(entry), "down");
   return tick > previous.exit && tick < entry ? tick : null;
 }
 
@@ -83,6 +77,11 @@ function reanchor(previous: RadarSetup, snapshot: RadarTradeInput, last: number)
   if (exit == null) return null;
   const ladder = graduatedTargets(entry, exit, [snapshot.resistance, snapshot.targetPrice]);
   if (!ladder || !(ladder.t1 > entry) || !(ladder.t2 > ladder.t1)) return null;
+  const change = Number(snapshot.changePercent);
+  if (snapshot.changePercent != null && snapshot.changePercent !== "" && Number.isFinite(change) && change > -100) {
+    const limit = moneyRound((last / (1 + change / 100)) * 1.1, "down");
+    if (ladder.t1 > limit) return null;
+  }
   return {
     status: "active",
     entry,

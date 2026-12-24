@@ -33,7 +33,7 @@ export function graduatedTargets(
   const entryCents = cents(entryPrice);
   const risk = entryCents - cents(stopPrice);
   if (risk <= 0) return null;
-  const at = (multiple: number) => fromCents(entryCents + multiple * risk);
+  const at = (multiple: number) => moneyRound(fromCents(entryCents + multiple * risk), "down");
   const levels = resistances
     .map((level) => price(level))
     .filter((level): level is number => level != null && level > entryPrice)
@@ -43,12 +43,13 @@ export function graduatedTargets(
   for (const multiple of [1, 2, 3]) {
     const prior = picked.length ? picked[picked.length - 1] : entryPrice;
     const span = risk / 100;
-    const floor = multiple === 1 ? prior : entryPrice + (multiple - 0.5) * span;
-    const cap = entryPrice + (multiple === 3 ? 6 : multiple + 0.5) * span;
+    const floor = multiple === 1 ? Math.max(prior, entryPrice + 0.5 * span) : entryPrice + (multiple - 0.5) * span;
+    const cap = entryPrice + (multiple + 0.5) * span;
     const hit = levels.find((level) => level > prior && level >= floor && level <= cap);
-    const next = hit != null ? fromCents(cents(hit)) : at(multiple);
+    const next = hit != null ? moneyRound(hit, "down") : at(multiple);
     picked.push(next > prior ? next : at(multiple));
   }
+  if (!(picked[0] > entryPrice) || !(picked[1] > picked[0]) || !(picked[2] > picked[1])) return null;
   return { t1: picked[0], t2: picked[1], t3: picked[2] };
 }
 
@@ -72,12 +73,33 @@ export interface RadarTradeInput {
   volumeRatio?: number | string | null;
   buyRatio?: number | string | null;
   netFlow?: number | string | null;
+  /** Session change in percent; the previous close it implies caps targets at the +10% limit. */
+  changePercent?: number | string | null;
 }
 
-function moneyRound(value: number, mode: "up" | "down" | "near"): number {
-  const scaled = Number((value * 100).toFixed(6));
-  const rounded = mode === "up" ? Math.ceil(scaled) : mode === "down" ? Math.floor(scaled) : Math.round(scaled);
-  return rounded / 100;
+/** Tadawul price tick, same bands as the backend signal engine. */
+export function tickSize(value: number): number {
+  if (value < 25) return 0.01;
+  if (value < 50) return 0.02;
+  if (value < 100) return 0.05;
+  return 0.1;
+}
+
+export function moneyRound(value: number, mode: "up" | "down" | "near"): number {
+  const step = tickSize(value);
+  const units = Number((value / step).toFixed(6));
+  const rounded = mode === "up" ? Math.ceil(units) : mode === "down" ? Math.floor(units) : Math.round(units);
+  return Number((rounded * step).toFixed(2));
+}
+
+function limitUp(input: RadarTradeInput): number | null {
+  const last = price(input.lastPrice);
+  const change = typeof input.changePercent === "number" ? input.changePercent : Number(input.changePercent);
+  if (last == null || input.changePercent == null || input.changePercent === "" || !Number.isFinite(change) || change <= -100) {
+    return null;
+  }
+  const previous = last / (1 + change / 100);
+  return previous > 0 ? moneyRound(previous * 1.1, "down") : null;
 }
 
 function nearReference(candidate: number, reference: number | null, band = 0.04): boolean {
@@ -111,7 +133,7 @@ function chooseEntry(input: RadarTradeInput): number | null {
 }
 
 function structuralStop(entry: number, atr: number | null, support: number | null): number | null {
-  const span = atr != null && atr > 0 && atr <= entry * 0.08 ? atr : entry * 0.012;
+  const span = atr != null && atr > 0 && atr <= entry * 0.2 ? Math.min(atr, entry * 0.08) : entry * 0.012;
   let stop = entry - Math.max(span, entry * 0.008);
   if (support != null && support > 0 && support < entry) {
     const structural = support * 0.995;
@@ -122,7 +144,7 @@ function structuralStop(entry: number, atr: number | null, support: number | nul
   if (!(stop > 0) || stop >= entry) stop = entry * 0.985;
   const rounded = moneyRound(stop, "down");
   if (rounded > 0 && rounded < entry) return rounded;
-  const nudged = moneyRound(entry - 0.01, "down");
+  const nudged = moneyRound(entry - tickSize(entry), "down");
   return nudged > 0 && nudged < entry ? nudged : null;
 }
 
@@ -148,5 +170,7 @@ export function buildRadarTradePlan(input: RadarTradeInput | null | undefined): 
 
   const ladder = graduatedTargets(entry, stop, [input.resistance, input.targetPrice]);
   if (!ladder || !(ladder.t1 > entry) || !(ladder.t2 > ladder.t1)) return null;
+  const ceiling = limitUp(input);
+  if (ceiling != null && ladder.t1 > ceiling) return null;
   return { entry, stop, first: ladder.t1, second: ladder.t2 };
 }

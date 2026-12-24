@@ -40,6 +40,8 @@ assert.equal(ENTRY_SLIPPAGE, 0.002);
 assert.equal(livePriceAtEntry(25.5, 25.5), true);
 assert.equal(livePriceAtEntry(25.46, 25.5), true);
 assert.equal(livePriceAtEntry(25.4, 25.5), false);
+assert.equal(livePriceAtEntry(26.77, 25.5), true);
+assert.equal(livePriceAtEntry(26.9, 25.5), false);
 assert.equal(bullishStructure("سحب + BOS + FVG"), true);
 assert.equal(bullishStructure("أرباح وامتداد"), false);
 assert.equal(rsiConfirmsUp(61), true);
