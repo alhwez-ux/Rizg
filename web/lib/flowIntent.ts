@@ -2,8 +2,8 @@ import type { TapeRegime } from "@/lib/liquidity";
 
 /** Five-minute rolling window for VWAP and block-trade confirmation. */
 export const FLOW_WINDOW_MS = 300_000;
-/** A side is shown only after the tape has covered the full five minutes. */
-export const FLOW_MIN_SPAN_MS = 300_000;
+/** A side is shown only after the tape has covered the window. Below FLOW_WINDOW_MS so jittered ticks can satisfy it. */
+export const FLOW_MIN_SPAN_MS = 285_000;
 /** |block score| must clear this before تجميع or تصريف is treated as real. */
 export const REGIME_ENTER = 0.3;
 /** A shown side stays up at least this long before it may switch. */
@@ -54,8 +54,10 @@ export function clearFlowIntents(): void {
   tracks.clear();
 }
 
-export function peekRegime(symbol: string): TapeRegime {
-  return tracks.get(normalizeSymbol(symbol))?.regime ?? "neutral";
+export function peekRegime(symbol: string, now: number = Date.now()): TapeRegime {
+  const track = tracks.get(normalizeSymbol(symbol));
+  const lastAt = track?.samples[track.samples.length - 1]?.at;
+  return track && lastAt != null && now - lastAt <= FLOW_WINDOW_MS ? track.regime : "neutral";
 }
 
 export function observeSymbol(symbol: string, observation: FlowObservation): TapeRegime {
@@ -77,6 +79,9 @@ export function observeFlow(state: FlowIntentState, observation: FlowObservation
       lastPrice: price,
       lastVolume: volume,
     };
+  }
+  if (volume != null && state.lastVolume != null && volume < state.lastVolume) {
+    return { ...createFlowIntent(), lastNet: observation.netFlow, lastPrice: price, lastVolume: volume };
   }
 
   const delta = observation.netFlow - state.lastNet;

@@ -158,7 +158,13 @@ function HuntRowView({
   onOpen?: (company: { symbol: string; name: string }) => void;
   onBuy: () => void;
 }) {
-  const ready = row.status === "entry" && row.entry != null;
+  const ready =
+    row.status === "entry" &&
+    row.entry != null &&
+    !row.targetHit &&
+    !row.stopHit &&
+    !(row.stop != null && row.lastPrice <= row.stop) &&
+    !(row.target != null && row.lastPrice >= row.target);
   const support = useConfirmedReading(`hunt-safe:${row.symbol}`, row.safeEntry ? "on" : "off");
   const notice = huntTargetNotice(row);
   const priceTone = huntPriceTone(row);

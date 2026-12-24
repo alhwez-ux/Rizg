@@ -139,11 +139,24 @@ export async function loadDisplayedLiquidity(marketPayload: unknown): Promise<nu
   return displaySessionLiquidity(marketPayload ?? {});
 }
 
-export function marketLiquidityLabel(total: number): "إيجابي" | "سلبي" | "" {
+/**
+ * The line is a full-session total. With `now` inside the session (10:00–15:10 Riyadh, Sun–Thu)
+ * a running total is judged against the elapsed share of the line.
+ */
+export function marketLiquidityLabel(total: number, now?: Date): "إيجابي" | "سلبي" | "" {
   if (!(total > 0) || !Number.isFinite(total)) return "";
-  if (total > MARKET_LIQUIDITY_LINE) return "إيجابي";
-  if (total < MARKET_LIQUIDITY_LINE) return "سلبي";
+  const line = MARKET_LIQUIDITY_LINE * (now ? sessionFraction(now) : 1);
+  if (total > line) return "إيجابي";
+  if (total < line) return "سلبي";
   return "";
+}
+
+export function sessionFraction(now: Date): number {
+  const riyadh = new Date(now.getTime() + 3 * 3_600_000);
+  const weekday = riyadh.getUTCDay();
+  const minutes = riyadh.getUTCHours() * 60 + riyadh.getUTCMinutes();
+  if (weekday === 5 || weekday === 6 || minutes < 600 || minutes >= 910) return 1;
+  return Math.min(1, Math.max(0.05, (minutes - 600) / 310));
 }
 
 function allowed(symbol: string, name: string, filter: ShariahFilter): boolean {

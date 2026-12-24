@@ -130,7 +130,7 @@ export function LiquidityRadarCard({
   }, [report?.last_price, symbol]);
   useEffect(() => () => clearRadarShownPrice(symbol), [symbol]);
   const regime = useSymbolRegime(
-    symbol,
+    `${symbol}#report`,
     report
       ? {
           netFlow: report.net_flow,

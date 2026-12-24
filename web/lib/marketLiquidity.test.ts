@@ -19,6 +19,9 @@ assert.equal(marketLiquidityLabel(total), "سلبي");
 assert.equal(marketLiquidityLabel(MARKET_LIQUIDITY_LINE + 1), "إيجابي");
 assert.equal(marketLiquidityLabel(MARKET_LIQUIDITY_LINE), "");
 assert.equal(marketLiquidityLabel(0), "");
+const noonThursday = new Date("2026-12-24T09:00:00Z");
+assert.equal(marketLiquidityLabel(MARKET_LIQUIDITY_LINE * 0.6, noonThursday), "إيجابي");
+assert.equal(marketLiquidityLabel(MARKET_LIQUIDITY_LINE * 0.6, new Date("2026-12-24T13:00:00Z")), "سلبي");
 assert.equal(sumMarketLiquidity(rows, "pure") <= total, true);
 
 const fuller = parseMarketLiquidity({

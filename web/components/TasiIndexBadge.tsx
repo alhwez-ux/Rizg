@@ -260,7 +260,7 @@ function ResistanceLine({ level }: { level: number }) {
 
 function LiquidityTotal({ total }: { total: number | null }) {
   const parts = total == null ? null : formatLiquidityAmount(total);
-  const label = total == null ? "" : marketLiquidityLabel(total);
+  const label = total == null ? "" : marketLiquidityLabel(total, new Date());
   const tone = label === "إيجابي" ? "num-up" : label === "سلبي" ? "num-down" : "text-zinc-200";
   return (
     <div

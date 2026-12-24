@@ -60,7 +60,13 @@ assert.equal(rsi([1, 2, 3]), null);
 
 assert.equal(nearInvalidation(100.4, 100), true);
 assert.equal(nearInvalidation(102, 100), false);
-assert.equal(nearInvalidation(99, 100), false);
+assert.equal(nearInvalidation(99, 100), true);
+assert.equal(indexSwingScenario(INDEX_SUPPORT - 5)?.kind, "retest");
+
+const upLeg = fibonacciLevels({ high: 12, low: 10, up: true });
+assert.equal(upLeg.find((level) => level.ratio === 0.236)?.price, 11.53);
+assert.equal(upLeg.find((level) => level.ratio === 1.272)?.price, 12.54);
+assert.equal(zigzagAnchors([10, 10.5, 11, 11.5, 12], 0.03)?.up, true);
 assert.equal(nearFirstTarget(99.2, 100), true);
 assert.equal(nearFirstTarget(98, 100), false);
 assert.equal(nearFirstTarget(100, 100), false);

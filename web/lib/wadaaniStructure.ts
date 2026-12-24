@@ -29,6 +29,8 @@ export interface FibLevel {
 export interface SwingAnchors {
   high: number;
   low: number;
+  /** True when the leg ran low → high. Undefined keeps the falling-leg layout (the index chart). */
+  up?: boolean;
 }
 
 const RETRACE = [0.236, 0.382, 0.5, 0.618, 0.786];
@@ -64,7 +66,7 @@ export function indexSwingScenario(live: number | null | undefined): IndexScenar
       note: "كسر دعم الارتداد. هدف الامتداد 9090 ما لم يعد السعر فوق 9367.91.",
     };
   }
-  if (indexRetestPressure(live)) {
+  if (live <= INDEX_SUPPORT || indexRetestPressure(live)) {
     return {
       kind: "retest",
       label: "ضغط 9367.91",
@@ -124,13 +126,15 @@ export function zigzagAnchors(closes: number[], reversal: number): SwingAnchors 
   }
   if (direction === 1) points.push({ price: extreme, kind: "high" });
   if (direction === -1) points.push({ price: extreme, kind: "low" });
-  const high = [...points].reverse().find((point) => point.kind === "high")?.price;
-  const low = [...points].reverse().find((point) => point.kind === "low")?.price;
-  if (high != null && low != null && high > low) return { high, low };
+  const highAt = points.map((point) => point.kind).lastIndexOf("high");
+  const lowAt = points.map((point) => point.kind).lastIndexOf("low");
+  const high = highAt >= 0 ? points[highAt].price : undefined;
+  const low = lowAt >= 0 ? points[lowAt].price : undefined;
+  if (high != null && low != null && high > low) return { high, low, up: lowAt < highAt };
   const spanHigh = Math.max(...prices);
   const spanLow = Math.min(...prices);
   if (!(spanHigh > spanLow)) return null;
-  return { high: spanHigh, low: spanLow };
+  return { high: spanHigh, low: spanLow, up: prices.lastIndexOf(spanLow) < prices.lastIndexOf(spanHigh) };
 }
 
 export function chartSwing(frame: ChartFrame, closes: number[], session?: { high?: number | null; low?: number | null }): SwingAnchors | null {
@@ -152,13 +156,13 @@ export function fibonacciLevels(swing: SwingAnchors): FibLevel[] {
   if (!(span > 0)) return [];
   const levels: FibLevel[] = RETRACE.map((ratio) => ({
     ratio,
-    price: roundLevel(swing.low + span * ratio),
+    price: roundLevel(swing.up ? swing.high - span * ratio : swing.low + span * ratio),
     role: "retracement",
   }));
   for (const ratio of EXTEND) {
     levels.push({
       ratio,
-      price: roundLevel(swing.high - span * ratio),
+      price: roundLevel(swing.up ? swing.low + span * ratio : swing.high - span * ratio),
       role: "extension",
     });
   }
@@ -200,7 +204,8 @@ export function rsiNote(value: number | null): string {
 }
 
 export function nearInvalidation(price: number | null | undefined, level: number | null | undefined, band = STOP_BAND): boolean {
-  if (price == null || level == null || !(price > level) || !(price > 0)) return false;
+  if (price == null || level == null || !(price > 0) || !(level > 0)) return false;
+  if (price <= level) return true;
   return (price - level) / price <= band;
 }
 
