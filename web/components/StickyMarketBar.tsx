@@ -5,14 +5,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RizgLogo } from "@/components/RizgLogo";
 import { TickChartRefreshButton, TickChartSessionRefreshButton, TickChartStreamBadge } from "@/components/TickChartSyncChip";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
-import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useTasiCorrection } from "@/hooks/useTasiCorrection";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
 import { earlyIndexWarning, formatIndexPoints } from "@/lib/indexStructure";
 import { formatPercent } from "@/lib/liquidity";
-import { formatLiquidityAmount, loadDisplayedLiquidity, marketLiquidityLabel } from "@/lib/marketLiquidity";
+import { EMPTY_LIQUIDITY_GUARD, liquidityTooltip, type LiquidityGuardState } from "@/lib/liquidityGuard";
+import { formatLiquidityAmount, loadVerifiedLiquidity, marketLiquidityLabel } from "@/lib/marketLiquidity";
 import { signedClass, type MarketTone } from "@/lib/market-tone";
 import { osaimiLastUpdated } from "@/lib/osaimiShariah";
 import type { ShariahFilter } from "@/lib/shariah";
@@ -41,8 +41,8 @@ const LAMP_DOT: Record<ReturnType<typeof correctionLamp>, string> = {
   off: "bg-zinc-600",
 };
 
-function useBarLiquidity(enabled: boolean): number | null {
-  const [total, setTotal] = useState<number | null>(null);
+function useBarLiquidity(enabled: boolean): LiquidityGuardState {
+  const [guard, setGuard] = useState<LiquidityGuardState>(EMPTY_LIQUIDITY_GUARD);
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
@@ -51,8 +51,8 @@ function useBarLiquidity(enabled: boolean): number | null {
       try {
         const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
         const payload = response.ok ? await response.json().catch(() => null) : null;
-        const next = await loadDisplayedLiquidity(payload);
-        if (alive && next > 0) setTotal(next);
+        const next = await loadVerifiedLiquidity(payload);
+        if (alive) setGuard(next);
       } catch {
         /* the last total stays until the next print */
       } finally {
@@ -65,11 +65,7 @@ function useBarLiquidity(enabled: boolean): number | null {
       window.clearTimeout(timer);
     };
   }, [enabled]);
-  return total;
-}
-
-function positive(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+  return guard;
 }
 
 function levelText(value: number | null): string {
@@ -96,12 +92,11 @@ export function StickyMarketBar({
   /** Full Shariah panel (reference refresh, disclaimer), opened from the compact badge. */
   shariahDetails: ReactNode;
 }) {
-  const bridge = useLiveFeedQuotes();
   const { isConnected } = useConnectionGuard();
   const { quote } = useTasiIndex();
   const correction = useTasiCorrection(isConnected);
-  const backendLiquidity = useBarLiquidity(isConnected);
-  const liquidity = backendLiquidity ?? positive(bridge.tasi?.liquidity) ?? positive(bridge.tasi?.turnover);
+  const liquidityGuard = useBarLiquidity(isConnected);
+  const liquidity = liquidityGuard.verified?.value ?? null;
   const [now, setNow] = useState<Date | null>(null);
   const [shariahOpen, setShariahOpen] = useState(false);
   const shariahRef = useRef<HTMLDivElement>(null);
@@ -199,7 +194,7 @@ export function StickyMarketBar({
       <div
         data-bar-liquidity
         className="flex shrink-0 items-baseline gap-1"
-        title={liquidityLabel ? `إجمالي السيولة · ${liquidityLabel}` : "إجمالي السيولة"}
+        title={`إجمالي السيولة${liquidityLabel ? ` · ${liquidityLabel}` : ""}\n${liquidityTooltip(liquidityGuard)}`}
       >
         <span className="whitespace-nowrap text-[11px] font-black text-zinc-300">إجمالي السيولة</span>
         <span dir="ltr" className={`font-mono text-sm font-bold tabular-nums ${liquidityTone}`}>

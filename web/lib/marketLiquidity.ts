@@ -1,5 +1,11 @@
 import { liveFeedTurnoverSar } from "@/lib/alertGate";
 import { formatCompact } from "@/lib/liquidity";
+import {
+  admitSharedLiquidity,
+  riyadhDateOf,
+  type LiquidityCandidate,
+  type LiquidityGuardState,
+} from "@/lib/liquidityGuard";
 import { isFundName } from "@/lib/purification";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
@@ -109,34 +115,64 @@ export function displaySessionLiquidity(payload: unknown): number {
   return sumFullSessionLiquidity(parseMarketLiquidity(payload));
 }
 
-/** Prefer the published session value. The stock sum is only the fallback when that print is missing. */
-export async function loadDisplayedLiquidity(marketPayload: unknown): Promise<number> {
+/**
+ * Prefer the live bridge, then the published session value; the stock sum is the last fallback.
+ * Each candidate passes the shared session/source/sanity guard; a rejected one falls through to the next,
+ * and when none passes the last verified total stays.
+ */
+export async function loadVerifiedLiquidity(marketPayload: unknown, now: Date = new Date()): Promise<LiquidityGuardState> {
+  const stockSum = sumFullSessionLiquidity(parseMarketLiquidity(marketPayload ?? {}));
+  const sum = stockSum > 0 ? stockSum : null;
+  let state: LiquidityGuardState | null = null;
+  let firstRejection: LiquidityGuardState["rejected"] = null;
+  const tryCandidate = (candidate: LiquidityCandidate | null): boolean => {
+    if (!candidate) return false;
+    state = admitSharedLiquidity(candidate, now);
+    if (state.rejected) {
+      firstRejection ??= state.rejected;
+      return false;
+    }
+    return true;
+  };
+  const done = (): LiquidityGuardState => {
+    const final = state ?? admitSharedLiquidity(null, now);
+    return final.verified && !final.rejected ? final : { ...final, rejected: firstRejection ?? final.rejected };
+  };
+
   if (typeof fetch === "function") {
     try {
       const bridge = await fetch("/api/live-feed", { cache: "no-store", credentials: "include" });
       if (bridge.ok) {
-        const live = liveFeedTurnoverSar((await bridge.json().catch(() => null)) as Parameters<typeof liveFeedTurnoverSar>[0]);
-        if (live != null) return live;
+        const body = (await bridge.json().catch(() => null)) as (Parameters<typeof liveFeedTurnoverSar>[0] & { receivedAt?: string | null }) | null;
+        const live = liveFeedTurnoverSar(body);
+        const at = typeof body?.receivedAt === "string" ? body.receivedAt : null;
+        if (live != null && tryCandidate({ value: live, source: "bridge", at, sessionDate: riyadhDateOf(at), stockSum: sum })) return done();
       }
     } catch {
       /* the published session print remains the fallback */
     }
   }
   const published = publishedSessionTurnover(marketPayload);
-  if (published != null) return published;
+  if (published != null && tryCandidate({ value: published, source: "published", at: null, sessionDate: null, stockSum: sum })) return done();
   if (typeof fetch === "function") {
     try {
       const response = await fetch("/api/session-turnover");
       if (response.ok) {
-        const body = (await response.json()) as unknown;
-        const value = publishedSessionTurnover(body);
-        if (value != null) return value;
+        const value = publishedSessionTurnover((await response.json()) as unknown);
+        if (value != null && tryCandidate({ value, source: "session-turnover", at: null, sessionDate: null, stockSum: sum })) return done();
       }
     } catch {
       /* keep the stock-sum fallback */
     }
   }
-  return displaySessionLiquidity(marketPayload ?? {});
+  if (sum != null) tryCandidate({ value: sum, source: "stock-sum", at: null, sessionDate: null, stockSum: null });
+  return done();
+}
+
+/** Verified session total, or 0 when no reading for the active session has passed the guard. */
+export async function loadDisplayedLiquidity(marketPayload: unknown): Promise<number> {
+  const state = await loadVerifiedLiquidity(marketPayload);
+  return state.verified?.value ?? 0;
 }
 
 /**
