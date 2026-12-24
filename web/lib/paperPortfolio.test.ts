@@ -189,8 +189,9 @@ const secondLot = anotherLot(firstLot.book, { symbol: "1120", name: "الراج�
 assert.equal(firstLot.status, "ok");
 assert.equal(firstLot.book.positions[0]?.qty, 1);
 assert.equal(secondLot.status, "ok");
-assert.equal(secondLot.book.positions.filter((item) => item.symbol === "1120").length, 2);
-assert.equal(secondLot.book.positions[0]?.qty, 12);
+assert.equal(secondLot.book.positions.filter((item) => item.symbol === "1120").length, 1);
+assert.equal(secondLot.book.positions[0]?.qty, 13);
+assert.equal(secondLot.book.positions[0]?.entryPrice, 80);
 assert.equal(planCloseBuys({ picks: closePicks, cash: 10, allocation: null, openSymbols: [] }).status, "cash");
 
 const preopenPicks = [

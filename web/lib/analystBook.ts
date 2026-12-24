@@ -322,6 +322,13 @@ function reportExitReward(entryLow: number, entryHigh: number, targetHigh: numbe
   return Number((reward / risk).toFixed(2));
 }
 
+/** Per-leg median across houses. Each house plan is target > entry > stop, so the medians keep that order. */
+function median(values: number[]): number {
+  const sorted = [...values].sort((left, right) => left - right);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
 function reportReward(entry: number, target: number, stop: number): number {
   const risk = entry - stop;
   if (!(entry > 0) || !(target > 0) || !(stop > 0) || risk <= 0) return 0;
@@ -341,18 +348,18 @@ function consensusRow(symbol: string, plans: ReportPlan[], live: number | undefi
     ? anchored
     : entries.length
     ? {
-        entry_price: money(Math.min(...entries)),
+        entry_price: money(direction === "buy" ? median(entries) : Math.min(...entries)),
         entry_low: money(Math.min(...entries)),
         entry_high: money(Math.max(...entries)),
-        target_price: money(direction === "buy" ? Math.max(...targets) : Math.min(...targets)),
+        target_price: money(direction === "buy" ? median(targets) : Math.min(...targets)),
         target_low: money(Math.min(...targets)),
         target_high: money(Math.max(...targets)),
-        stop_loss: money(direction === "buy" ? Math.min(...stops) : Math.max(...stops)),
+        stop_loss: money(direction === "buy" ? median(stops) : Math.max(...stops)),
         stop_low: money(Math.min(...stops)),
         stop_high: money(Math.max(...stops)),
         reward_ratio:
           direction === "buy"
-            ? reportReward(Math.min(...entries), Math.max(...targets), Math.min(...stops))
+            ? reportReward(median(entries), median(targets), median(stops))
             : reportExitReward(Math.min(...entries), Math.max(...entries), Math.max(...targets), Math.min(...stops)),
       }
     : {
@@ -399,18 +406,18 @@ function anchorBuyPlans(plans: ReportPlan[], live: number) {
   const targets = scaled.map((plan) => Number(plan.target_price));
   const stops = scaled.map((plan) => Number(plan.stop_loss));
   const money = (value: number) => value.toFixed(2);
-  const entry = Math.min(...entries);
-  const target = Math.max(...targets);
-  const stop = Math.min(...stops);
+  const entry = median(entries);
+  const target = median(targets);
+  const stop = median(stops);
   return {
     entry_price: money(entry),
-    entry_low: money(entry),
+    entry_low: money(Math.min(...entries)),
     entry_high: money(Math.max(...entries)),
     target_price: money(target),
     target_low: money(Math.min(...targets)),
-    target_high: money(target),
+    target_high: money(Math.max(...targets)),
     stop_loss: money(stop),
-    stop_low: money(stop),
+    stop_low: money(Math.min(...stops)),
     stop_high: money(Math.max(...stops)),
     reward_ratio: reportReward(entry, target, stop),
   };

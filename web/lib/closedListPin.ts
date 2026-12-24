@@ -6,8 +6,13 @@ type PinRecord<T> = { day: string; filter: string; rows: T[] };
 
 const memory = new Map<string, PinRecord<unknown>>();
 
+/** Last Tadawul session in Riyadh: before 09:30 belongs to the previous day, and Fri/Sat roll back to Thursday. */
 export function closedSessionDay(now = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }).format(now);
+  const riyadh = new Date(now.getTime() + 3 * 3_600_000);
+  let day = riyadh.getUTCHours() * 60 + riyadh.getUTCMinutes() < 570 ? new Date(riyadh.getTime() - 86_400_000) : riyadh;
+  const weekday = day.getUTCDay();
+  if (weekday === 5 || weekday === 6) day = new Date(day.getTime() - (weekday - 4) * 86_400_000);
+  return day.toISOString().slice(0, 10);
 }
 
 export function resetClosedPins(): void {

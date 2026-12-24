@@ -31,7 +31,7 @@ export interface StockDossier {
   dividendYieldPct: number | null;
   /** Interest-bearing debt / market value from the screening book. Not debt-to-equity. */
   debtToMarket: number | null;
-  /** Price × 15 / P/E. Null until both a price and a P/E exist. */
+  /** 15 × EPS, with EPS taken from the price the P/E was measured at. */
   fairValue: number | null;
   healthScore: number | null;
   liquidityScore: number | null;
@@ -55,11 +55,19 @@ export function buildStockDossier(
   const shariah = shariahStatus(ticker);
   const settled = fundamentals?.settled !== false;
   const peRatio = firstPositive(market?.pe_ratio, fundamentals?.peRatio);
-  const dividendYieldPct = firstFinite(market?.dividend_yield, fundamentals?.dividendYieldPct);
   const debtToMarket = book ? finite(book.debtRatio) : null;
   const price = livePrice != null && livePrice > 0 ? livePrice : null;
-  const fairValue = price != null && peRatio != null ? roundTo((price * FAIR_PE) / peRatio, 2) : null;
-  const health = healthScore({ debtToMarket, peRatio, dividendYieldPct });
+  // Snapshot P/E and yield are priced at the snapshot close; rescale to the live price.
+  const snapClose = positive(market?.close);
+  const snapYield = finite(market?.dividend_yield);
+  const dividendYieldPct =
+    snapYield != null && snapClose != null && price != null
+      ? roundTo((snapYield * snapClose) / price, 2)
+      : firstFinite(snapYield, fundamentals?.dividendYieldPct);
+  const peBase = positive(market?.pe_ratio) != null ? snapClose : price;
+  const fairValue = peBase != null && peRatio != null ? roundTo((peBase * FAIR_PE) / peRatio, 2) : null;
+  const lossMaking = (market != null && market.net_income <= 0) || (finite(fundamentals?.peRatio) ?? 0) < 0;
+  const health = healthScore({ debtToMarket, peRatio, dividendYieldPct, lossMaking });
   const liquidity = liquidityScore(tape);
 
   return {
@@ -182,12 +190,15 @@ function healthScore(input: {
   debtToMarket: number | null;
   peRatio: number | null;
   dividendYieldPct: number | null;
+  lossMaking: boolean;
 }): number | null {
   const pillars: { weight: number; score: number }[] = [];
   if (input.debtToMarket != null) {
     pillars.push({ weight: 0.35, score: clamp(100 - input.debtToMarket * 150) });
   }
-  if (input.peRatio != null) {
+  if (input.lossMaking) {
+    pillars.push({ weight: 0.35, score: 0 });
+  } else if (input.peRatio != null) {
     pillars.push({ weight: 0.35, score: clamp(100 - Math.abs(input.peRatio - 13) * 5.5) });
   }
   if (input.dividendYieldPct != null) {

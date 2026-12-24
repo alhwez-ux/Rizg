@@ -14,10 +14,13 @@ const rajhi = buildStockDossier("1120", 100, {
 assert.equal(rajhi.shariah, "MIXED");
 assert.equal(buildStockDossier("7010", 40, null).shariah, "PURE");
 assert.equal(rajhi.peRatio, 15.56);
-assert.equal(rajhi.dividendYieldPct, 2.53);
+assert.equal(rajhi.dividendYieldPct, 1.65);
 assert.equal(rajhi.debtToMarket, 0.04);
-assert.equal(rajhi.fairValue, 96.4);
-assert.equal(rajhi.healthScore, 75.6);
+assert.equal(rajhi.fairValue, 62.85);
+assert.equal(valuationStance(100, rajhi.fairValue), "over");
+assert.equal(valuationStance(60, buildStockDossier("1120", 60, null).fairValue), "attractive");
+assert.ok((buildStockDossier("2010", 49.5, null).healthScore ?? 100) < (buildStockDossier("1120", 65.2, null).healthScore ?? 0));
+assert.equal(rajhi.healthScore, 71.2);
 assert.equal(rajhi.liquidityScore, 72.5);
 
 const waiting = buildStockDossier("1120", null, {
@@ -26,7 +29,7 @@ const waiting = buildStockDossier("1120", null, {
   volume_ratio: 4,
   block_trades: 5,
 });
-assert.equal(waiting.fairValue, null);
+assert.equal(waiting.fairValue, 62.85);
 assert.equal(waiting.liquidityScore, null);
 
 assert.equal(buildStockDossier("1010", 40, null).shariah, "PROHIBITED");

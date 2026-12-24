@@ -99,8 +99,9 @@ export function mergeEarningsPrints(ranks: RankingRow[]): EarningsPrint[] {
       roe: firstNumber(rank.roe, prior?.roe),
       category: rank.category || "",
       price: firstNumber(rank.last_price, prior?.close),
-      high: prior?.high ?? null,
-      low: prior?.low ?? null,
+      // The snapshot range belongs to the snapshot close; never pair it with a newer price.
+      high: finite(rank.last_price) == null ? prior?.high ?? null : null,
+      low: finite(rank.last_price) == null ? prior?.low ?? null : null,
     });
   }
   for (const prior of TASI_MARKET) {
