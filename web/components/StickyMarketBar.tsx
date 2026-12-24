@@ -72,7 +72,7 @@ function levelText(value: number | null): string {
   return value == null ? "" : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-const PILL = "inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 text-[11px] font-bold";
+const PILL = "inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 text-[11px] font-bold";
 
 export function StickyMarketBar({
   tone,
@@ -82,6 +82,7 @@ export function StickyMarketBar({
   onShariahChange,
   showShariah,
   shariahDetails,
+  action,
 }: {
   tone: MarketTone;
   digital: boolean;
@@ -91,6 +92,8 @@ export function StickyMarketBar({
   showShariah: boolean;
   /** Full Shariah panel (reference refresh, disclaimer), opened from the compact badge. */
   shariahDetails: ReactNode;
+  /** Section-scoped action (e.g. catalogue add), rendered ahead of the status pills. */
+  action?: ReactNode;
 }) {
   const { isConnected } = useConnectionGuard();
   const { quote } = useTasiIndex();
@@ -164,7 +167,7 @@ export function StickyMarketBar({
   return (
     <div
       data-sticky-bar
-      className="sticky top-0 z-40 -mx-4 flex h-12 min-w-0 items-center gap-2 overflow-x-auto overflow-y-hidden border-b border-zinc-800/80 bg-tape-panel px-3 [scrollbar-width:none] sm:-mx-6 sm:px-6 [&::-webkit-scrollbar]:hidden"
+      className="sticky top-0 z-40 -mx-4 flex h-12 min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden border-b border-zinc-800/80 bg-tape-panel px-3 [scrollbar-width:none] sm:-mx-6 sm:px-6 [&::-webkit-scrollbar]:hidden"
     >
       <button
         type="button"
@@ -178,7 +181,7 @@ export function StickyMarketBar({
       </button>
 
       <div
-        className="flex shrink-0 items-baseline gap-1.5"
+        className="flex shrink-0 items-baseline gap-1 whitespace-nowrap"
         title={quote.marketTime ? `${ar.tasiIndexHint} · ${quote.marketTime}` : ar.tasiIndexHint}
         aria-label={`${ar.tasiIndex} ${reading} ${formatPercent(quote.changePercent, 2)}`}
       >
@@ -193,7 +196,7 @@ export function StickyMarketBar({
 
       <div
         data-bar-liquidity
-        className="flex shrink-0 items-baseline gap-1"
+        className="flex shrink-0 items-baseline gap-1 whitespace-nowrap"
         title={`إجمالي السيولة${liquidityLabel ? ` · ${liquidityLabel}` : ""}\n${liquidityTooltip(liquidityGuard)}`}
       >
         <span className="whitespace-nowrap text-[11px] font-black text-zinc-300">إجمالي السيولة</span>
@@ -203,7 +206,8 @@ export function StickyMarketBar({
         {parts ? <span className={`whitespace-nowrap text-[10px] font-bold ${liquidityTone}`}>{parts.unit.replace(" ريال", "")}</span> : null}
       </div>
 
-      <div className="ms-auto flex shrink-0 items-center gap-1.5">
+      <div className="ms-auto flex shrink-0 items-center gap-1 whitespace-nowrap">
+        {action}
         <TickChartStreamBadge />
         <span
           data-bar-market
@@ -229,7 +233,7 @@ export function StickyMarketBar({
           {phase}
         </span>
         {showShariah ? (
-          <div ref={shariahRef} className="flex shrink-0 items-center">
+          <div ref={shariahRef} className="flex shrink-0 items-center whitespace-nowrap">
             <button
               type="button"
               role="switch"
@@ -237,7 +241,7 @@ export function StickyMarketBar({
               aria-label={ar.shariahToggle}
               title={`${pure ? ar.shariahFilterPure : ar.shariahFilterAll} · ${ar.shariahReferenceScholar} · ${osaimiLastUpdated()}`}
               onClick={() => onShariahChange(pure ? "all" : "pure")}
-              className={`inline-flex h-7 items-center whitespace-nowrap rounded-s-full border px-2 text-[11px] font-bold transition ${
+              className={`inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-s-full border px-1.5 text-[11px] font-bold transition ${
                 pure
                   ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-100"
                   : "border-zinc-700 bg-zinc-900/80 text-zinc-300 hover:text-zinc-100"
@@ -250,7 +254,7 @@ export function StickyMarketBar({
               aria-expanded={shariahOpen}
               aria-label="تفاصيل الفلتر الشرعي"
               onClick={() => setShariahOpen((open) => !open)}
-              className="inline-flex h-7 w-6 items-center justify-center rounded-e-full border border-s-0 border-zinc-700 bg-zinc-900/80 text-[10px] text-zinc-400 hover:text-zinc-100"
+              className="inline-flex h-7 w-5 shrink-0 items-center justify-center rounded-e-full border border-s-0 border-zinc-700 bg-zinc-900/80 text-[10px] text-zinc-400 hover:text-zinc-100"
             >
               ▾
             </button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { addCatalogueCompany, type CatalogueAddStatus } from "@/lib/catalogueAdditions";
 import { ar } from "@/lib/ar";
@@ -11,8 +11,29 @@ const CLASSES: Array<{ id: CatalogueAddStatus; label: string }> = [
   { id: "MIXED", label: ar.catalogueClassMixed },
 ];
 
-export function CatalogueAddForm({ onAdded }: { onAdded?: () => void }) {
-  const [open, setOpen] = useState(false);
+export function CatalogueAddButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      data-catalogue-add
+      aria-expanded={open}
+      onClick={onToggle}
+      className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full border border-emerald-400/70 bg-emerald-500/15 px-2 text-[11px] font-bold text-emerald-50"
+    >
+      {ar.catalogueAdd}
+    </button>
+  );
+}
+
+export function CatalogueAddForm({
+  open,
+  onClose,
+  onAdded,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAdded?: () => void;
+}) {
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
   const [status, setStatus] = useState<CatalogueAddStatus>("PURE");
@@ -31,24 +52,18 @@ export function CatalogueAddForm({ onAdded }: { onAdded?: () => void }) {
     setNotice(result.classificationSaved ? ar.catalogueAddSaved : ar.catalogueAddClassKept);
     setName("");
     setSymbol("");
-    setOpen(false);
+    onClose();
     onAdded?.();
   };
 
+  useEffect(() => {
+    if (open) setNotice("");
+  }, [open]);
+
+  if (!open && !notice) return null;
+
   return (
     <form onSubmit={submit} className="mb-3 flex w-full min-w-0 max-w-full flex-col items-center gap-2 overflow-hidden">
-      <button
-        type="button"
-        data-catalogue-add
-        aria-expanded={open}
-        onClick={() => {
-          setOpen((value) => !value);
-          setNotice("");
-        }}
-        className="max-w-full rounded-full border border-emerald-400/70 bg-emerald-500/15 px-3 py-1 text-[12px] font-bold text-emerald-50"
-      >
-        {ar.catalogueAdd}
-      </button>
       {open ? (
         <div className="grid w-full min-w-0 max-w-xl grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="flex min-w-0 flex-col gap-1 text-[11px] font-bold text-zinc-300">

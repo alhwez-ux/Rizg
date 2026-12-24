@@ -65,7 +65,7 @@ import { isFundName } from "@/lib/purification";
 import { applyOsaimiReference, OSAIMI_SHARIAH_EVENT } from "@/lib/osaimiShariah";
 import { SHARIAH_ASSIGNMENTS_EVENT, syncShariahAssignments } from "@/lib/shariahAssignments";
 import { syncShariahOverrides } from "@/lib/shariahOverrides";
-import { CatalogueAddForm } from "@/components/CatalogueAddForm";
+import { CatalogueAddButton, CatalogueAddForm } from "@/components/CatalogueAddForm";
 import { FollowedStocksBoard } from "@/components/FollowedStocksBoard";
 import { CATALOGUE_ADDITIONS_EVENT, catalogueNameLocked, prepareCatalogueAdditions, removeCatalogueAddition } from "@/lib/catalogueAdditions";
 import { catalogueCompanies, type CatalogueFilter } from "@/lib/stockCatalogue";
@@ -569,6 +569,7 @@ function DashboardShell() {
     error: consensusError,
   } = useAnalystConsensus(shariahFilter === "pure", 5, focus === "consensus" || digital);
   const [catalogueFilter, setCatalogueFilter] = useState<CatalogueFilter>("all");
+  const [catalogueAddOpen, setCatalogueAddOpen] = useState(false);
   const [catalogueQuery, setCatalogueQuery] = useState("");
   const [catalogueHidden, setCatalogueHidden] = useState<Set<string>>(() => new Set());
   const hideCatalogue = useCallback((symbol: string) => {
@@ -869,6 +870,11 @@ function DashboardShell() {
             value={shariahFilter}
             onChange={(next) => replaceQuery({ shariah: next === "pure" ? "pure" : null })}
           />
+        }
+        action={
+          !watchOpen && focus === "catalogue" && visible.toolCatalogue ? (
+            <CatalogueAddButton open={catalogueAddOpen} onToggle={() => setCatalogueAddOpen((open) => !open)} />
+          ) : null
         }
       />
       <header className="flex w-full flex-col gap-2">
@@ -1178,7 +1184,11 @@ function DashboardShell() {
 
         {!watchOpen && focus === "catalogue" && visible.toolCatalogue ? (
           <div data-catalogue className="min-w-0 max-w-full overflow-x-hidden">
-            <CatalogueAddForm onAdded={() => setCatalogueFilter("all")} />
+            <CatalogueAddForm
+              open={catalogueAddOpen}
+              onClose={() => setCatalogueAddOpen(false)}
+              onAdded={() => setCatalogueFilter("all")}
+            />
             <FollowedStocksBoard
               companies={catalogueRows}
               emptyLabel={ar.catalogueEmpty}

@@ -309,7 +309,7 @@ export function TickChartStreamBadge() {
     <span
       data-bar-stream
       title={`${ar.tickchartStream} · ${label} · ${ar.tickchartLastSync} ${stamp}${update ? ` · ${LAST_UPDATE_SOURCE_LABEL[update.source]}` : ""}`}
-      className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 text-[11px] font-bold ${tone}`}
+      className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 text-[11px] font-bold ${tone}`}
     >
       <span
         aria-hidden="true"
@@ -329,7 +329,7 @@ export function TickChartSessionRefreshButton() {
       onClick={() => void refresh()}
       disabled={busy !== null}
       title={message ?? ar.tickchartRefresh}
-      className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 text-[11px] font-bold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+      className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full border border-sky-500/40 bg-sky-500/15 px-1.5 text-[11px] font-bold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
     >
       {busy === "refresh" ? ar.liveTicksUpdating : ar.tickchartRefresh}
     </button>
