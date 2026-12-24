@@ -9,6 +9,8 @@ import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { useIntradayScalp } from "@/hooks/useIntradayScalp";
+import { useLeaderBars } from "@/hooks/useLeaderReadings";
+import { leaderReading, type LeaderInterval, type LeaderReading } from "@/lib/leaderPreset";
 import { ar } from "@/lib/ar";
 import { holdScalpLevels, scalpPriceTone, type IntradayScalpRow, type ScalpLevelLock } from "@/lib/intradayScalp";
 import { formatPrice } from "@/lib/liquidity";
@@ -35,7 +37,28 @@ export function IntradayScalpCard({
   const symbols = useMemo(() => scoped.map((row) => row.symbol), [scoped]);
   const livePrices = useTapeLastPrices(symbols);
   const [locks, setLocks] = useState<ReadonlyMap<string, ScalpLevelLock>>(() => new Map());
-  const visible = useMemo(() => holdScalpLevels(locks, scoped, livePrices).rows, [livePrices, locks, scoped]);
+  const held = useMemo(() => holdScalpLevels(locks, scoped, livePrices).rows, [livePrices, locks, scoped]);
+  const [leader, setLeader] = useState(false);
+  const [leaderInterval, setLeaderInterval] = useState<LeaderInterval>("15m");
+  const symbolsKey = useMemo(() => [...symbols].sort().join(","), [symbols]);
+  const leaderBars = useLeaderBars(symbolsKey, leaderInterval, leader);
+  const readings = useMemo(() => {
+    const out = new Map<string, LeaderReading | null>();
+    if (!leader) return out;
+    for (const row of held) {
+      const bars = leaderBars.get(row.symbol);
+      if (bars) out.set(row.symbol, leaderReading(bars, row.stop));
+    }
+    return out;
+  }, [held, leader, leaderBars]);
+  const visible = useMemo(() => {
+    if (!leader) return held;
+    const rank = (row: IntradayScalpRow) => {
+      const reading = readings.get(row.symbol);
+      return reading == null ? -1 : reading.score + (reading.entry ? 100 : 0) - (reading.liquid ? 0 : 50);
+    };
+    return [...held].sort((a, b) => rank(b) - rank(a) || b.score - a.score);
+  }, [held, leader, readings]);
   useEffect(() => {
     setLocks((current) => {
       const next = holdScalpLevels(current, scoped, livePrices).locks;
@@ -48,6 +71,35 @@ export function IntradayScalpCard({
       <div className="mb-5 border-b border-zinc-800 pb-4 text-center">
         <h2 className="text-xl font-bold text-zinc-50">{ar.scalpTitle}</h2>
         <p className="mx-auto mt-1 max-w-2xl text-xs leading-relaxed text-zinc-400">{payload?.hint || ar.scalpHint}</p>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={leader}
+            onClick={() => setLeader((on) => !on)}
+            title="EMA 9 فوق EMA 20 · RSI 40–65 · حجم نسبي > 1.2× متوسط 20 · قيمة الشمعة > 2 مليون ريال"
+            className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+              leader ? "border-cyan-300/60 bg-cyan-500/20 text-cyan-50" : "border-zinc-700 text-zinc-300 hover:border-zinc-500"
+            }`}
+          >
+            قيادي / سيولة آمنة
+          </button>
+          {leader ? (
+            <span className="inline-flex overflow-hidden rounded-full border border-zinc-700 text-[11px] font-bold">
+              {(["15m", "30m"] as LeaderInterval[]).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={leaderInterval === item}
+                  onClick={() => setLeaderInterval(item)}
+                  className={`px-2 py-1 font-mono ${leaderInterval === item ? "bg-cyan-500/20 text-cyan-50" : "text-zinc-400"}`}
+                >
+                  {item}
+                </button>
+              ))}
+            </span>
+          ) : null}
+        </div>
       </div>
 
       {error && visible.length === 0 ? (
@@ -110,6 +162,7 @@ export function IntradayScalpCard({
                 </span>
               </p>
               <ScalpPrice row={row} />
+              {leader ? <LeaderLine reading={readings.get(row.symbol)} loaded={leaderBars.has(row.symbol)} /> : null}
 
               <dl className="mt-4 grid min-w-0 grid-cols-3 gap-2 text-center">
                 <Level label={ar.scalpEntry} value={formatPrice(row.entry)} className={entryPriceClass} />
@@ -137,6 +190,40 @@ function ScalpPrice({ row }: { row: IntradayScalpRow }) {
     </p>
     <StaleSnapshotBadge symbol={row.symbol} />
     </>
+  );
+}
+
+function LeaderLine({ reading, loaded }: { reading: LeaderReading | null | undefined; loaded: boolean }) {
+  if (!reading) {
+    return (
+      <p data-leader-line className="mt-2 text-center text-[11px] text-zinc-500">
+        {loaded ? "شموع لحظية غير كافية للفلتر القيادي" : "جارٍ جلب الشموع اللحظية…"}
+      </p>
+    );
+  }
+  return (
+    <div data-leader-line className="mt-2 flex flex-col items-center gap-1 text-[11px]">
+      <div className="flex flex-wrap items-center justify-center gap-1">
+        {reading.entry ? (
+          <span className="rounded-full border border-emerald-400/60 bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-100">دخول قيادي</span>
+        ) : null}
+        {!reading.liquid ? (
+          <span className="rounded-full border border-zinc-600 px-2 py-0.5 font-bold text-zinc-400">سيولة رقيقة</span>
+        ) : null}
+        {reading.exitReasons.length ? (
+          <span
+            title={reading.exitReasons.join(" · ")}
+            className="rounded-full border border-rose-400/60 bg-rose-500/15 px-2 py-0.5 font-bold text-rose-100"
+          >
+            تنبيه خروج: {reading.exitReasons[0]}
+          </span>
+        ) : null}
+      </div>
+      <p dir="ltr" className="font-mono tabular-nums text-zinc-400">
+        EMA9 {reading.emaFast.toFixed(2)} {reading.momentumUp ? ">" : "<"} EMA20 {reading.emaSlow.toFixed(2)} · RSI {reading.rsi?.toFixed(0) ?? "—"} · RVOL{" "}
+        {reading.rvol?.toFixed(2) ?? "—"}× · {reading.score}
+      </p>
+    </div>
   );
 }
 

@@ -16,9 +16,21 @@ function riyadhDay(unix: number): string {
   return new Date(unix * 1000).toLocaleDateString("en-CA", { timeZone: "Asia/Riyadh" });
 }
 
-/** Daily OHLC from Yahoo Finance `.SR`; the fallback when TickChart history is missing or behind. */
-async function fetchYahooDaily(symbol: string): Promise<HistoryBar[]> {
-  const response = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}.SR?interval=1d&range=1y`, {
+const INTERVALS: Record<string, { range: string; ttl: number }> = {
+  "1d": { range: "1y", ttl: CACHE_MS },
+  "15m": { range: "5d", ttl: 5 * 60_000 },
+  "30m": { range: "1mo", ttl: 5 * 60_000 },
+};
+
+function riyadhStamp(unix: number): string {
+  const riyadh = new Date(unix * 1000 + 3 * 3_600_000);
+  return `${riyadh.toISOString().slice(0, 16)}+03:00`;
+}
+
+/** OHLC from Yahoo Finance `.SR`: daily as the TickChart-history fallback, 15m/30m for intraday presets. */
+async function fetchYahooDaily(symbol: string, interval = "1d"): Promise<HistoryBar[]> {
+  const spec = INTERVALS[interval] ?? INTERVALS["1d"];
+  const response = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}.SR?interval=${interval}&range=${spec.range}`, {
     cache: "no-store",
     headers: { "User-Agent": "Mozilla/5.0 RizgRadar", Accept: "application/json" },
   });
@@ -37,24 +49,27 @@ async function fetchYahooDaily(symbol: string): Promise<HistoryBar[]> {
     const close = positive(quote.close?.[index]);
     if (open == null || high == null || low == null || close == null) continue;
     if (high < low || high < Math.max(open, close) || low > Math.min(open, close)) continue;
-    const date = riyadhDay(stamps[index]);
+    const date = interval === "1d" ? riyadhDay(stamps[index]) : riyadhStamp(stamps[index]);
     bars.set(date, { date, open, high, low, close, volume: positive(quote.volume?.[index]) });
   }
   return [...bars.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export async function GET(_request: Request, context: { params: Promise<{ symbol: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ symbol: string }> }) {
   const { symbol: raw } = await context.params;
   const symbol = String(raw ?? "").trim().toUpperCase();
   if (!/^\d{4}$/.test(symbol)) return NextResponse.json({ success: false, bars: [] }, { status: 400 });
-  const hit = cache.get(symbol);
-  if (hit && Date.now() - hit.at < CACHE_MS) {
-    return NextResponse.json({ success: true, symbol, source: "yahoo", count: hit.bars.length, bars: hit.bars });
+  const asked = new URL(request.url).searchParams.get("interval") ?? "1d";
+  const interval = asked in INTERVALS ? asked : "1d";
+  const key = `${symbol}:${interval}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < INTERVALS[interval].ttl) {
+    return NextResponse.json({ success: true, symbol, interval, source: "yahoo", count: hit.bars.length, bars: hit.bars });
   }
   try {
-    const bars = await fetchYahooDaily(symbol);
-    if (bars.length) cache.set(symbol, { at: Date.now(), bars });
-    return NextResponse.json({ success: bars.length > 0, symbol, source: "yahoo", count: bars.length, bars });
+    const bars = await fetchYahooDaily(symbol, interval);
+    if (bars.length) cache.set(key, { at: Date.now(), bars });
+    return NextResponse.json({ success: bars.length > 0, symbol, interval, source: "yahoo", count: bars.length, bars });
   } catch {
     return NextResponse.json({ success: false, symbol, source: "yahoo", count: 0, bars: [] }, { status: 502 });
   }
