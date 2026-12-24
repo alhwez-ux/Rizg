@@ -22,7 +22,7 @@ import {
   type ExpectedRatioPin,
   type VerificationStatus,
 } from "@/lib/expectedRatioPin";
-import type { ExpectedRatioRow, ExpectedRatiosResponse, OpeningSurpriseRow } from "@/lib/expectedRatios";
+import { TOP_CLOSE_BADGE, type ExpectedRatioRow, type ExpectedRatiosResponse, type OpeningSurpriseRow } from "@/lib/expectedRatios";
 import {
   nextRatioSort,
   orderExpectedRows,
@@ -421,6 +421,14 @@ function RatioRowView({
         <p title={detail} className="whitespace-normal break-words text-[8px] font-bold leading-tight text-sky-100 sm:text-[10px]">
           {note}
         </p>
+        {row.topClosePriority ? (
+          <p
+            title={`موقع الإغلاق ${Math.round((row.closeLocation ?? 0) * 100)}% · سيولة صافية ${row.netLiquidityPct?.toFixed(1) ?? "—"}% · متبقٍ للحد الأعلى ${row.limitRoomPct?.toFixed(1) ?? "—"}%`}
+            className="mt-0.5 whitespace-normal break-words text-[8px] font-bold leading-tight text-emerald-300 sm:text-[10px]"
+          >
+            {TOP_CLOSE_BADGE}
+          </p>
+        ) : null}
         {row.reboundBadge && row.changePercent != null ? (
           <p dir="ltr" className={`mt-0.5 whitespace-nowrap font-mono text-[8px] font-bold tabular-nums sm:text-[10px] ${signedClass(row.changePercent)}`}>
             {exactChange(row.changePercent)}

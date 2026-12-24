@@ -7,18 +7,21 @@ import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { useVolumeRetestBars } from "@/hooks/useVolumeRetestBars";
 import { lastSuppressedReason } from "@/lib/alertEligibility";
 import { mergeAlertLog } from "@/lib/alertLog";
 import { isAudioUnlocked, playReadyChime } from "@/lib/audio";
 import type { MarketAlert } from "@/lib/notifications";
 import type { AmdRow } from "@/lib/amdRadar";
 import type { BosRow } from "@/lib/bosQuality";
+import type { DailyTurnoverBar } from "@/lib/entryReadyGate";
 import type { FvgRow } from "@/lib/fvgRadar";
 import { liveStockQuote, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
 import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate, type QuoteGate } from "@/lib/quoteGate";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { isPostCloseSession, nowRiyadh } from "@/lib/tasiClock";
+import { evaluateVolumeRetest, PIVOT_READY_LABEL, pivotStatusLabel, type VolumeRetest } from "@/lib/volumeRetest";
 
 export type StructureChip = "all" | "agree2" | "bullish" | "ready" | "quiet";
 
@@ -34,14 +37,18 @@ const QUIET_MAX_CHANGE_PCT = 1;
 const READY_COOLDOWN_MS = 5 * 60_000;
 
 function readyAlert(row: StructureRow, now: Date): MarketAlert {
+  const pivotOnly = row.pivotReady && !row.structureReady;
+  const breakout = row.retest?.breakoutLevel != null ? ` · تأكيد الاختراق ${fmt(row.retest.breakoutLevel)}` : "";
   return {
     id: `structure-ready:${row.symbol}:${now.getTime()}`,
     kind: "opportunity",
     type: "success",
     symbol: row.symbol,
     name: row.name,
-    title: "رادار السيولة والهيكل · جاهز",
-    message: `دخول آمن: توافق ${row.count}/3 · منطقة ${fmt(row.zoneLow)}–${fmt(row.zoneHigh)} · وقف ${fmt(row.stop)} · هدف ${fmt(row.target)}`,
+    title: pivotOnly ? `رادار السيولة والهيكل · ${PIVOT_READY_LABEL}` : "رادار السيولة والهيكل · جاهز",
+    message: pivotOnly
+      ? `ارتكاز شمعة الحجم ${fmt(row.retest?.pivot)} · اختبار ${row.retest?.retests}× وثبات فوقه · وقف ${fmt(row.stop)} · هدف ${fmt(row.target)}${breakout}`
+      : `دخول آمن: توافق ${row.count}/3 · منطقة ${fmt(row.zoneLow)}–${fmt(row.zoneHigh)} · وقف ${fmt(row.stop)} · هدف ${fmt(row.target)}${breakout}`,
     at: now.toISOString(),
     time: now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" }),
     alertPrice: row.price,
@@ -66,6 +73,9 @@ interface StructureRow {
   bullish: boolean;
   entry: boolean;
   ready: boolean;
+  structureReady: boolean;
+  pivotReady: boolean;
+  retest: VolumeRetest | null;
   quiet: boolean;
   changePct: number | null;
   volume: number | null;
@@ -103,8 +113,11 @@ function buildRow(
   bos: BosRow | null,
   amd: AmdRow | null,
   feed: LiveFeedClientSnapshot,
+  bars: DailyTurnoverBar[] | undefined,
 ): StructureRow {
   const setup = amd ?? fvg;
+  const price = amd?.lastPrice ?? fvg?.lastPrice ?? bos?.lastPrice ?? 0;
+  const retest = bars && bars.length > 0 ? evaluateVolumeRetest(bars, price > 0 ? price : null) : null;
   const bullish = bos ? bos.direction === "bullish" : setup != null;
   const quote = liveStockQuote(feed.stocks, symbol);
   const local = lastSuppressedReason(symbol);
@@ -123,7 +136,14 @@ function buildRow(
   /** Both setups at a confirmed entry with a valid stop may stand in for a pending BOS, never against a bearish one or a red tape. */
   const dualEntry =
     fvg?.status === "entry" && amd?.status === "entry" && bos?.direction !== "bearish" && changePct != null && changePct >= 0;
-  const ready = gateClean && (bosConfirmed || dualEntry);
+  const structureReady = gateClean && (bosConfirmed || dualEntry);
+  /** High-volume breakout high retested 1–2 times and held, never against a bearish BOS. */
+  const pivotReady = gateClean && retest?.status === "confirmed" && bos?.direction !== "bearish";
+  const ready = structureReady || pivotReady;
+  const baseStop = amd?.stop ?? fvg?.stop ?? null;
+  const pivotStop = pivotReady && retest && retest.stop < price ? retest.stop : null;
+  const stop = pivotStop != null && (baseStop == null || pivotStop > baseStop) ? pivotStop : baseStop;
+  const target = amd?.target ?? fvg?.target ?? retest?.breakoutLevel ?? retest?.target ?? null;
   const quiet =
     !ready &&
     setup != null &&
@@ -142,15 +162,18 @@ function buildRow(
     bullish,
     entry: entryStatus,
     ready,
+    structureReady,
+    pivotReady,
+    retest,
     quiet,
     changePct,
     volume: quote?.volume ?? null,
     trades: quote?.trades ?? null,
-    price: amd?.lastPrice ?? fvg?.lastPrice ?? bos?.lastPrice ?? 0,
+    price,
     zoneLow: setup?.fvgLow ?? null,
     zoneHigh: setup?.fvgHigh ?? null,
-    stop: amd?.stop ?? fvg?.stop ?? null,
-    target: amd?.target ?? fvg?.target ?? null,
+    stop,
+    target,
     gate,
   };
 }
@@ -202,25 +225,43 @@ export function StructureRadarCard({
   const loading = fvg.loading || bos.loading || amd.loading;
   const error = fvg.error ?? bos.error ?? amd.error;
 
-  const allRows = useMemo(() => {
+  const maps = useMemo(() => {
     const pick = <T extends { symbol: string }>(rows: T[]) => {
       const map = new Map<string, T>();
       for (const row of rows) if (passesShariahFilter(row.symbol, shariahFilter) && !map.has(row.symbol)) map.set(row.symbol, row);
       return map;
     };
-    const fvgMap = pick(fvg.rows);
-    const bosMap = pick(bos.rows);
-    const amdMap = pick(amd.rows);
-    const symbols = new Set([...fvgMap.keys(), ...bosMap.keys(), ...amdMap.keys()]);
+    return { fvg: pick(fvg.rows), bos: pick(bos.rows), amd: pick(amd.rows) };
+  }, [fvg.rows, bos.rows, amd.rows, shariahFilter]);
+
+  const retestKey = useMemo(
+    () =>
+      [...new Set([...maps.fvg.keys(), ...maps.amd.keys(), ...maps.bos.keys()])]
+        .filter((symbol) => maps.bos.get(symbol)?.direction !== "bearish")
+        .sort()
+        .join(","),
+    [maps],
+  );
+  const { bars: retestBars, settled: retestSettled } = useVolumeRetestBars(retestKey);
+
+  const allRows = useMemo(() => {
+    const symbols = new Set([...maps.fvg.keys(), ...maps.bos.keys(), ...maps.amd.keys()]);
     return [...symbols].map((symbol) =>
-      buildRow(symbol, fvgMap.get(symbol) ?? null, bosMap.get(symbol) ?? null, amdMap.get(symbol) ?? null, feed),
+      buildRow(
+        symbol,
+        maps.fvg.get(symbol) ?? null,
+        maps.bos.get(symbol) ?? null,
+        maps.amd.get(symbol) ?? null,
+        feed,
+        retestBars.get(symbol),
+      ),
     );
-  }, [fvg.rows, bos.rows, amd.rows, shariahFilter, feed]);
+  }, [maps, feed, retestBars]);
 
   const prevReady = useRef(new Map<string, boolean>());
   const readyFiredAt = useRef(new Map<string, number>());
   useEffect(() => {
-    if (loading) return;
+    if (loading || !retestSettled) return;
     const now = new Date();
     const fresh: StructureRow[] = [];
     for (const row of allRows) {
@@ -236,7 +277,7 @@ export function StructureRadarCard({
     mergeAlertLog(fresh.map((row) => readyAlert(row, now)));
     const muted = window.localStorage.getItem("rizg-sound-muted") === "1";
     if (!muted && isAudioUnlocked() && document.visibilityState === "visible") playReadyChime();
-  }, [allRows, loading]);
+  }, [allRows, loading, retestSettled]);
 
   const sourceCounts = useMemo(
     () => ({
@@ -339,7 +380,19 @@ export function StructureRadarCard({
                     <span className={`rounded border px-1 font-mono tabular-nums ${AGREEMENT_TONE[row.count]}`}>{row.count}/3</span>
                   </span>
                 </td>
-                <td className={`px-2 py-2 ${row.bullish ? "text-emerald-300" : "text-rose-300"}`}>{directionLabel(row)}</td>
+                <td className={`px-2 py-2 ${row.bullish ? "text-emerald-300" : "text-rose-300"}`}>
+                  {directionLabel(row)}
+                  {row.retest ? (
+                    <span
+                      title={`شمعة حجم RVOL ${row.retest.rvol}× · قمتها ارتكاز دعم · اختبارات ${row.retest.retests}`}
+                      className={`mt-0.5 block text-[10px] ${row.pivotReady ? "font-semibold text-emerald-200" : "text-zinc-400"}`}
+                    >
+                      {row.pivotReady ? PIVOT_READY_LABEL : pivotStatusLabel(row.retest.status)} ·{" "}
+                      <span className="font-mono tabular-nums">{fmt(row.retest.pivot)}</span>
+                      {row.retest.retests > 0 ? <span className="font-mono tabular-nums"> ×{row.retest.retests}</span> : null}
+                    </span>
+                  ) : null}
+                </td>
                 <td className="px-2 py-2 font-mono tabular-nums">
                   {fmt(row.price)}
                   <span className="text-zinc-500"> / </span>
@@ -349,6 +402,12 @@ export function StructureRadarCard({
                   <span className="text-rose-300">{fmt(row.stop)}</span>
                   <span className="text-zinc-500"> / </span>
                   <span className="text-emerald-300">{fmt(row.target)}</span>
+                  {row.retest?.breakoutLevel != null ? (
+                    <span className="mt-0.5 block text-[10px] text-sky-200">
+                      تأكيد الاختراق {fmt(row.retest.breakoutLevel)}
+                      {row.retest.target != null ? <span className="text-zinc-400"> ← هدف هيكلي {fmt(row.retest.target)}</span> : null}
+                    </span>
+                  ) : null}
                 </td>
               </tr>
             ))}
@@ -420,7 +479,7 @@ export function StructureRadarCard({
         <h3 className="mt-4 text-sm font-semibold text-emerald-200">الدخول الآمن ({safeRows.length})</h3>
         {!loading && safeRows.length === 0 ? (
           <p className="mt-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-center text-sm text-zinc-400">
-            لا يوجد سهم يحقق شروط الدخول الآمن الآن: دخول مؤكد + (BOS صاعد بعد Sweep وتوافق 2/3، أو دخول FVG وAMD معاً بلا BOS هابط وتغير غير سالب) + بوابة السعر والتنبيه سليمة.
+            لا يوجد سهم يحقق شروط الدخول الآمن الآن: دخول مؤكد + (BOS صاعد بعد Sweep وتوافق 2/3، أو دخول FVG وAMD معاً بلا BOS هابط وتغير غير سالب، أو ارتكاز شمعة حجم مُختبَر 1–2 مرة مع ثبات فوقه) + بوابة السعر والتنبيه سليمة.
             {closest ? (
               <span className="mt-2 block text-xs text-zinc-300">
                 أقرب سهم للتأهل — هيكلياً فقط، بانتظار تأكيد السعر والحجم اللحظي (ليس اختياراً لحظياً ولا تنبيه دخول):{" "}

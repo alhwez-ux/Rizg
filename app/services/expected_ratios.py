@@ -68,6 +68,10 @@ VALUE_LOW = 1.2
 VALUE_HIGH = 2.5
 HIGHER_LOW_BARS = 4
 CHART_BONUS = 10.0
+TOP_CLOSE_CLV = 0.90
+NET_LIQUIDITY_MIN = 53.0
+LIMIT_UP = 0.10
+LIMIT_ROOM_MIN = 2.0
 
 PRIOR_BADGE = "مرشح إغلاق سابق"
 SURPRISE_BADGE = "انطلاقة الساعة الأولى / مفاجأة افتتاحية"
@@ -155,6 +159,7 @@ def scan_expected_ratios(
 
 def _rank_key(row: Mapping[str, Any]) -> tuple[Any, ...]:
     return (
+        0 if row.get("top_close_priority") else 1,
         -int(row["confidence"]),
         0 if row.get("rebound_badge") else 1,
         -float(row["expected_high"]),
@@ -237,6 +242,9 @@ def score_snapshot(
     expected_low, expected_high = _expected_gain(close, atr, change, clv)
     trigger = _trigger_price(close, resistance_20, resistance_50, atr, _nearest_swing(close, bars, high))
     status = classified_status(symbol)
+    net_liquidity = _net_liquidity_pct(snapshot)
+    limit_room = _limit_room_pct(close, prev_close, change)
+    top_close = clv is not None and clv >= TOP_CLOSE_CLV
     return {
         "symbol": symbol,
         "name": name,
@@ -269,7 +277,38 @@ def score_snapshot(
         "upper_wick": None if wick is None else round(wick, 3),
         "chart_reject": red_close or (wick is not None and wick >= WICK_REJECT),
         "strong_close": _strong_close(change, rvol, clv),
+        "close_location": None if clv is None else round(clv, 3),
+        "net_liquidity_pct": None if net_liquidity is None else round(net_liquidity, 1),
+        "limit_room_pct": None if limit_room is None else round(limit_room, 2),
+        "top_close_priority": bool(
+            top_close
+            and net_liquidity is not None
+            and net_liquidity > NET_LIQUIDITY_MIN
+            and limit_room is not None
+            and limit_room >= LIMIT_ROOM_MIN
+        ),
     }
+
+
+def _net_liquidity_pct(snapshot: Mapping[str, Any]) -> float | None:
+    """Inflow share of two-way session value, in percent."""
+
+    inflow = _number(snapshot.get("inflow"))
+    outflow = _number(snapshot.get("outflow"))
+    if inflow is None or outflow is None or inflow < 0 or outflow < 0 or inflow + outflow <= 0:
+        return None
+    return inflow / (inflow + outflow) * 100.0
+
+
+def _limit_room_pct(close: float, prev_close: float | None, change: float | None) -> float | None:
+    """Distance from the close to the +10% daily limit, in percent of the close."""
+
+    base = prev_close
+    if base is None and change is not None and change > -100:
+        base = close / (1 + change / 100.0)
+    if base is None or base <= 0:
+        return None
+    return max(0.0, (base * (1 + LIMIT_UP) - close) / close * 100.0)
 
 
 def _snapshots_from_feed(feed: Any, moment: datetime) -> list[dict[str, Any]]:
@@ -296,12 +335,14 @@ def _previous_session(day: date) -> date:
 def _snapshots_for_day(feed: Any, cutoff: date) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for symbol in _symbols(feed):
-        session, prior = _session_and_prior(_quote(feed, symbol), _history(feed, symbol), cutoff)
+        quote = _quote(feed, symbol)
+        session, prior = _session_and_prior(quote, _history(feed, symbol), cutoff)
         if session is None:
             continue
         close = _positive(session.get("close"))
         if close is None:
             continue
+        same_day = str(quote.get("session_date") or "")[:10] == cutoff.isoformat()
         rows.append(
             {
                 "symbol": symbol,
@@ -314,6 +355,8 @@ def _snapshots_for_day(feed: Any, cutoff: date) -> list[dict[str, Any]]:
                 "change_percent": session.get("change_percent"),
                 "session_date": cutoff.isoformat(),
                 "bars": prior,
+                "inflow": quote.get("inflow") if same_day else session.get("inflow"),
+                "outflow": quote.get("outflow") if same_day else session.get("outflow"),
             }
         )
     return rows

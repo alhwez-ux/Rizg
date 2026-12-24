@@ -22,6 +22,27 @@ export interface ExpectedRatioRow {
   reboundBadge: string;
   previousClose: number | null;
   changePercent: number | null;
+  closeLocation?: number | null;
+  netLiquidityPct?: number | null;
+  limitRoomPct?: number | null;
+  /** Close in the top 10% of the range, net liquidity above 53%, and room left to the +10% limit. */
+  topClosePriority?: boolean;
+}
+
+export const TOP_CLOSE_LOCATION = 0.9;
+export const NET_LIQUIDITY_MIN_PCT = 53;
+export const LIMIT_ROOM_MIN_PCT = 2;
+export const TOP_CLOSE_BADGE = "إغلاق قمة + سيولة صافية";
+
+export function topClosePriority(closeLocation: number | null, netLiquidityPct: number | null, limitRoomPct: number | null): boolean {
+  return (
+    closeLocation != null &&
+    closeLocation >= TOP_CLOSE_LOCATION &&
+    netLiquidityPct != null &&
+    netLiquidityPct > NET_LIQUIDITY_MIN_PCT &&
+    limitRoomPct != null &&
+    limitRoomPct >= LIMIT_ROOM_MIN_PCT
+  );
 }
 
 export interface OpeningSurpriseRow {
@@ -101,6 +122,7 @@ export function parseExpectedRatios(payload: unknown): ExpectedRatiosResponse {
 
 function byConfidence(left: ExpectedRatioRow, right: ExpectedRatioRow): number {
   return (
+    Number(right.topClosePriority) - Number(left.topClosePriority) ||
     right.confidence - left.confidence ||
     Number(Boolean(right.reboundBadge)) - Number(Boolean(left.reboundBadge)) ||
     right.expectedHigh - left.expectedHigh ||
@@ -139,6 +161,9 @@ function parseRow(raw: unknown, floor?: number): ExpectedRatioRow | null {
   if (closePrice == null || !trigger) return null;
   const label = String(row.expected_label ?? "").trim() || `+${expectedLow.toFixed(1)}% إلى +${expectedHigh.toFixed(1)}%`;
   const anchored = anchorBreakoutPrice(closePrice, toFiniteNumber(trigger) ?? closePrice);
+  const closeLocation = toFiniteNumber(row.close_location);
+  const netLiquidityPct = toFiniteNumber(row.net_liquidity_pct);
+  const limitRoomPct = toFiniteNumber(row.limit_room_pct);
   return {
     symbol,
     name,
@@ -157,6 +182,10 @@ function parseRow(raw: unknown, floor?: number): ExpectedRatioRow | null {
     reboundBadge: String(row.rebound_badge ?? "").trim(),
     previousClose: toFiniteNumber(row.previous_close),
     changePercent: toFiniteNumber(row.change_percent),
+    closeLocation,
+    netLiquidityPct,
+    limitRoomPct,
+    topClosePriority: row.top_close_priority === true || topClosePriority(closeLocation, netLiquidityPct, limitRoomPct),
   };
 }
 
