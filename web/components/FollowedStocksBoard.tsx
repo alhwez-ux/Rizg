@@ -31,7 +31,8 @@ import { readFiredSurges, SURGE_EVENT } from "@/lib/surgeSession";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
-import { classifyRankingRows, measuredFinancialGrade, type FinancialGrade } from "@/lib/rankingGrade";
+import { classifyRankingRows, type FinancialGrade } from "@/lib/rankingGrade";
+import { useIchimokuFallback } from "@/hooks/useIchimokuFallback";
 import { FOLLOWED_SOURCE, storeAnotherLot } from "@/lib/paperPortfolio";
 import { isTasiLiveSession } from "@/lib/tasiClock";
 
@@ -126,13 +127,7 @@ function finitePercent(value: number | null | undefined): number | null {
   return value != null && Number.isFinite(value) ? value : null;
 }
 
-function IchimokuMark({ report, symbol }: { report: LiveRadarReport | null; symbol: string }) {
-  const trend = useConfirmedReading(
-    `cloud:${symbol}`,
-    report?.ichimoku_trend === "up" || report?.ichimoku_trend === "range" || report?.ichimoku_trend === "down"
-      ? report.ichimoku_trend
-      : null,
-  );
+function IchimokuMark({ trend, note }: { trend: "up" | "range" | "down" | null; note?: string }) {
   const mark =
     trend === "up"
       ? { dot: "bg-[#22c55e]", label: "صاعد", tone: "followed-up" }
@@ -141,9 +136,17 @@ function IchimokuMark({ report, symbol }: { report: LiveRadarReport | null; symb
         : trend === "range"
           ? { dot: "bg-orange-400", label: "تذبذب", tone: "text-orange-300" }
           : null;
-  if (!mark) return <>—</>;
+  if (!mark) {
+    return note ? (
+      <span title={note} aria-label={note} className="cursor-help border-b border-dotted border-zinc-500 text-zinc-400">
+        —
+      </span>
+    ) : (
+      <>—</>
+    );
+  }
   return (
-    <span className="inline-flex items-center justify-center gap-1.5">
+    <span title={note} className="inline-flex items-center justify-center gap-1.5">
       <span aria-hidden className={`ichimoku-dot inline-block h-3 w-3 shrink-0 rounded-full ${mark.dot}`} />
       <span className={`font-bold ${mark.tone}`}>{mark.label}</span>
     </span>
@@ -195,35 +198,44 @@ function toneClass(tone: "up" | "down" | "flat" | "mixed" | "none"): string {
   return "text-zinc-100";
 }
 
-function useClassificationGrades(everyRow = false): Map<string, FinancialGrade> {
+const GRADE_TTL_MS = 10 * 60_000;
+let gradeCache: { at: number; grades: Map<string, FinancialGrade> } | null = null;
+let gradeLoad: Promise<Map<string, FinancialGrade>> | null = null;
+
+/** One A–E map for قائمة الأسهم and أسهم المتابعة: the catalogue's classification over the full ranking matrix. */
+function loadClassificationGrades(): Promise<Map<string, FinancialGrade>> {
+  if (gradeCache && Date.now() - gradeCache.at < GRADE_TTL_MS) return Promise.resolve(gradeCache.grades);
+  gradeLoad ??= fetchRankingMatrix()
+    .then((payload) => {
+      const graded = new Map<string, FinancialGrade>();
+      for (const row of classifyRankingRows(payload.data ?? [])) graded.set(row.symbol.trim().toUpperCase(), row.financial_grade);
+      if (graded.size) gradeCache = { at: Date.now(), grades: graded };
+      return graded;
+    })
+    .finally(() => {
+      gradeLoad = null;
+    });
+  return gradeLoad;
+}
+
+function useClassificationGrades(): Map<string, FinancialGrade> {
   const { isConnected } = useConnectionGuard();
-  const [grades, setGrades] = useState<Map<string, FinancialGrade>>(() => new Map());
+  const [grades, setGrades] = useState<Map<string, FinancialGrade>>(() => gradeCache?.grades ?? new Map());
 
   useEffect(() => {
     if (!isConnected) return;
     let alive = true;
-    fetchRankingMatrix()
-      .then((payload) => {
-        if (!alive) return;
-        const graded = new Map<string, FinancialGrade>();
-        const rows = payload.data ?? [];
-        if (everyRow) {
-          for (const row of classifyRankingRows(rows)) graded.set(row.symbol.trim().toUpperCase(), row.financial_grade);
-        } else {
-          for (const row of rows) {
-            const grade = measuredFinancialGrade(row);
-            if (grade) graded.set(row.symbol.trim().toUpperCase(), grade);
-          }
-        }
-        setGrades(graded);
+    loadClassificationGrades()
+      .then((graded) => {
+        if (alive && graded.size) setGrades(graded);
       })
       .catch(() => {
-        if (alive) setGrades(new Map());
+        /* the last grades stay */
       });
     return () => {
       alive = false;
     };
-  }, [everyRow, isConnected]);
+  }, [isConnected]);
 
   return grades;
 }
@@ -343,7 +355,10 @@ function FollowedStockRow({
     server: report?.quote_gate,
     localReason: lastSuppressedReason(company.symbol),
   });
-  const rawIchimoku = report?.ichimoku_trend === "up" || report?.ichimoku_trend === "range" || report?.ichimoku_trend === "down" ? report.ichimoku_trend : null;
+  const serverIchimoku =
+    report?.ichimoku_trend === "up" || report?.ichimoku_trend === "range" || report?.ichimoku_trend === "down" ? report.ichimoku_trend : null;
+  const ichimokuFallback = useIchimokuFallback(company.symbol, armed && !pending && serverIchimoku == null);
+  const rawIchimoku = serverIchimoku ?? ichimokuFallback?.trend ?? null;
   const ichimoku = useConfirmedReading(`cloud:${company.symbol}`, rawIchimoku);
   const rawGuidance = report ? followedGuidance(report) : null;
   const guidance = useConfirmedReading(`guide:${company.symbol}`, rawGuidance);
@@ -475,12 +490,16 @@ function FollowedStockRow({
         <span dir="ltr">{pricePending ? dash : money(lowPrice)}</span>
       </td>
       <Cell>
-        <span data-ichimoku-desktop>{pending ? dash : <IchimokuMark report={report} symbol={company.symbol} />}</span>
+        <span data-ichimoku-desktop>
+          {pending ? dash : <IchimokuMark trend={ichimoku === "up" || ichimoku === "down" || ichimoku === "range" ? ichimoku : null} note={ichimokuFallback?.note} />}
+        </span>
       </Cell>
       <td data-trend-column className={CELL}>
         <span data-trend-mobile>
-          {pending || (ichimoku !== "up" && ichimoku !== "down" && ichimoku !== "range") ? (
+          {pending ? (
             dash
+          ) : ichimoku !== "up" && ichimoku !== "down" && ichimoku !== "range" ? (
+            <span title={ichimokuFallback?.note}>—</span>
           ) : (
             <TrendArrow trend={ichimoku} />
           )}
@@ -591,7 +610,7 @@ export function FollowedStocksBoard({
 }) {
   const [sessionLive, setSessionLive] = useState(() => isTasiLiveSession());
   const [gridLines, toggleGridLines] = useGridLines();
-  const grades = useClassificationGrades(mobileColumns === "catalogue");
+  const grades = useClassificationGrades();
   const surges = useSessionSurges();
   useEffect(() => {
     const timer = window.setInterval(() => setSessionLive(isTasiLiveSession()), 15_000);
