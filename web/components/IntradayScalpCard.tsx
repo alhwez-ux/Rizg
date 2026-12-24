@@ -10,7 +10,14 @@ import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { useIntradayScalp } from "@/hooks/useIntradayScalp";
 import { useLeaderBars } from "@/hooks/useLeaderReadings";
-import { leaderReading, type LeaderInterval, type LeaderReading } from "@/lib/leaderPreset";
+import {
+  INTRADAY_WINDOW_LABEL,
+  intradayWindow,
+  leaderReading,
+  type IntradayWindow,
+  type LeaderInterval,
+  type LeaderReading,
+} from "@/lib/leaderPreset";
 import { ar } from "@/lib/ar";
 import { holdScalpLevels, scalpPriceTone, type IntradayScalpRow, type ScalpLevelLock } from "@/lib/intradayScalp";
 import { formatPrice } from "@/lib/liquidity";
@@ -42,15 +49,23 @@ export function IntradayScalpCard({
   const [leaderInterval, setLeaderInterval] = useState<LeaderInterval>("15m");
   const symbolsKey = useMemo(() => [...symbols].sort().join(","), [symbols]);
   const leaderBars = useLeaderBars(symbolsKey, leaderInterval, leader);
+  const [signalWindow, setSignalWindow] = useState<IntradayWindow>(() => intradayWindow());
+  useEffect(() => {
+    if (!leader) return;
+    setSignalWindow(intradayWindow());
+    const timer = window.setInterval(() => setSignalWindow(intradayWindow()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [leader]);
   const readings = useMemo(() => {
     const out = new Map<string, LeaderReading | null>();
     if (!leader) return out;
+    const now = new Date();
     for (const row of held) {
       const bars = leaderBars.get(row.symbol);
-      if (bars) out.set(row.symbol, leaderReading(bars, row.stop));
+      if (bars) out.set(row.symbol, leaderReading(bars, row.stop, now));
     }
     return out;
-  }, [held, leader, leaderBars]);
+  }, [held, leader, leaderBars, signalWindow]);
   const visible = useMemo(() => {
     if (!leader) return held;
     const rank = (row: IntradayScalpRow) => {
@@ -97,6 +112,21 @@ export function IntradayScalpCard({
                   {item}
                 </button>
               ))}
+            </span>
+          ) : null}
+          {leader ? (
+            <span
+              data-intraday-window={signalWindow}
+              title="09:30–10:00 مزاد الافتتاح · 10:00–10:15 تذبذب افتتاح · 10:15–15:00 إشارات الدخول"
+              className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                signalWindow === "active"
+                  ? "border-emerald-500/50 text-emerald-200"
+                  : signalWindow === "closed"
+                    ? "border-zinc-700 text-zinc-400"
+                    : "border-amber-500/50 bg-amber-500/10 text-amber-200"
+              }`}
+            >
+              {INTRADAY_WINDOW_LABEL[signalWindow]}
             </span>
           ) : null}
         </div>
@@ -206,6 +236,8 @@ function LeaderLine({ reading, loaded }: { reading: LeaderReading | null | undef
       <div className="flex flex-wrap items-center justify-center gap-1">
         {reading.entry ? (
           <span className="rounded-full border border-emerald-400/60 bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-100">دخول قيادي</span>
+        ) : reading.waiting ? (
+          <span className="rounded-full border border-amber-400/60 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-100">تذبذب افتتاح / ترقب</span>
         ) : null}
         {!reading.liquid ? (
           <span className="rounded-full border border-zinc-600 px-2 py-0.5 font-bold text-zinc-400">سيولة رقيقة</span>

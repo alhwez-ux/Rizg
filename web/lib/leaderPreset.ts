@@ -1,4 +1,27 @@
+import { nowRiyadh } from "@/lib/tasiClock";
+
 export type LeaderInterval = "15m" | "30m";
+
+export type IntradayWindow = "closed" | "preopen" | "opening" | "active";
+
+export const INTRADAY_WINDOW_LABEL: Record<IntradayWindow, string> = {
+  closed: "خارج جلسة التداول",
+  preopen: "مزاد الافتتاح · لا إشارات دخول",
+  opening: "تذبذب افتتاح / ترقب",
+  active: "إشارات الدخول مفعّلة",
+};
+
+/** Riyadh session windows: 09:30–10:00 opening auction, 10:00–10:15 volatile first bar, 10:15–15:00 active entries. */
+export function intradayWindow(now: Date = new Date()): IntradayWindow {
+  const riyadh = nowRiyadh(now);
+  const weekday = riyadh.getUTCDay();
+  if (weekday === 5 || weekday === 6) return "closed";
+  const minutes = riyadh.getUTCHours() * 60 + riyadh.getUTCMinutes();
+  if (minutes >= 9 * 60 + 30 && minutes < 10 * 60) return "preopen";
+  if (minutes >= 10 * 60 && minutes < 10 * 60 + 15) return "opening";
+  if (minutes >= 10 * 60 + 15 && minutes <= 15 * 60) return "active";
+  return "closed";
+}
 
 export interface IntradayBar {
   at: string;
@@ -30,8 +53,10 @@ export interface LeaderReading {
   rvol: number | null;
   barValue: number;
   liquid: boolean;
-  /** EMA 9/20 cross up + RSI 40–65 + RVOL > 1.2 + bar value above the floor. */
+  /** EMA 9/20 cross up + RSI 40–65 + RVOL > 1.2 + bar value above the floor, inside the 10:15–15:00 window. */
   entry: boolean;
+  /** Setup is met but the clock is in the auction or the 10:00–10:15 opening bar. */
+  waiting: boolean;
   score: number;
   exitReasons: string[];
 }
@@ -88,7 +113,7 @@ export function wilderRsi(closes: number[], period = RSI_PERIOD): number | null 
 }
 
 /** Leader / safe-liquidity reading on the last intraday bar; `entryLow` is the scalp stop when known. */
-export function leaderReading(bars: IntradayBar[], entryLow: number | null = null): LeaderReading | null {
+export function leaderReading(bars: IntradayBar[], entryLow: number | null = null, now: Date = new Date()): LeaderReading | null {
   if (bars.length < EMA_SLOW + 2) return null;
   const closes = bars.map((bar) => bar.close);
   const fast = ema(closes, EMA_FAST);
@@ -106,7 +131,10 @@ export function leaderReading(bars: IntradayBar[], entryLow: number | null = nul
   const liquid = barValue > MIN_BAR_VALUE_SAR;
   const rsiZone = rsi != null && rsi > RSI_LOW && rsi < RSI_HIGH;
   const volumeOk = rvol != null && rvol > RVOL_MIN;
-  const entry = crossedUp && rsiZone && volumeOk && liquid;
+  const setup = crossedUp && rsiZone && volumeOk && liquid;
+  const phase = intradayWindow(now);
+  const entry = setup && phase === "active";
+  const waiting = setup && (phase === "preopen" || phase === "opening");
 
   const swingLow = Math.min(...bars.slice(Math.max(0, last - SWING_LOW_BARS), last).map((item) => item.low));
   const exitReasons: string[] = [];
@@ -134,6 +162,7 @@ export function leaderReading(bars: IntradayBar[], entryLow: number | null = nul
     barValue,
     liquid,
     entry,
+    waiting,
     score: Math.max(0, Math.min(100, score)),
     exitReasons,
   };
