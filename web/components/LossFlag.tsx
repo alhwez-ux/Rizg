@@ -2,48 +2,28 @@
 
 import { useEffect, useState } from "react";
 
-import { liveFeedClientSnapshot, subscribeLiveFeedClient } from "@/hooks/useLiveFeedQuotes";
-import { liveStockQuote } from "@/lib/liveFeedQuote";
-import { isLosing } from "@/lib/lossTone";
+import { financialLossStatus } from "@/lib/lossTone";
+import { companyRankFor } from "@/lib/rankingMatrix";
 
-function liveChange(symbol: string): number | null {
-  const value = liveStockQuote(liveFeedClientSnapshot().stocks, symbol)?.changePct;
-  return typeof value === "number" && Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
-}
+/** Flags a company whose reported financials show a loss. Independent of A–E grades, Shariah labels, and price moves. */
+export function LossFlag({ symbol }: { symbol: string }) {
+  const [tip, setTip] = useState<string | null>(null);
 
-function useLiveChangePct(symbol: string, enabled: boolean): number | null {
-  const [value, setValue] = useState<number | null>(() => (enabled ? liveChange(symbol) : null));
   useEffect(() => {
-    if (!enabled) {
-      setValue(null);
-      return;
-    }
-    const sync = () => setValue(liveChange(symbol));
-    sync();
-    return subscribeLiveFeedClient(sync);
-  }, [symbol, enabled]);
-  return value;
-}
+    let alive = true;
+    companyRankFor(symbol)
+      .then((row) => {
+        if (alive) setTip(financialLossStatus(row));
+      })
+      .catch(() => {
+        if (alive) setTip(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [symbol]);
 
-/**
- * Market rows flag on change_pct < 0 (live feed first, then the row's own change).
- * Portfolio rows pass `pnl` and flag on pnl_amount < 0 only.
- */
-export function LossFlag({
-  symbol,
-  changePct,
-  pnl,
-}: {
-  symbol: string;
-  changePct?: number | null;
-  pnl?: number | null;
-}) {
-  const position = pnl !== undefined;
-  const live = useLiveChangePct(symbol, !position);
-  const change = live ?? changePct ?? null;
-  const losing = position ? isLosing(pnl) : isLosing(change);
-  if (!losing) return null;
-  const tip = position ? `صفقة خاسرة: ${(pnl as number).toFixed(2)} ر.س` : `هابط اليوم: ${(change as number).toFixed(2)}%`;
+  if (!tip) return null;
   return (
     <span
       data-loss-flag

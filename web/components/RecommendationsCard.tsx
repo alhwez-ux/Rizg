@@ -615,7 +615,7 @@ function CloseRecoRow({
       <td className={CLOSE_CELL}>
         <span title={row.name} className="block whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]">
           {name}
-          <LossFlag symbol={row.symbol} changePct={change} />
+          <LossFlag symbol={row.symbol} />
         </span>
         <FinancialGradeBadge symbol={row.symbol} />
       </td>

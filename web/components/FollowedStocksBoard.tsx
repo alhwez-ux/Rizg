@@ -438,7 +438,7 @@ function FollowedStockRow({
           >
             {name}
           </span>
-          <LossFlag symbol={company.symbol} changePct={changePercent} />
+          <LossFlag symbol={company.symbol} />
         </span>
       </td>
       <Cell>

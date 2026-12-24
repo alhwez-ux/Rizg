@@ -396,7 +396,7 @@ function SurpriseRowView({
           className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
         >
           {name}
-          <LossFlag symbol={row.symbol} changePct={row.changePercent} />
+          <LossFlag symbol={row.symbol} />
         </button>
       </td>
       <td className={NUM} dir="ltr">

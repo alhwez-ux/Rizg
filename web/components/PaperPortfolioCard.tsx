@@ -1319,7 +1319,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                           <td>
                             <p className="break-words text-[11px] font-bold leading-tight text-zinc-50">
                               {shortCompanyName(item.name)}
-                              <LossFlag symbol={item.symbol} pnl={view.pnl} />
+                              <LossFlag symbol={item.symbol} />
                             </p>
                             <p className="break-words text-[9px] leading-tight text-zinc-500">{item.source}</p>
                           </td>
@@ -1389,7 +1389,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 border-b border-zinc-800 px-1.5 py-1">
                         <p className="min-w-0 break-words text-[13px] font-bold leading-4 text-zinc-50">
                           {shortCompanyName(item.name)}
-                          <LossFlag symbol={item.symbol} pnl={view.pnl} />
+                          <LossFlag symbol={item.symbol} />
                         </p>
                         <span dir="ltr" className="font-mono text-[11px] text-zinc-400">
                           {item.symbol}
@@ -1457,7 +1457,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                       <tr key={`${item.id}-closed`}>
                         <td className="break-words text-[11px] font-bold text-zinc-50">
                           {shortCompanyName(item.name)}
-                          <LossFlag symbol={item.symbol} pnl={item.realized} />
+                          <LossFlag symbol={item.symbol} />
                         </td>
                         <td dir="ltr" className="font-mono text-[11px] text-zinc-300">
                           {item.symbol}
@@ -1489,7 +1489,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                 {book.closed.map((item) => (
                   <li key={`${item.id}-closed-card`} className="overflow-hidden rounded-lg border border-zinc-700">
                     <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-1.5 py-1 text-xs text-zinc-300">
-                      <CompanyName symbol={item.symbol} name={item.name} pnl={item.realized} />
+                      <CompanyName symbol={item.symbol} name={item.name} />
                       <span dir="ltr" className={`font-mono font-bold ${pnlTone(item.realized)}`}>
                         {money(item.realized)}
                       </span>

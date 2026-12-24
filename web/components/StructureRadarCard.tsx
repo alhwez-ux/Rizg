@@ -300,7 +300,7 @@ export function StructureRadarCard({
                     />
                     <span className="inline-flex items-center text-zinc-100">
                       {shortCompanyName(row.name)}
-                      <LossFlag symbol={row.symbol} changePct={row.changePct} />
+                      <LossFlag symbol={row.symbol} />
                     </span>
                     <span className="font-mono tabular-nums text-zinc-400">{row.symbol}</span>
                   </span>

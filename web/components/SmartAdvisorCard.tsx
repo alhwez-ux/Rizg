@@ -393,7 +393,7 @@ export function SmartAdvisorCard({
                     <div className="min-w-0">
                       <p className="break-words text-base font-bold text-zinc-50">
                         {title || position.symbol}
-                        <LossFlag symbol={position.symbol} pnl={live != null && position.buy > 0 ? (live - position.buy) * position.qty : null} />
+                        <LossFlag symbol={position.symbol} />
                       </p>
                       <p className="mt-1 font-mono text-xs text-zinc-400" dir="ltr">
                         {position.symbol}
