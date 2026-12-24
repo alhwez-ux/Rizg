@@ -97,6 +97,41 @@ def collect_live_quotes(root: Path | None = None) -> list[dict[str, Any]]:
     return quotes
 
 
+def collect_daily_history(root: Path | None = None, sessions: int = 90) -> list[dict[str, Any]]:
+    """Completed daily OHLC bars per main-market symbol from the TickerChart daily FlatFiles."""
+
+    base = root or tclive_root()
+    mapping = load_id_to_symbol(base / "Cache" / _CACHE_NAME)
+    daily_dir = discover_interval_dir(base / "FlatFiles", 86_400.0)
+    if daily_dir is None or not mapping:
+        return []
+    today = now_riyadh().date()
+    rows: list[dict[str, Any]] = []
+    for path in daily_dir.glob("*.dat"):
+        symbol = mapping.get(path.stem)
+        if not symbol:
+            continue
+        for bar in read_last_bars(path, sessions + 1):
+            day = bar.time.date()
+            if day >= today or bar.close <= 0:
+                continue
+            if not (bar.low > 0 and bar.high >= bar.low and bar.low <= bar.close <= bar.high):
+                continue
+            row: dict[str, Any] = {
+                "symbol": symbol,
+                "date": day.isoformat(),
+                "open": round(bar.open, 4),
+                "high": round(bar.high, 4),
+                "low": round(bar.low, 4),
+                "close": round(bar.close, 4),
+                "source": "tickerchart",
+            }
+            if bar.volume:
+                row["volume"] = round(bar.volume)
+            rows.append(row)
+    return rows
+
+
 def discover_minute_dir(flat_root: Path) -> Path | None:
     return discover_interval_dir(flat_root, 60.0)
 

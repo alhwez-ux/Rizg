@@ -145,6 +145,12 @@ class LastQuoteBook:
                         bars[-1]["volume"] = current + qty if accumulate_volume else qty
                 else:
                     bars.append({"date": day, "close": number, "volume": qty if qty and qty > 0 else 0.0})
+                if item.get("source") == TICKERCHART_SOURCE:
+                    bars[-1]["source"] = TICKERCHART_SOURCE
+                    for key in ("open", "high", "low"):
+                        value = _positive(row.get(key))
+                        if value is not None:
+                            bars[-1][key] = value
                 self._history[ticker] = bars[-_HISTORY_LIMIT:]
                 applied += 1
             if applied:

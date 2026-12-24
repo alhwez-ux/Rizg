@@ -15,7 +15,11 @@ export async function GET(request: NextRequest) {
   const pureOnly = request.nextUrl.searchParams.get("pure_only") === "true";
   const upstreamPhase = await loadUpstreamPayload(pureOnly);
   const upstream = upstreamPhase.rows;
-  const symbols = upstream.map((row) => String(row.symbol || "")).filter((symbol) => /^\d{4}$/.test(symbol));
+  // The backend row carries the TickerChart price; Yahoo only fills rows that have none.
+  const symbols = upstream
+    .filter((row) => !(Number(row.last_price) > 0))
+    .map((row) => String(row.symbol || ""))
+    .filter((symbol) => /^\d{4}$/.test(symbol));
   const lastPrices = symbols.length ? await fetchYahooLasts(symbols) : {};
   const today = riyadhToday();
   const data = upstream.map((row) => bindRow(row, lastPrices, today)).filter((row) => row != null);
@@ -68,7 +72,7 @@ async function loadUpstreamPayload(pureOnly: boolean): Promise<{
 function bindRow(row: Record<string, unknown>, lastPrices: Record<string, number>, today: string): Record<string, unknown> | null {
   const symbol = String(row.symbol || "").trim().toUpperCase();
   const quoted = Number(row.last_price);
-  const live = lastPrices[symbol] ?? (Number.isFinite(quoted) && quoted > 0 ? quoted : undefined);
+  const live = Number.isFinite(quoted) && quoted > 0 ? quoted : lastPrices[symbol];
   const templateEntry = priceText(row.entry_price) ?? (live != null ? String(live) : null);
   const templateTarget = priceText(row.target_price);
   const templateStop = priceText(row.stop_loss);

@@ -260,7 +260,10 @@ async def _live_rankings_response(request: Request) -> RankingMatrixResponse:
             for item in tape.values()
             if not is_prohibited(str(item.get("symbol") or ""))
         ]
-    overlay_session_closes(rows, phase=session_phase(now_riyadh()))
+    tickerchart_priced = {
+        str(symbol).strip().upper() for symbol, item in tape.items() if (item or {}).get("last_price") is not None
+    }
+    overlay_session_closes(rows, phase=session_phase(now_riyadh()), keep_price=tickerchart_priced)
     synced_at = datetime.now(timezone.utc).isoformat()
     if rows:
         return RankingMatrixResponse(

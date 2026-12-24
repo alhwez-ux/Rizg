@@ -411,8 +411,12 @@ def overlay_session_closes(
     *,
     phase: str,
     official: dict[str, dict[str, Any]] | None = None,
+    keep_price: set[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Replace a print-sized volume with the measured session close. Never invent a price."""
+    """Replace a print-sized volume with the measured session close. Never invent a price.
+
+    Symbols in `keep_price` already carry a TickerChart price; only an implausible volume is filled.
+    """
 
     book = official if official is not None else load_official_session()
     closed = phase not in {"preopen", "open", "auction"}
@@ -423,6 +427,10 @@ def overlay_session_closes(
         known = book.get(ticker)
         volume = _number(row.get("volume"))
         implausible = volume is None or volume < _VOLUME_FLOOR
+        if keep_price and ticker in keep_price:
+            if implausible and known is not None and known.get("volume"):
+                row["volume"] = known["volume"]
+            continue
         if closed and known is not None:
             official_price = known["last_price"]
             known_day = str(known.get("session_date") or "")[:10]

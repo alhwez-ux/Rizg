@@ -31,7 +31,7 @@ from app.services.shariah import company_name_for, is_debt_instrument, is_prohib
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
 from app.services.tickchart_tape import SymbolTape, parse_book_levels
 from app.services.explosive_momentum import evaluate_explosive, inputs_from_snapshot
-from app.services.last_quotes import LastQuoteBook
+from app.services.last_quotes import TICKERCHART_SOURCE, LastQuoteBook
 from app.services.under_watch import UnderWatchService
 from app.services.watchlist import WatchlistService
 
@@ -307,6 +307,9 @@ class TickChartFeed:
         )
         self.seed_last_closes()
         self.sync_screener(force=True)
+        self._history_task = asyncio.create_task(
+            asyncio.to_thread(self.hydrate_tickerchart_history), name="tickerchart-daily-history"
+        )
         if self.local_bridge_mode:
             self.ensure_close_book()
             self._feed_mode = "local-bridge"
@@ -498,6 +501,7 @@ class TickChartFeed:
             if stamp is not None:
                 extras["session_date"] = stamp
             extras["market_time"] = datetime.now(timezone.utc)
+            extras["source"] = TICKERCHART_SOURCE
             accepted.append(extras)
         if not accepted:
             return 0
@@ -2371,6 +2375,23 @@ class TickChartFeed:
                     bar[key] = value
             bars.append(bar)
         return bars
+
+    def hydrate_tickerchart_history(self, root: Path | None = None) -> int:
+        """Load completed daily OHLC from the TickerChart FlatFiles; these bars outrank public history."""
+
+        from app.services.uniticker_flatfiles import collect_daily_history
+
+        try:
+            bars = collect_daily_history(root)
+        except Exception:
+            logger.warning("TickerChart daily history read failed", exc_info=True)
+            return 0
+        if not bars:
+            return 0
+        applied = self.import_close_history(bars)
+        self._daily_atr_memo.clear()
+        logger.info("TickerChart daily history: %s bars applied from %s rows", applied, len(bars))
+        return applied
 
     async def _hydrate_close_history(self) -> None:
         try:
