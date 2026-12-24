@@ -66,6 +66,7 @@ interface Pillar {
 }
 
 const RSI_PERIOD = 14;
+const RSI_MIN_PERIOD = 9;
 const MACD_FAST = 12;
 const MACD_SLOW = 26;
 const MACD_SIGNAL = 9;
@@ -182,8 +183,8 @@ export function buildTechnicalReadout(input: TechnicalInput): TechnicalReadout |
   const swingLow = high == null && low == null ? null : minPositive(low, last);
   const levels = fibonacci(swingHigh, swingLow);
   const closes = withLiveLast(seriesFrom(input), last);
-  const rsiPeriod = closes.length >= RSI_PERIOD + 1 ? RSI_PERIOD : closes.length >= 3 ? closes.length - 1 : 0;
-  const rsiValue = rsiPeriod >= 2 ? round(rsi(closes, rsiPeriod), 1) : null;
+  const rsiPeriod = closes.length >= RSI_PERIOD + 1 ? RSI_PERIOD : closes.length >= RSI_MIN_PERIOD + 1 ? closes.length - 1 : 0;
+  const rsiValue = rsiPeriod >= RSI_MIN_PERIOD ? round(rsi(closes, rsiPeriod), 1) : null;
   const histogram = macdHistogram(closes);
   const rvol = positive(input.volumeRatio);
   const atr = positive(input.atr);
@@ -373,10 +374,10 @@ function sessionFlow(input: TechnicalInput): { balance: number; pillar: Pillar }
     const vote: Pillar["vote"] = balance > 0.08 ? "up" : balance < -0.08 ? "down" : "accum";
     const text =
       vote === "up"
-        ? `تدفق OBV للجلسة شرائي: حجم الشراء يتقدم بنسبة ${Math.round(balance * 100)}%.`
+        ? `ميزان أحجام الجلسة شرائي: حجم الشراء يتقدم بنسبة ${Math.round(balance * 100)}%.`
         : vote === "down"
-          ? `تدفق OBV للجلسة بيعي: حجم البيع يتقدم بنسبة ${Math.round(Math.abs(balance) * 100)}%.`
-          : "تدفق OBV للجلسة متوازن بين الشراء والبيع.";
+          ? `ميزان أحجام الجلسة بيعي: حجم البيع يتقدم بنسبة ${Math.round(Math.abs(balance) * 100)}%.`
+          : "ميزان أحجام الجلسة متوازن بين الشراء والبيع.";
     return { balance, pillar: { weight: clamp(Math.round(Math.abs(balance) * 90 + 15), 15, 90), text, vote } };
   }
   const net = finite(input.netFlow);
@@ -451,7 +452,7 @@ function missingLabels(present: Record<string, boolean>): string | null {
     vwap: "متوسط الجلسة",
     rsi: "القوة النسبية",
     macd: "الماكد",
-    obv: "تدفق OBV",
+    obv: "ميزان أحجام الشراء والبيع",
     rvol: "معامل الحجم",
     atr: "ATR",
     range: "دعم الجلسة وفيبوناتشي",

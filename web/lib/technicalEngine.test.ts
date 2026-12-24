@@ -193,17 +193,21 @@ const session = buildTechnicalReadout(
     closes: [{ close: 10 }, { close: 9.8 }, { close: 10 }],
   }),
 );
-assert.equal(session?.rsiPeriod, 2);
-assert.match(session?.reasons.join(" ") ?? "", /نافذة 2/);
+assert.equal(session?.rsi, null);
+assert.equal(session?.rsiPeriod, null);
 assert.match(session?.reasons.join(" ") ?? "", /صافي تدفق السيولة/);
 assert.doesNotMatch(JSON.stringify(session), /OBV/);
 assert.doesNotMatch(JSON.stringify(session), /القوة النسبية 14/);
 
 const liveLast = 13;
-const source = { last: liveLast, closes: [10, 11, 12] };
+const source = { last: liveLast, closes: [10, 11, 10.5, 11.2, 11.8, 11.4, 12, 12.4, 11.9, 12] };
 const synced = buildTechnicalReadout(tape({ last: source.last, closes: source.closes.map((close) => ({ close })), high: 14, vwap: 12 }));
 assert.equal(source.last, liveLast);
-assert.equal(synced?.rsi, rsi([10, 11, 12, liveLast], 3));
+assert.equal(synced?.rsiPeriod, 10);
+assert.equal(synced?.rsi, Math.round((rsi([...source.closes, liveLast], 10) ?? 0) * 10) / 10);
+
+const shortTape = buildTechnicalReadout(tape({ last: 13, closes: [10, 11, 12].map((close) => ({ close })), high: 14, vwap: 12 }));
+assert.equal(shortTape?.rsi, null);
 
 const aboveVwap = buildTechnicalReadout(
   tape({
