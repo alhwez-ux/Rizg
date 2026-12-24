@@ -8,7 +8,7 @@ import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useFastRebound } from "@/hooks/useFastRebound";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
-import { useLosingName } from "@/hooks/useLosingName";
+import { LossFlag } from "@/components/LossFlag";
 import { ar } from "@/lib/ar";
 import {
   applyFastReboundLivePrice,
@@ -26,7 +26,6 @@ import { nextFastReboundSort, orderFastReboundRows, type FastReboundSort, type F
 import { guidanceBadgeClass } from "@/lib/followedGuidance";
 import { formatPrice } from "@/lib/liquidity";
 import type { ShariahFilter } from "@/lib/shariah";
-import { nameTone } from "@/lib/lossTone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const CELL = "overflow-hidden border border-zinc-600 px-0 py-1 align-middle text-[9px] leading-tight sm:px-0.5 sm:text-[11px]";
@@ -190,7 +189,6 @@ function FastReboundRowView({
   const tone = fastReboundPriceTone(row);
   const ohlc = tone ? null : fastReboundOhlcTone(row);
   const name = shortCompanyName(row.name) || row.name;
-  const losing = useLosingName(row.symbol);
   const klass = fastReboundClassLabel(row.symbol, row.shariahStatus);
   const scoreClass = row.score > 0 ? "num-up" : "num-flat";
   return (
@@ -200,9 +198,10 @@ function FastReboundRowView({
           type="button"
           title={row.name}
           onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-          className={`w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight ${nameTone(losing)} sm:text-[11px]`}
+          className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
         >
           {name}
+          <LossFlag symbol={row.symbol} />
         </button>
       </td>
       <td className={NUM} dir="ltr">

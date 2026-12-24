@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, typ
 
 import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
+import { LossFlag } from "@/components/LossFlag";
 import { followedGuidance, GUIDANCE_WATCH } from "@/lib/followedGuidance";
-import { isLosing, nameTone } from "@/lib/lossTone";
 import { useConfirmedReading } from "@/lib/readingHold";
 import {
   compareFollowedMetrics,
@@ -353,8 +353,7 @@ function FollowedStockRow({
   const namePress = useRef(0);
   const priceTone = percentTone(changePercent);
   const changeTone = priceTone;
-  const losing = isLosing(changePercent);
-  const rowMark = losing ? undefined : surge ? "surge" : guidance === GUIDANCE_WATCH ? "watch" : undefined;
+  const rowMark = surge ? "surge" : guidance === GUIDANCE_WATCH ? "watch" : undefined;
   const openRow = () => onOpen({ symbol: company.symbol, name });
   const onRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
     if (swiped()) return;
@@ -434,11 +433,12 @@ function FollowedStockRow({
           <span
             data-company-mark={rowMark}
             data-name-locked={company.nameLocked ? "1" : undefined}
-            className={`min-w-0 text-[12px] font-bold ${nameTone(losing)} ${company.nameLocked ? "break-words" : ""}`}
+            className={`min-w-0 text-[12px] font-bold text-zinc-50 ${company.nameLocked ? "break-words" : ""}`}
             title={company.nameLocked ? name : ar.portfolioDoubleAdd}
           >
             {name}
           </span>
+          <LossFlag symbol={company.symbol} changePct={changePercent} />
         </span>
       </td>
       <Cell>

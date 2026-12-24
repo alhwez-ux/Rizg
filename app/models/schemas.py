@@ -629,6 +629,7 @@ class ExpectedRatiosResponse(BaseModel):
     session_label: str
     session_date: str = ""
     source: str = "eod"
+    formula_version: str = ""
     count: int = 0
     min_confidence: float = 75
     hint: str = ""

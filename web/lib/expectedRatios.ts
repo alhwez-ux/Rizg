@@ -43,6 +43,7 @@ export interface ExpectedRatiosResponse {
   sessionLabel: string;
   sessionDate: string;
   source: string;
+  formulaVersion: string;
   count: number;
   minConfidence: number;
   hint: string;
@@ -76,6 +77,7 @@ export function parseExpectedRatios(payload: unknown): ExpectedRatiosResponse {
     sessionLabel: String(body.session_label ?? ""),
     sessionDate: String(body.session_date ?? ""),
     source: String(body.source ?? ""),
+    formulaVersion: String(body.formula_version ?? ""),
     count: data.length,
     minConfidence: toFiniteNumber(body.min_confidence) ?? 75,
     hint: String(body.hint ?? ""),

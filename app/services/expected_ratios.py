@@ -24,6 +24,7 @@ from app.services.shariah import (
 from app.services.rebound_confirmation import REBOUND_CLOSE_BOOST, confirm_rebound_close
 from app.services.tasi_clock import latest_completed_session, now_riyadh, phase_label, session_phase
 
+FORMULA_VERSION = "chart-v2"
 MIN_CONFIDENCE = 75
 STRONG_CLOSE_MIN = 50
 SCAN_LIMIT = 15
@@ -123,6 +124,7 @@ def scan_expected_ratios(
         "session_label": phase_label(phase),
         "session_date": latest_completed_session(current).isoformat(),
         "source": "eod",
+        "formula_version": FORMULA_VERSION,
         "count": len(picked),
         "min_confidence": MIN_CONFIDENCE,
         "first_hour": first_hour,

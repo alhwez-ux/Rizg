@@ -8,13 +8,12 @@ import { entryPriceClass } from "@/components/EntryPriceMark";
 import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useReversalRadar } from "@/hooks/useReversalRadar";
-import { useLosingName } from "@/hooks/useLosingName";
+import { LossFlag } from "@/components/LossFlag";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
 import { reversalIsComplete, reversalPriceTone, reversalProgress, type LiquidityMark, type ReversalRow, type ReversalTimeframe } from "@/lib/reversalRadar";
 import { nextReversalSort, orderReversalRows, type ReversalSort, type ReversalSortColumn } from "@/lib/reversalRadarTableSort";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
-import { nameTone } from "@/lib/lossTone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const LIQUIDITY_TONE: Record<LiquidityMark, string> = {
@@ -190,7 +189,6 @@ function ReversalTableRow({
   const tone = reversalPriceTone(row);
   const status = reversalStatus(row);
   const name = shortCompanyName(row.name) || row.name;
-  const losing = useLosingName(row.symbol);
   return (
     <tr data-reversal-row={row.symbol} data-near={reversalIsComplete(row) ? "no" : "yes"} className="bg-zinc-950/40">
       <td className={CELL}>
@@ -198,9 +196,10 @@ function ReversalTableRow({
           type="button"
           title={row.name}
           onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-          className={`w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight ${nameTone(losing)} sm:text-[11px]`}
+          className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
         >
           {name}
+          <LossFlag symbol={row.symbol} />
         </button>
       </td>
       <td className={NUM} dir="ltr">

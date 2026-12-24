@@ -2,18 +2,23 @@ import type { ExpectedRatioRow } from "@/lib/expectedRatios";
 import { isBlockedSymbol } from "@/lib/shariah";
 import { tasiSessionPhase } from "@/lib/tasiClock";
 
-const STORAGE_KEY = "rizg-expected-ratios-pin";
+/** Bump with the backend FORMULA_VERSION so a book scored by an older formula is never held. */
+export const EXPECTED_FORMULA_VERSION = "chart-v2";
+const LEGACY_STORAGE_KEY = "rizg-expected-ratios-pin";
+const STORAGE_KEY = `${LEGACY_STORAGE_KEY}:${EXPECTED_FORMULA_VERSION}`;
 const RIYADH_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 export interface ExpectedRatioPin {
   sessionDate: string;
   rows: ExpectedRatioRow[];
   verified: string[];
+  formula?: string;
 }
 
 export interface ExpectedRatioBook {
   sessionDate: string;
   rows: ExpectedRatioRow[];
+  formula?: string;
 }
 
 function parseIsoDate(iso: string): { y: number; m: number; d: number } | null {
@@ -117,18 +122,21 @@ export function adoptExpectedPin(
   incoming: ExpectedRatioBook | null,
   now: Date,
 ): ExpectedRatioPin | null {
-  if (current && pinStillHeld(current.sessionDate, now)) return current;
-  const rows = incoming ? cleanRows(incoming.rows) : [];
+  const formula = incoming?.formula || undefined;
   const sessionDate = String(incoming?.sessionDate ?? "").slice(0, 10);
+  const held = current != null && formula != null && current.formula !== formula ? null : current;
+  if (held && pinStillHeld(held.sessionDate, now)) return held;
+  const rows = incoming ? cleanRows(incoming.rows) : [];
   if (rows.length && sessionHasClosed(sessionDate, now) && pinStillHeld(sessionDate, now)) {
-    const previous = current && current.sessionDate === sessionDate ? current.verified : [];
+    const previous = held && held.sessionDate === sessionDate ? held.verified : [];
     return {
       sessionDate,
       rows,
       verified: previous.filter((symbol) => rows.some((row) => row.symbol === symbol)),
+      formula,
     };
   }
-  return current;
+  return held;
 }
 
 /** The forecast is achieved once price reaches the breakout or the low end of the expected ratio. */
@@ -193,7 +201,7 @@ export function readExpectedPin(): ExpectedRatioPin | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const body = JSON.parse(raw) as { sessionDate?: unknown; rows?: unknown; verified?: unknown };
+    const body = JSON.parse(raw) as { sessionDate?: unknown; rows?: unknown; verified?: unknown; formula?: unknown };
     const sessionDate = String(body.sessionDate ?? "").slice(0, 10);
     if (!parseIsoDate(sessionDate) || !Array.isArray(body.rows)) return null;
     const rows = body.rows.map(storedRow).filter((row): row is ExpectedRatioRow => row != null);
@@ -201,7 +209,7 @@ export function readExpectedPin(): ExpectedRatioPin | null {
     const verified = Array.isArray(body.verified)
       ? body.verified.map((item) => String(item).trim().toUpperCase()).filter((symbol) => rows.some((row) => row.symbol === symbol))
       : [];
-    return { sessionDate, rows, verified };
+    return { sessionDate, rows, verified, formula: typeof body.formula === "string" && body.formula ? body.formula : undefined };
   } catch {
     return null;
   }
@@ -210,6 +218,7 @@ export function readExpectedPin(): ExpectedRatioPin | null {
 export function writeExpectedPin(pin: ExpectedRatioPin | null): void {
   if (typeof window === "undefined") return;
   try {
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
     if (!pin || !pin.rows.length) window.localStorage.removeItem(STORAGE_KEY);
     else window.localStorage.setItem(STORAGE_KEY, JSON.stringify(pin));
   } catch {

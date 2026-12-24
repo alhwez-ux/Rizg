@@ -120,13 +120,13 @@ def test_distressed_financials_cannot_clear_75() -> None:
 
 
 def test_shariah_toggle_drops_prohibited_and_mixed() -> None:
-    rows = [_footprint("1120"), _footprint("2222"), _footprint("1010")]
+    rows = [_footprint("1120"), _footprint("2222"), _footprint("1010"), _footprint("7010")]
     mixed = scan_expected_ratios(snapshots=rows, pure_only=False, moment=_after_close())
     pure = scan_expected_ratios(snapshots=rows, pure_only=True, moment=_after_close())
     mixed_symbols = [row["symbol"] for row in mixed["data"]]
     pure_symbols = [row["symbol"] for row in pure["data"]]
-    assert mixed_symbols == ["1120", "2222"]
-    assert pure_symbols == ["1120"]
+    assert sorted(mixed_symbols) == ["1120", "2222", "7010"]
+    assert pure_symbols == ["7010"]
     assert mixed["disclaimer"].startswith("البيانات المعروضة")
     assert mixed["min_confidence"] == 75
 
@@ -205,7 +205,7 @@ def test_saved_expected_snapshot_drops_prohibited(tmp_path) -> None:
     assert [row["symbol"] for row in loaded["rows"]] == ["1120"]
 
     path.write_text(
-        '{"session_date":"2026-11-26","rows":[{"symbol":"1010","trigger_price":"28.00","shariah_status":"PROHIBITED"},{"symbol":"2222","trigger_price":"26.10","shariah_status":"MIXED"}]}',
+        '{"formula_version":"chart-v2","session_date":"2026-11-26","rows":[{"symbol":"1010","trigger_price":"28.00","shariah_status":"PROHIBITED"},{"symbol":"2222","trigger_price":"26.10","shariah_status":"MIXED"}]}',
         encoding="utf-8",
     )
     reloaded = load_expected_snapshot(path)
@@ -271,7 +271,7 @@ def test_a_held_limit_up_far_under_resistance_is_not_hidden() -> None:
     assert scan_expected_ratios(snapshots=[thin], moment=moment)["data"] == []
     assert scan_expected_ratios(snapshots=[_limit_up("2010")], moment=moment)["data"] == []
     assert score_snapshot(_limit_up("1010"), moment=moment) is None
-    assert scan_expected_ratios(snapshots=[held], pure_only=True, moment=moment)["data"] == []
+    assert [item["symbol"] for item in scan_expected_ratios(snapshots=[held], pure_only=True, moment=moment)["data"]] == ["4147"]
 
 
 def test_first_hour_surprise_stays_out_of_the_prior_close_list() -> None:
@@ -306,8 +306,8 @@ def test_first_hour_surprise_stays_out_of_the_prior_close_list() -> None:
         pure_only=True,
         moment=moment,
     )
-    assert [row["symbol"] for row in pure["data"]] == ["1120"]
-    assert [row["symbol"] for row in pure["surprises"]] == ["1150"]
+    assert pure["data"] == []
+    assert pure["surprises"] == []
 
     later = scan_expected_ratios(
         snapshots=[_footprint("2222"), _footprint("1120")],

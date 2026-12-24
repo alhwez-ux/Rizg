@@ -4,9 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
+import { LossFlag } from "@/components/LossFlag";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
-import { useLosingName } from "@/hooks/useLosingName";
 import { readFollowedCompanies } from "@/hooks/useMarketRadarList";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { fetchAmdRadar } from "@/lib/amdRadar";
@@ -78,7 +78,6 @@ import { isPostCloseSession, isPreOpenSession, isSurgeSession } from "@/lib/tasi
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { fetchWeeklyGift } from "@/lib/weeklyGift";
-import { isLosing, nameTone } from "@/lib/lossTone";
 
 const AUTO_EXIT_KEY = "rizg-paper-auto-exit";
 const SYNC_TONE: Record<SyncStatus, string> = {
@@ -1318,7 +1317,10 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                       return (
                         <tr key={item.id} className="odd:bg-zinc-900/40">
                           <td>
-                            <p className={`break-words text-[11px] font-bold leading-tight ${nameTone(isLosing(view.pnl, view.pnlPct))}`}>{shortCompanyName(item.name)}</p>
+                            <p className="break-words text-[11px] font-bold leading-tight text-zinc-50">
+                              {shortCompanyName(item.name)}
+                              <LossFlag symbol={item.symbol} pnl={view.pnl} />
+                            </p>
                             <p className="break-words text-[9px] leading-tight text-zinc-500">{item.source}</p>
                           </td>
                           <td dir="ltr" className="font-mono text-[11px] text-zinc-300">
@@ -1385,7 +1387,10 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                   return (
                     <li key={item.id} className="min-w-0 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950">
                       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 border-b border-zinc-800 px-1.5 py-1">
-                        <p className={`min-w-0 break-words text-[13px] font-bold leading-4 ${nameTone(isLosing(view.pnl, view.pnlPct))}`}>{shortCompanyName(item.name)}</p>
+                        <p className="min-w-0 break-words text-[13px] font-bold leading-4 text-zinc-50">
+                          {shortCompanyName(item.name)}
+                          <LossFlag symbol={item.symbol} pnl={view.pnl} />
+                        </p>
                         <span dir="ltr" className="font-mono text-[11px] text-zinc-400">
                           {item.symbol}
                         </span>
@@ -1450,7 +1455,10 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                   <tbody>
                     {book.closed.map((item) => (
                       <tr key={`${item.id}-closed`}>
-                        <td className={`break-words text-[11px] font-bold ${nameTone(isLosing(item.realized))}`}>{shortCompanyName(item.name)}</td>
+                        <td className="break-words text-[11px] font-bold text-zinc-50">
+                          {shortCompanyName(item.name)}
+                          <LossFlag symbol={item.symbol} pnl={item.realized} />
+                        </td>
                         <td dir="ltr" className="font-mono text-[11px] text-zinc-300">
                           {item.symbol}
                         </td>
@@ -1481,7 +1489,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                 {book.closed.map((item) => (
                   <li key={`${item.id}-closed-card`} className="overflow-hidden rounded-lg border border-zinc-700">
                     <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-1.5 py-1 text-xs text-zinc-300">
-                      <CompanyName symbol={item.symbol} name={item.name} pnl={item.realized} live={false} />
+                      <CompanyName symbol={item.symbol} name={item.name} pnl={item.realized} />
                       <span dir="ltr" className={`font-mono font-bold ${pnlTone(item.realized)}`}>
                         {money(item.realized)}
                       </span>
@@ -1509,7 +1517,6 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
 }
 
 function BuyLine({ name, symbol, onBuy }: { name: string; symbol: string; onBuy: () => void }) {
-  const losing = useLosingName(symbol);
   return (
     <li className="min-w-0">
       <button
@@ -1521,7 +1528,10 @@ function BuyLine({ name, symbol, onBuy }: { name: string; symbol: string; onBuy:
         }}
         className="flex w-full min-w-0 select-none items-center justify-center gap-1 overflow-hidden rounded-xl px-1 py-0.5 text-center text-xs hover:bg-zinc-900"
       >
-        <span className={`min-w-0 break-words ${nameTone(losing, "text-zinc-100")}`}>{shortCompanyName(name)}</span>
+        <span className="min-w-0 break-words text-zinc-100">
+          {shortCompanyName(name)}
+          <LossFlag symbol={symbol} />
+        </span>
         <span dir="ltr" className="shrink-0 font-mono text-zinc-400">
           {symbol}
         </span>

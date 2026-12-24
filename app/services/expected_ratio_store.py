@@ -7,6 +7,8 @@ import threading
 from pathlib import Path
 from typing import Any, Mapping
 
+from app.services.expected_ratios import FORMULA_VERSION
+
 _DEFAULT_PATH = Path("data/expected_ratio_snapshot.json")
 _GUARD = threading.RLock()
 
@@ -39,6 +41,7 @@ def save_expected_snapshot(payload: Mapping[str, Any], path: Path | None = None)
             }
         )
     body = {
+        "formula_version": FORMULA_VERSION,
         "session_date": session_date,
         "saved_at": str(payload.get("scanned_at") or ""),
         "rows": rows,
@@ -57,6 +60,8 @@ def load_expected_snapshot(path: Path | None = None) -> dict[str, Any] | None:
         except (OSError, json.JSONDecodeError):
             return None
     if not isinstance(payload, dict) or not isinstance(payload.get("rows"), list):
+        return None
+    if payload.get("formula_version") != FORMULA_VERSION:
         return None
     payload["rows"] = [
         row

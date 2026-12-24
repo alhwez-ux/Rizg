@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { LossFlag } from "@/components/LossFlag";
 import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
@@ -16,7 +17,6 @@ import type { FvgRow } from "@/lib/fvgRadar";
 import { liveStockQuote, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
 import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate, type QuoteGate } from "@/lib/quoteGate";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
-import { isLosing, nameTone } from "@/lib/lossTone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 export type StructureChip = "all" | "agree2" | "bullish" | "ready" | "quiet";
@@ -298,7 +298,10 @@ export function StructureRadarCard({
                         !row.gate ? "bg-zinc-600" : quoteGateHealthy(row.gate) ? "bg-emerald-400" : row.gate.alert_suppressed_reason ? "bg-rose-400" : "bg-amber-400"
                       }`}
                     />
-                    <span className={nameTone(isLosing(row.changePct), "text-zinc-100")}>{shortCompanyName(row.name)}</span>
+                    <span className="inline-flex items-center text-zinc-100">
+                      {shortCompanyName(row.name)}
+                      <LossFlag symbol={row.symbol} changePct={row.changePct} />
+                    </span>
                     <span className="font-mono tabular-nums text-zinc-400">{row.symbol}</span>
                   </span>
                 </td>

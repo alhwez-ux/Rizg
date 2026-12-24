@@ -7,13 +7,12 @@ import { entryPriceClass } from "@/components/EntryPriceMark";
 import { FinancialGradeBadge } from "@/components/GradeBadge";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { LiquidityRadarCard } from "@/components/LiquidityRadarCard";
+import { LossFlag } from "@/components/LossFlag";
 import { CloseRecommendationIcon } from "@/components/CloseRecommendationIcon";
 import { PathBadge } from "@/components/PathBadge";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { graduatedTargets } from "@/lib/tradeTargets";
 import { useTasiSession } from "@/hooks/useTasiSession";
-import { useLosingName } from "@/hooks/useLosingName";
-import { nameTone } from "@/lib/lossTone";
 import { closeSectionLocked } from "@/lib/closeAlertGate";
 import { closedSessionDay, hasClosedPin, holdClosedRows } from "@/lib/closedListPin";
 import { sessionPollMs } from "@/lib/sessionPoll";
@@ -600,7 +599,6 @@ function CloseRecoRow({
 }) {
   const name = shortCompanyName(row.name) || row.name;
   const change = row.change_percent != null && Number.isFinite(row.change_percent) ? row.change_percent : null;
-  const losing = useLosingName(row.symbol, [change]);
   return (
     <tr
       data-close-row={row.symbol}
@@ -615,8 +613,9 @@ function CloseRecoRow({
       className={`cursor-pointer ${selected ? "bg-sky-950/40" : "bg-zinc-950/40"}`}
     >
       <td className={CLOSE_CELL}>
-        <span title={row.name} className={`block whitespace-normal break-words text-[9px] font-bold leading-tight ${nameTone(losing)} sm:text-[11px]`}>
+        <span title={row.name} className="block whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]">
           {name}
+          <LossFlag symbol={row.symbol} changePct={change} />
         </span>
         <FinancialGradeBadge symbol={row.symbol} />
       </td>
