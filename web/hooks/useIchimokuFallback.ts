@@ -5,33 +5,31 @@ import { useEffect, useState } from "react";
 import { cachedDailySeries, fetchDailySeries, FULL_SERIES_BARS, type DailySeries } from "@/lib/dailySeries";
 import { ichimokuReading, type IchimokuTrend } from "@/lib/ichimoku";
 
-const SOURCE_LABEL: Record<DailySeries["source"], string> = {
-  tickerchart: "TickChart",
-  yahoo: "Yahoo .SR",
-  merged: "TickChart + Yahoo .SR",
-  none: "لا يوجد مصدر",
-};
+export const ICHIMOKU_SOURCE_TICKCHART = "المصدر: تكرتشارت";
+export const ICHIMOKU_SOURCE_YAHOO = "المصدر: ياهو الاحتياطي";
+export const ICHIMOKU_INSUFFICIENT = "بيانات غير كافية";
 
 export interface IchimokuFallback {
   trend: IchimokuTrend | null;
-  /** Why the cloud is blank, or where the computed reading came from. */
+  /** Source line, or `بيانات غير كافية`, plus the candle detail. */
   note: string;
+  /** True when Yahoo `.SR` candles fed the reading. */
+  fallback: boolean;
 }
 
 function readSeries(series: DailySeries | null): IchimokuFallback {
-  if (!series) return { trend: null, note: "جارٍ جلب الشموع اليومية للأشيميكو" };
+  if (!series) return { trend: null, note: "جارٍ جلب الشموع اليومية", fallback: false };
   const reading = ichimokuReading(series.bars);
-  const source = SOURCE_LABEL[series.source];
+  const fallback = series.source === "yahoo" || series.source === "merged";
+  const source = fallback ? ICHIMOKU_SOURCE_YAHOO : ICHIMOKU_SOURCE_TICKCHART;
   if (!reading) {
-    return {
-      trend: null,
-      note: `شموع غير كافية للأشيميكو (${series.bars.length}/${FULL_SERIES_BARS}) · ${source}${series.lastDate ? ` · آخر شمعة ${series.lastDate}` : ""}`,
-    };
+    return { trend: null, note: `${ICHIMOKU_INSUFFICIENT} (${series.bars.length}/${FULL_SERIES_BARS})`, fallback: false };
   }
+  const last = series.lastDate ? ` · آخر شمعة ${series.lastDate}` : "";
   if (!reading.trend) {
-    return { trend: null, note: `${reading.position === "above" ? "فوق" : "تحت"} السحابة بلا تأكيد من السحابة القادمة · ${source}` };
+    return { trend: null, note: `${source}${last} · ${reading.position === "above" ? "فوق" : "تحت"} السحابة بلا تأكيد`, fallback };
   }
-  return { trend: reading.trend, note: `الأشيميكو محسوب من ${source} · آخر شمعة ${series.lastDate ?? "—"}` };
+  return { trend: reading.trend, note: `${source}${last}`, fallback };
 }
 
 /** Client Ichimoku from the shared daily series; runs only when the server report has no cloud. */

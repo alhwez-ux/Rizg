@@ -32,7 +32,7 @@ import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
 import { classifyRankingRows, type FinancialGrade } from "@/lib/rankingGrade";
-import { useIchimokuFallback } from "@/hooks/useIchimokuFallback";
+import { ICHIMOKU_SOURCE_TICKCHART, useIchimokuFallback } from "@/hooks/useIchimokuFallback";
 import { FOLLOWED_SOURCE, storeAnotherLot } from "@/lib/paperPortfolio";
 import { isTasiLiveSession } from "@/lib/tasiClock";
 
@@ -127,7 +127,7 @@ function finitePercent(value: number | null | undefined): number | null {
   return value != null && Number.isFinite(value) ? value : null;
 }
 
-function IchimokuMark({ trend, note }: { trend: "up" | "range" | "down" | null; note?: string }) {
+function IchimokuMark({ trend, note, fallback = false }: { trend: "up" | "range" | "down" | null; note?: string; fallback?: boolean }) {
   const mark =
     trend === "up"
       ? { dot: "bg-[#22c55e]", label: "صاعد", tone: "followed-up" }
@@ -146,8 +146,10 @@ function IchimokuMark({ trend, note }: { trend: "up" | "range" | "down" | null; 
     );
   }
   return (
-    <span title={note} className="inline-flex items-center justify-center gap-1.5">
-      <span aria-hidden className={`ichimoku-dot inline-block h-3 w-3 shrink-0 rounded-full ${mark.dot}`} />
+    <span title={note} data-ichimoku-source={fallback ? "yahoo" : "tickerchart"} className="inline-flex items-center justify-center gap-1.5">
+      <span aria-hidden className={`ichimoku-dot relative inline-block h-3 w-3 shrink-0 rounded-full ${mark.dot}`}>
+        {fallback ? <span className="absolute -end-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-amber-300 ring-1 ring-zinc-950" /> : null}
+      </span>
       <span className={`font-bold ${mark.tone}`}>{mark.label}</span>
     </span>
   );
@@ -359,6 +361,8 @@ function FollowedStockRow({
     report?.ichimoku_trend === "up" || report?.ichimoku_trend === "range" || report?.ichimoku_trend === "down" ? report.ichimoku_trend : null;
   const ichimokuFallback = useIchimokuFallback(company.symbol, armed && !pending && serverIchimoku == null);
   const rawIchimoku = serverIchimoku ?? ichimokuFallback?.trend ?? null;
+  const ichimokuNote = serverIchimoku != null ? ICHIMOKU_SOURCE_TICKCHART : ichimokuFallback?.note;
+  const ichimokuOnFallback = serverIchimoku == null && ichimokuFallback?.fallback === true;
   const ichimoku = useConfirmedReading(`cloud:${company.symbol}`, rawIchimoku);
   const rawGuidance = report ? followedGuidance(report) : null;
   const guidance = useConfirmedReading(`guide:${company.symbol}`, rawGuidance);
@@ -491,15 +495,15 @@ function FollowedStockRow({
       </td>
       <Cell>
         <span data-ichimoku-desktop>
-          {pending ? dash : <IchimokuMark trend={ichimoku === "up" || ichimoku === "down" || ichimoku === "range" ? ichimoku : null} note={ichimokuFallback?.note} />}
+          {pending ? dash : <IchimokuMark trend={ichimoku === "up" || ichimoku === "down" || ichimoku === "range" ? ichimoku : null} note={ichimokuNote} fallback={ichimokuOnFallback} />}
         </span>
       </Cell>
       <td data-trend-column className={CELL}>
-        <span data-trend-mobile>
+        <span data-trend-mobile title={pending ? undefined : ichimokuNote}>
           {pending ? (
             dash
           ) : ichimoku !== "up" && ichimoku !== "down" && ichimoku !== "range" ? (
-            <span title={ichimokuFallback?.note}>—</span>
+            <span>—</span>
           ) : (
             <TrendArrow trend={ichimoku} />
           )}
