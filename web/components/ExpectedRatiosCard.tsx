@@ -67,6 +67,8 @@ const RATIO_COLUMNS: { id: RatioSortColumn; label: string; width: string }[] = [
   { id: "verified", label: "التحقق", width: "16%" },
 ];
 
+const NO_RANKS: ReadonlyMap<string, number> = new Map();
+
 const SURPRISE_COLUMNS: { id: SurpriseSortColumn; label: string; width: string }[] = [
   { id: "name", label: ar.followedColCompany, width: "16%" },
   { id: "symbol", label: ar.followedColSymbol, width: "10%" },
@@ -153,8 +155,17 @@ export function ExpectedRatiosCard({
     closed: isPostCloseSession(new Date(clock)),
     day: closedSessionDay(new Date(clock)),
   });
+  const near =
+    rows.length === 0
+      ? (payload?.near ?? []).filter(
+          (row) => passesShariahFilter(row.symbol, shariahFilter) && !isBlockedSymbol(row.symbol, row.shariahStatus, row.name),
+        )
+      : [];
   const surprises = surpriseBook.filter(
-    (row) => passesShariahFilter(row.symbol, shariahFilter) && !rows.some((item) => item.symbol === row.symbol),
+    (row) =>
+      passesShariahFilter(row.symbol, shariahFilter) &&
+      !rows.some((item) => item.symbol === row.symbol) &&
+      !near.some((item) => item.symbol === row.symbol),
   );
   const final = Boolean(pin && verificationFinal(pin.sessionDate, new Date(clock)));
   const statuses = useMemo(() => {
@@ -172,6 +183,7 @@ export function ExpectedRatiosCard({
     [statuses],
   );
   const ratioRows = useMemo(() => orderExpectedRows(rows, ratioSort, ranks), [ranks, ratioSort, rows]);
+  const nearRows = useMemo(() => orderExpectedRows(near, ratioSort, NO_RANKS), [near, ratioSort]);
   const surpriseRows = useMemo(() => orderSurpriseRows(surprises, surpriseSort), [surprises, surpriseSort]);
   const session = (pin?.sessionDate || payload?.sessionDate) ? arabicSessionDate(pin?.sessionDate || payload?.sessionDate || "") : "";
 
@@ -193,14 +205,31 @@ export function ExpectedRatiosCard({
           {session ? ` · إغلاق ${session}` : ""}
         </p>
       </div>
-      {error && rows.length === 0 && surprises.length === 0 ? (
+      {error && rows.length === 0 && near.length === 0 && surprises.length === 0 ? (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
-      ) : loading && rows.length === 0 && surprises.length === 0 ? (
+      ) : loading && rows.length === 0 && near.length === 0 && surprises.length === 0 ? (
         <DataSkeleton kind="table" rows={3} />
-      ) : rows.length === 0 && surprises.length === 0 ? (
+      ) : rows.length === 0 && near.length === 0 && surprises.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.expectedRatiosEmpty}</p>
       ) : (
         <div className="space-y-5">
+          {near.length > 0 ? (
+            <div data-expected-near className="w-full min-w-0 max-w-full overflow-x-hidden">
+              <h3 className="text-sm font-bold text-sky-100">{ar.expectedRatiosNearTitle}</h3>
+              <p className="mb-3 mt-1 text-[11px] leading-relaxed text-zinc-500">
+                {ar.expectedRatiosNearHint(payload?.nearMin ?? 60)}
+              </p>
+              <SortableTable
+                columns={RATIO_COLUMNS}
+                sort={ratioSort}
+                onSort={(column) => setRatioSort((current) => nextRatioSort(current, column))}
+              >
+                {nearRows.map((row) => (
+                  <RatioRowView key={row.symbol} row={row} status="pending" onOpen={onOpenSymbol} />
+                ))}
+              </SortableTable>
+            </div>
+          ) : null}
           {rows.length > 0 ? (
             <div className="w-full min-w-0 max-w-full overflow-x-hidden">
               {surprises.length > 0 ? <h3 className="mb-3 text-sm font-bold text-sky-100">{ar.expectedRatiosPriorBadge}</h3> : null}

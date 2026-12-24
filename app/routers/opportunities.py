@@ -77,10 +77,12 @@ async def get_expected_ratios(
         save_expected_snapshot(payload)
     if pure_only:
         payload["data"] = [row for row in payload["data"] if _row_allowed(row, pure_only=True)]
+        payload["near"] = [row for row in payload.get("near") or [] if _row_allowed(row, pure_only=True)]
         payload["surprises"] = [row for row in payload.get("surprises") or [] if _row_allowed(row, pure_only=True)]
         payload["count"] = len(payload["data"])
     else:
         payload["data"] = [row for row in payload["data"] if _row_allowed(row, pure_only=False)]
+        payload["near"] = [row for row in payload.get("near") or [] if _row_allowed(row, pure_only=False)]
         payload["surprises"] = [row for row in payload.get("surprises") or [] if _row_allowed(row, pure_only=False)]
         payload["count"] = len(payload["data"])
     return ExpectedRatiosResponse.model_validate(payload)

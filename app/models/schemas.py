@@ -637,6 +637,8 @@ class ExpectedRatiosResponse(BaseModel):
     scanned_at: str
     first_hour: bool = False
     data: list[ExpectedRatioRow] = Field(default_factory=list)
+    near: list[ExpectedRatioRow] = Field(default_factory=list)
+    near_min: float = 60
     surprises: list[OpeningSurpriseRow] = Field(default_factory=list)
 
 

@@ -51,6 +51,9 @@ export interface ExpectedRatiosResponse {
   scannedAt: string;
   firstHour: boolean;
   data: ExpectedRatioRow[];
+  /** Highest clean names under the floor; only sent when `data` is empty. */
+  near: ExpectedRatioRow[];
+  nearMin: number;
   surprises: OpeningSurpriseRow[];
 }
 
@@ -59,14 +62,16 @@ export function parseExpectedRatios(payload: unknown): ExpectedRatiosResponse {
   const data = Array.isArray(body.data)
     ? body.data.map(parseRow).filter((row): row is ExpectedRatioRow => row != null)
     : [];
-  data.sort(
-    (left, right) =>
-      right.confidence - left.confidence ||
-      Number(Boolean(right.reboundBadge)) - Number(Boolean(left.reboundBadge)) ||
-      right.expectedHigh - left.expectedHigh ||
-      left.symbol.localeCompare(right.symbol),
-  );
-  const listed = new Set(data.map((row) => row.symbol));
+  data.sort(byConfidence);
+  const nearMin = toFiniteNumber(body.near_min) ?? 60;
+  const near =
+    data.length === 0 && Array.isArray(body.near)
+      ? body.near
+          .map((raw) => parseRow(raw, nearMin))
+          .filter((row): row is ExpectedRatioRow => row != null && row.confidence < 75)
+          .sort(byConfidence)
+      : [];
+  const listed = new Set([...data, ...near].map((row) => row.symbol));
   const surprises = Array.isArray(body.surprises)
     ? body.surprises.map(parseSurprise).filter((row): row is OpeningSurpriseRow => row != null && !listed.has(row.symbol))
     : [];
@@ -85,8 +90,19 @@ export function parseExpectedRatios(payload: unknown): ExpectedRatiosResponse {
     scannedAt: String(body.scanned_at ?? ""),
     firstHour: body.first_hour === true,
     data,
+    near,
+    nearMin,
     surprises,
   };
+}
+
+function byConfidence(left: ExpectedRatioRow, right: ExpectedRatioRow): number {
+  return (
+    right.confidence - left.confidence ||
+    Number(Boolean(right.reboundBadge)) - Number(Boolean(left.reboundBadge)) ||
+    right.expectedHigh - left.expectedHigh ||
+    left.symbol.localeCompare(right.symbol)
+  );
 }
 
 export async function fetchExpectedRatios(pureOnly = false): Promise<ExpectedRatiosResponse | null> {
@@ -102,7 +118,7 @@ export async function fetchExpectedRatios(pureOnly = false): Promise<ExpectedRat
   return parseExpectedRatios(payload);
 }
 
-function parseRow(raw: unknown): ExpectedRatioRow | null {
+function parseRow(raw: unknown, floor?: number): ExpectedRatioRow | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   const symbol = String(row.symbol ?? "").trim().toUpperCase();
@@ -114,7 +130,7 @@ function parseRow(raw: unknown): ExpectedRatioRow | null {
   const name = String(row.name ?? symbol);
   if (!/^\d{4}$/.test(symbol) || isBlockedSymbol(symbol, row.shariah_status == null ? null : String(row.shariah_status), name)) return null;
   const strongClose = row.strong_close === true;
-  const confidenceFloor = strongClose ? 50 : 75;
+  const confidenceFloor = floor ?? (strongClose ? 50 : 75);
   if (confidence == null || confidence < confidenceFloor) return null;
   if (expectedLow == null || expectedHigh == null || expectedHigh < expectedLow || expectedHigh > 9.5) return null;
   if (closePrice == null || !trigger) return null;

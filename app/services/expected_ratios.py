@@ -27,6 +27,9 @@ from app.services.tasi_clock import latest_completed_session, now_riyadh, phase_
 FORMULA_VERSION = "chart-v2"
 MIN_CONFIDENCE = 75
 STRONG_CLOSE_MIN = 50
+NEAR_MIN = 60
+NEAR_LIMIT = 5
+NEAR_BADGE = "قريب من معيار الثقة"
 SCAN_LIMIT = 15
 SURPRISE_LIMIT = 8
 CLV_FULL = 0.80
@@ -89,22 +92,21 @@ def scan_expected_ratios(
     active_weights = dict(weights or load_weights())
     source = snapshots if snapshots is not None else _snapshots_from_feed(feed, current)
     rows: list[dict[str, Any]] = []
+    near: list[dict[str, Any]] = []
     for item in source:
         if not isinstance(item, Mapping):
             continue
         scored = score_snapshot(item, pure_only=pure_only, weights=active_weights, moment=current)
-        if scored is None or not _admits(scored):
+        if scored is None:
             continue
-        rows.append(scored)
-    rows.sort(
-        key=lambda row: (
-            -int(row["confidence"]),
-            0 if row.get("rebound_badge") else 1,
-            -float(row["expected_high"]),
-            str(row["symbol"]),
-        )
-    )
+        if _admits(scored):
+            rows.append(scored)
+        elif _near_threshold(scored):
+            near.append({**scored, "badge": NEAR_BADGE})
+    rows.sort(key=_rank_key)
+    near.sort(key=_rank_key)
     picked = rows[:SCAN_LIMIT]
+    near_picked = [] if picked else near[:NEAR_LIMIT]
     session_live = phase in {"preopen", "open", "auction"}
     first_hour = _in_first_hour(current)
     surprises = (
@@ -132,8 +134,27 @@ def scan_expected_ratios(
         "disclaimer": DISCLAIMER,
         "scanned_at": current.isoformat(),
         "data": picked,
+        "near": near_picked,
+        "near_min": NEAR_MIN,
         "surprises": surprises,
     }
+
+
+def _rank_key(row: Mapping[str, Any]) -> tuple[Any, ...]:
+    return (
+        -int(row["confidence"]),
+        0 if row.get("rebound_badge") else 1,
+        -float(row["expected_high"]),
+        str(row["symbol"]),
+    )
+
+
+def _near_threshold(row: Mapping[str, Any]) -> bool:
+    """Closest clean names under 75, shown separately only when nothing clears the floor."""
+
+    if row.get("chart_reject"):
+        return False
+    return NEAR_MIN <= int(row.get("confidence") or 0) < MIN_CONFIDENCE
 
 
 def score_snapshot(
