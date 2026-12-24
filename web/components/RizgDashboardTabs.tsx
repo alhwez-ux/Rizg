@@ -16,7 +16,7 @@ import { InstallAppButton } from "@/components/InstallAppButton";
 import { LiquidityRadarCard } from "@/components/LiquidityRadarCard";
 import { RankingRevealCard } from "@/components/RankingRevealCard";
 import { RecommendationsCard } from "@/components/RecommendationsCard";
-import { RizgLogo } from "@/components/RizgLogo";
+import { StickyMarketBar } from "@/components/StickyMarketBar";
 import { SectorHeatmapCard } from "@/components/SectorHeatmapCard";
 import { SahmkFallbackButton, TickChartRefreshButton, TickChartSyncProvider, TickChartSyncSearch, TickChartSyncStatus } from "@/components/TickChartSyncChip";
 import { DashboardControlPanel } from "@/components/DashboardControlPanel";
@@ -841,7 +841,7 @@ function DashboardShell() {
   }, [focus, radarReady, radarScroll, radarSymbol, visibleRadarCards.length]);
 
   return (
-    <section className="mx-auto box-border flex w-full min-w-0 max-w-[100rem] flex-col items-stretch gap-4 overflow-x-hidden px-4 pb-28 pt-6 text-center text-zinc-100 sm:px-6 lg:px-6">
+    <section className="mx-auto box-border flex w-full min-w-0 max-w-[100rem] flex-col items-stretch gap-3 overflow-x-clip px-4 pb-28 pt-0 text-center text-zinc-100 sm:px-6 lg:px-6">
       <PinDock />
       <TickChartSyncProvider
         showSearch={visible.search}
@@ -858,12 +858,23 @@ function DashboardShell() {
           replaceQuery({ tab: null, section: "radar", symbol: company.symbol, name: null, sector: null });
         }}
       >
+      <StickyMarketBar
+        tone={tone}
+        shariahFilter={shariahFilter}
+        onShariahChange={(next) => replaceQuery({ shariah: next === "pure" ? "pure" : null })}
+        showShariah={visible.shariah}
+        shariahDetails={
+          <ShariahFilterBar
+            value={shariahFilter}
+            onChange={(next) => replaceQuery({ shariah: next === "pure" ? "pure" : null })}
+          />
+        }
+      />
       <header className="flex w-full flex-col gap-2">
         <div data-header-row="1" className="grid w-full min-w-0 items-stretch gap-2">
           <HeaderCell>
             <div data-header-frame="brand" className="flex min-w-0 flex-nowrap items-center justify-center gap-2">
-              <RizgLogo iconClassName="h-10 w-10" withWordmark={false} title={ar.brand} tone={tone} />
-              <h1 className="whitespace-nowrap text-2xl font-black tracking-wide text-zinc-50">{ar.brand}</h1>
+              <h1 className="sr-only">{ar.brand}</h1>
               <button
                 type="button"
                 onClick={() => setDigital(true)}
@@ -881,22 +892,7 @@ function DashboardShell() {
           <TasiIndexBadge shariahFilter={shariahFilter} />
         </div>
         <div data-header-row="2" className="grid w-full min-w-0 items-stretch gap-2">
-          {visible.shariah ? (
-            <HeaderCell>
-              <div data-header-frame="shariah" className="flex w-full items-center justify-center">
-                <ShariahFilterBar
-                  value={shariahFilter}
-                  onChange={(next) => replaceQuery({ shariah: next === "pure" ? "pure" : null })}
-                />
-              </div>
-            </HeaderCell>
-          ) : null}
-          <TickChartSyncStatus
-            framed
-            showStream={visible.stream}
-            showSession={visible.sessionRow}
-            showStamp={visible.lastUpdate}
-          />
+          <TickChartSyncStatus framed showStream={visible.stream} showSession={visible.sessionRow} showStamp={false} />
         </div>
         <div data-header-row="3" className="grid w-full min-w-0 items-stretch gap-2">
           {!digital && (visible.search || focus === "catalogue") ? (

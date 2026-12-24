@@ -59,12 +59,17 @@
   --rizg-loss-glow: none;
 }
 
+/* clip, not hidden: a hidden overflow makes html/body scroll containers and the sticky market bar stops sticking. */
 html,
 body {
   min-height: 100%;
   max-width: 100%;
   overflow-x: hidden;
+  overflow-x: clip;
   box-sizing: border-box;
+}
+html {
+  scroll-padding-top: 3.75rem;
 }
 
 body {
@@ -495,6 +500,7 @@ body {
   body {
     max-width: 100vw;
     overflow-x: hidden;
+    overflow-x: clip;
   }
   [data-desk],
   [data-desk]:has([data-section-rail]) {
