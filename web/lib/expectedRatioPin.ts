@@ -13,7 +13,22 @@ export interface ExpectedRatioPin {
   rows: ExpectedRatioRow[];
   verified: string[];
   formula?: string;
+  /** Highest live print per symbol during the verification session. */
+  peaks?: Record<string, number>;
 }
+
+export type VerificationStatus = "hit" | "partial" | "miss" | "pending";
+
+export const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
+  hit: "متحقق",
+  partial: "جزئي",
+  miss: "لم يتحقق",
+  pending: "—",
+};
+
+export const VERIFICATION_RANK: Record<VerificationStatus, number> = { hit: 3, partial: 2, miss: 1, pending: 0 };
+
+const PARTIAL_PROGRESS = 0.5;
 
 export interface ExpectedRatioBook {
   sessionDate: string;
@@ -58,20 +73,14 @@ export function riyadhCloseMs(iso: string): number | null {
   return Date.UTC(parsed.y, parsed.m - 1, parsed.d, 12, 30, 0);
 }
 
-/** 15:00 Asia/Riyadh. The pinned book and live check end here, before the closing auction. */
-export function riyadhFifteenMs(iso: string): number | null {
-  const parsed = parseIsoDate(iso);
-  if (!parsed) return null;
-  return Date.UTC(parsed.y, parsed.m - 1, parsed.d, 12, 0, 0);
-}
-
+/** The pinned book and its live check run through the closing auction, until 15:30 Asia/Riyadh on the next trading day. */
 export function pinHoldUntilMs(sessionDate: string): number | null {
   const next = nextTradingDate(sessionDate);
   if (!next) return null;
-  return riyadhFifteenMs(next);
+  return riyadhCloseMs(next);
 }
 
-/** True until 15:00 Asia/Riyadh on the next trading day. That instant itself has rolled. */
+/** True until 15:30 Asia/Riyadh on the next trading day. That instant itself has rolled. */
 export function pinStillHeld(sessionDate: string, now: Date): boolean {
   const until = pinHoldUntilMs(sessionDate);
   if (until == null) return false;
@@ -88,13 +97,42 @@ function riyadhDate(now: Date): string {
   return formatUtcDate(now.getTime() + RIYADH_OFFSET_MS);
 }
 
-/** Live check on the next session, from the open through 15:00. The closing auction does not confirm. */
+/** Live check on the next session, from the opening auction through the 15:30 close. */
 export function verificationWindowOpen(sessionDate: string, now: Date): boolean {
   if (!pinStillHeld(sessionDate, now)) return false;
   const next = nextTradingDate(sessionDate);
   if (!next || riyadhDate(now) !== next) return false;
   const phase = tasiSessionPhase(now);
-  return phase === "preopen" || phase === "open";
+  return phase === "preopen" || phase === "open" || phase === "auction";
+}
+
+/** The verification session has closed; statuses are final from 15:30 on. */
+export function verificationFinal(sessionDate: string, now: Date): boolean {
+  const until = pinHoldUntilMs(sessionDate);
+  return until != null && now.getTime() >= until;
+}
+
+/** Share of the way from the reference close to the nearest hurdle (breakout or low end of the ratio). */
+export function ratioProgress(row: ExpectedRatioRow, price: number | null | undefined): number | null {
+  if (price == null || !(price > 0) || !(row.closePrice > 0)) return null;
+  const trigger = Number(row.triggerPrice);
+  const ratioPrice = row.closePrice * (1 + row.expectedLow / 100);
+  const hurdles = [trigger, ratioPrice].filter((value) => Number.isFinite(value) && value > row.closePrice);
+  if (!hurdles.length) return null;
+  const hurdle = Math.min(...hurdles);
+  return (price - row.closePrice) / (hurdle - row.closePrice);
+}
+
+export function verificationStatus(
+  row: ExpectedRatioRow,
+  peak: number | null | undefined,
+  opts: { started: boolean; final: boolean; hit?: boolean },
+): VerificationStatus {
+  if (opts.hit || ratioAchieved(row, peak)) return "hit";
+  if (!opts.started && !opts.final) return "pending";
+  const progress = ratioProgress(row, peak);
+  if (progress != null && progress >= PARTIAL_PROGRESS) return "partial";
+  return opts.final ? "miss" : "pending";
 }
 
 function cleanRows(rows: ExpectedRatioRow[]): ExpectedRatioRow[] {
@@ -128,12 +166,14 @@ export function adoptExpectedPin(
   if (held && pinStillHeld(held.sessionDate, now)) return held;
   const rows = incoming ? cleanRows(incoming.rows) : [];
   if (rows.length && sessionHasClosed(sessionDate, now) && pinStillHeld(sessionDate, now)) {
-    const previous = held && held.sessionDate === sessionDate ? held.verified : [];
+    const same = held && held.sessionDate === sessionDate ? held : null;
+    const peaks = Object.fromEntries(Object.entries(same?.peaks ?? {}).filter(([symbol]) => rows.some((row) => row.symbol === symbol)));
     return {
       sessionDate,
       rows,
-      verified: previous.filter((symbol) => rows.some((row) => row.symbol === symbol)),
+      verified: (same?.verified ?? []).filter((symbol) => rows.some((row) => row.symbol === symbol)),
       formula,
+      peaks,
     };
   }
   return held;
@@ -177,11 +217,20 @@ export function verificationPrices(payload: unknown): Map<string, number> {
 
 export function withVerification(pin: ExpectedRatioPin, prices: Map<string, number>, now: Date): ExpectedRatioPin {
   if (!verificationWindowOpen(pin.sessionDate, now)) return pin;
+  const peaks = { ...(pin.peaks ?? {}) };
+  let raised = false;
+  for (const row of pin.rows) {
+    const price = prices.get(row.symbol);
+    if (price != null && price > (peaks[row.symbol] ?? 0)) {
+      peaks[row.symbol] = price;
+      raised = true;
+    }
+  }
   const extra = pin.rows
-    .filter((row) => !pin.verified.includes(row.symbol) && ratioAchieved(row, prices.get(row.symbol)))
+    .filter((row) => !pin.verified.includes(row.symbol) && ratioAchieved(row, peaks[row.symbol]))
     .map((row) => row.symbol);
-  if (!extra.length) return pin;
-  return { ...pin, verified: [...pin.verified, ...extra] };
+  if (!extra.length && !raised) return pin;
+  return { ...pin, verified: [...pin.verified, ...extra], peaks };
 }
 
 function storedRow(value: unknown): ExpectedRatioRow | null {
@@ -201,7 +250,7 @@ export function readExpectedPin(): ExpectedRatioPin | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const body = JSON.parse(raw) as { sessionDate?: unknown; rows?: unknown; verified?: unknown; formula?: unknown };
+    const body = JSON.parse(raw) as { sessionDate?: unknown; rows?: unknown; verified?: unknown; formula?: unknown; peaks?: unknown };
     const sessionDate = String(body.sessionDate ?? "").slice(0, 10);
     if (!parseIsoDate(sessionDate) || !Array.isArray(body.rows)) return null;
     const rows = body.rows.map(storedRow).filter((row): row is ExpectedRatioRow => row != null);
@@ -209,7 +258,13 @@ export function readExpectedPin(): ExpectedRatioPin | null {
     const verified = Array.isArray(body.verified)
       ? body.verified.map((item) => String(item).trim().toUpperCase()).filter((symbol) => rows.some((row) => row.symbol === symbol))
       : [];
-    return { sessionDate, rows, verified, formula: typeof body.formula === "string" && body.formula ? body.formula : undefined };
+    const peaks: Record<string, number> = {};
+    if (body.peaks && typeof body.peaks === "object") {
+      for (const [symbol, value] of Object.entries(body.peaks as Record<string, unknown>)) {
+        if (typeof value === "number" && Number.isFinite(value) && value > 0 && rows.some((row) => row.symbol === symbol)) peaks[symbol] = value;
+      }
+    }
+    return { sessionDate, rows, verified, formula: typeof body.formula === "string" && body.formula ? body.formula : undefined, peaks };
   } catch {
     return null;
   }

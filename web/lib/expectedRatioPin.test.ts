@@ -7,6 +7,8 @@ import {
   pinStillHeld,
   ratioAchieved,
   verificationPrices,
+  verificationFinal,
+  verificationStatus,
   verificationWindowOpen,
   withVerification,
   type ExpectedRatioPin,
@@ -47,11 +49,12 @@ assert.equal(nextTradingDate("2026-12-14"), "2026-12-15");
 assert.equal(nextTradingDate("2026-12-17"), "2026-12-20");
 assert.equal(pinStillHeld("2026-12-14", atRiyadh("2026-12-15", 10, 47)), true);
 assert.equal(pinStillHeld("2026-12-14", atRiyadh("2026-12-15", 14, 59)), true);
-assert.equal(pinStillHeld("2026-12-14", atRiyadh("2026-12-15", 15, 0)), false);
+assert.equal(pinStillHeld("2026-12-14", atRiyadh("2026-12-15", 15, 0)), true);
+assert.equal(pinStillHeld("2026-12-14", atRiyadh("2026-12-15", 15, 29)), true);
 assert.equal(pinStillHeld("2026-12-14", atRiyadh("2026-12-15", 15, 30)), false);
 assert.equal(pinStillHeld("2026-12-17", atRiyadh("2026-12-19", 12, 0)), true);
-assert.equal(pinStillHeld("2026-12-17", atRiyadh("2026-12-20", 14, 59)), true);
-assert.equal(pinStillHeld("2026-12-17", atRiyadh("2026-12-20", 15, 0)), false);
+assert.equal(pinStillHeld("2026-12-17", atRiyadh("2026-12-20", 15, 29)), true);
+assert.equal(pinStillHeld("2026-12-17", atRiyadh("2026-12-20", 15, 30)), false);
 
 const pinned: ExpectedRatioPin = { sessionDate: "2026-12-14", rows: [monday], verified: [] };
 const drifted = adoptExpectedPin(
@@ -94,8 +97,11 @@ assert.equal(ratioAchieved(monday, 25.7), false);
 assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-14", 16, 5)), false);
 assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-15", 11, 0)), true);
 assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-15", 14, 59)), true);
-assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-15", 15, 0)), false);
-assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-15", 15, 10)), false);
+assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-15", 15, 0)), true);
+assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-15", 15, 10)), true);
+assert.equal(verificationWindowOpen("2026-12-14", atRiyadh("2026-12-15", 15, 30)), false);
+assert.equal(verificationFinal("2026-12-14", atRiyadh("2026-12-15", 15, 29)), false);
+assert.equal(verificationFinal("2026-12-14", atRiyadh("2026-12-15", 15, 30)), true);
 
 const prices = verificationPrices({
   data: [
@@ -112,7 +118,20 @@ const kept = withVerification(hit, new Map([["2222", 25]]), atRiyadh("2026-12-15
 assert.deepEqual(kept.verified, ["2222"]);
 const sameEvening = withVerification(pinned, prices, atRiyadh("2026-12-14", 16, 5));
 assert.equal(sameEvening, pinned);
-const atFifteen = withVerification(pinned, prices, atRiyadh("2026-12-15", 15, 0));
-assert.equal(atFifteen, pinned);
+const atClose = withVerification(pinned, prices, atRiyadh("2026-12-15", 15, 30));
+assert.equal(atClose, pinned);
+assert.equal(hit.peaks?.["2222"], 26.8);
+assert.equal(kept.peaks?.["2222"], 26.8);
+
+const live = { started: true, final: false };
+const closed = { started: true, final: true };
+assert.equal(verificationStatus(monday, 26.1, live), "hit");
+assert.equal(verificationStatus(monday, 25.95, live), "partial");
+assert.equal(verificationStatus(monday, 25.8, live), "pending");
+assert.equal(verificationStatus(monday, 25.8, closed), "miss");
+assert.equal(verificationStatus(monday, null, closed), "miss");
+assert.equal(verificationStatus(monday, 26.5, { started: false, final: false }), "hit");
+assert.equal(verificationStatus(monday, 25.95, { started: false, final: false }), "pending");
+assert.equal(verificationStatus(monday, 25, { ...closed, hit: true }), "hit");
 
 console.log("expected ratio pin ok");

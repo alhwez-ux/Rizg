@@ -9,13 +9,17 @@ import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
 import {
   adoptExpectedPin,
-  ratioAchieved,
   readExpectedPin,
+  VERIFICATION_LABEL,
+  VERIFICATION_RANK,
+  verificationFinal,
   verificationPrices,
+  verificationStatus,
   verificationWindowOpen,
   withVerification,
   writeExpectedPin,
   type ExpectedRatioPin,
+  type VerificationStatus,
 } from "@/lib/expectedRatioPin";
 import type { ExpectedRatioRow, ExpectedRatiosResponse, OpeningSurpriseRow } from "@/lib/expectedRatios";
 import {
@@ -60,7 +64,7 @@ const RATIO_COLUMNS: { id: RatioSortColumn; label: string; width: string }[] = [
   { id: "confidence", label: ar.expectedRatiosConfidence, width: "9%" },
   { id: "gain", label: ar.expectedRatiosGain, width: "17%" },
   { id: "note", label: "الإشارة", width: "14%" },
-  { id: "verified", label: "مدى التحقق", width: "16%" },
+  { id: "verified", label: "التحقق", width: "16%" },
 ];
 
 const SURPRISE_COLUMNS: { id: SurpriseSortColumn; label: string; width: string }[] = [
@@ -152,15 +156,22 @@ export function ExpectedRatiosCard({
   const surprises = surpriseBook.filter(
     (row) => passesShariahFilter(row.symbol, shariahFilter) && !rows.some((item) => item.symbol === row.symbol),
   );
-  const verified = useMemo(() => {
-    const marked = new Set(pin?.verified ?? []);
-    if (!watching || !pin) return marked;
+  const final = Boolean(pin && verificationFinal(pin.sessionDate, new Date(clock)));
+  const statuses = useMemo(() => {
+    const map = new Map<string, VerificationStatus>();
+    if (!pin) return map;
     for (const row of pin.rows) {
-      if (ratioAchieved(row, quotes.get(row.symbol))) marked.add(row.symbol);
+      const live = watching ? quotes.get(row.symbol) : undefined;
+      const peak = Math.max(pin.peaks?.[row.symbol] ?? 0, live ?? 0) || null;
+      map.set(row.symbol, verificationStatus(row, peak, { started: watching, final, hit: pin.verified.includes(row.symbol) }));
     }
-    return marked;
-  }, [pin, quotes, watching]);
-  const ratioRows = useMemo(() => orderExpectedRows(rows, ratioSort, verified), [ratioSort, rows, verified]);
+    return map;
+  }, [final, pin, quotes, watching]);
+  const ranks = useMemo(
+    () => new Map([...statuses].map(([symbol, status]) => [symbol, VERIFICATION_RANK[status]] as const)),
+    [statuses],
+  );
+  const ratioRows = useMemo(() => orderExpectedRows(rows, ratioSort, ranks), [ranks, ratioSort, rows]);
   const surpriseRows = useMemo(() => orderSurpriseRows(surprises, surpriseSort), [surprises, surpriseSort]);
   const session = (pin?.sessionDate || payload?.sessionDate) ? arabicSessionDate(pin?.sessionDate || payload?.sessionDate || "") : "";
 
@@ -193,14 +204,14 @@ export function ExpectedRatiosCard({
           {rows.length > 0 ? (
             <div className="w-full min-w-0 max-w-full overflow-x-hidden">
               {surprises.length > 0 ? <h3 className="mb-3 text-sm font-bold text-sky-100">{ar.expectedRatiosPriorBadge}</h3> : null}
-              <VerificationSummary rows={rows} verified={verified} />
+              <VerificationSummary rows={rows} statuses={statuses} final={final} />
               <SortableTable
                 columns={RATIO_COLUMNS}
                 sort={ratioSort}
                 onSort={(column) => setRatioSort((current) => nextRatioSort(current, column))}
               >
                 {ratioRows.map((row) => (
-                  <RatioRowView key={row.symbol} row={row} verified={verified.has(row.symbol)} onOpen={onOpenSymbol} />
+                  <RatioRowView key={row.symbol} row={row} status={statuses.get(row.symbol) ?? "pending"} onOpen={onOpenSymbol} />
                 ))}
               </SortableTable>
             </div>
@@ -273,30 +284,49 @@ function SortableTable<Column extends string>({
   );
 }
 
-function VerificationSummary({ rows, verified }: { rows: ExpectedRatioRow[]; verified: ReadonlySet<string> }) {
+const STATUS_TONE: Record<VerificationStatus, string> = {
+  hit: "followed-up",
+  partial: "text-amber-200",
+  miss: "followed-down",
+  pending: "text-zinc-400",
+};
+
+function VerificationSummary({
+  rows,
+  statuses,
+  final,
+}: {
+  rows: ExpectedRatioRow[];
+  statuses: ReadonlyMap<string, VerificationStatus>;
+  final: boolean;
+}) {
   if (!rows.length) return null;
-  const yes = rows.filter((row) => verified.has(row.symbol)).length;
-  const no = rows.length - yes;
+  const count = (status: VerificationStatus) => rows.filter((row) => (statuses.get(row.symbol) ?? "pending") === status).length;
+  const hit = count("hit");
+  const shown: VerificationStatus[] = final ? ["hit", "partial", "miss"] : ["hit", "partial", "pending"];
   return (
-    <p data-verification-summary className="mb-2 flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-bold leading-tight sm:text-xs">
-      <span className="followed-up">نعم {yes}</span>
-      <span className="text-zinc-500">·</span>
-      <span className="followed-down">لا {no}</span>
+    <p data-verification-summary data-final={final ? "yes" : "no"} className="mb-2 flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-bold leading-tight sm:text-xs">
+      {shown.map((status) => (
+        <span key={status} className={STATUS_TONE[status]}>
+          {status === "pending" ? "قيد المتابعة" : VERIFICATION_LABEL[status]} {count(status)}
+        </span>
+      ))}
       <span className="text-zinc-500">·</span>
       <span dir="ltr" className="whitespace-nowrap text-zinc-200">
-        {yes}/{rows.length}
+        {hit}/{rows.length}
       </span>
+      {final ? <span className="text-zinc-500">· نهائي عند 15:30</span> : null}
     </p>
   );
 }
 
 function RatioRowView({
   row,
-  verified,
+  status,
   onOpen,
 }: {
   row: ExpectedRatioRow;
-  verified: boolean;
+  status: VerificationStatus;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const name = shortCompanyName(row.name) || row.name;
@@ -340,8 +370,8 @@ function RatioRowView({
           </p>
         ) : null}
       </td>
-      <td data-verified={verified ? "yes" : "no"} className={`${NUM} font-bold ${verified ? "followed-up" : "followed-down"}`}>
-        {verified ? "نعم" : "لا"}
+      <td data-verified={status} className={`${NUM} font-bold ${STATUS_TONE[status]}`} title={`مقابل سعر الاختراق ${formatPrice(Number(row.triggerPrice))}`}>
+        {VERIFICATION_LABEL[status]}
       </td>
     </tr>
   );

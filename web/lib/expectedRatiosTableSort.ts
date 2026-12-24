@@ -15,13 +15,16 @@ export function nextRatioSort<Column extends string>(current: RatioSort<Column> 
   return { column, dir: "desc" };
 }
 
-function ratioNumber(column: RatioSortColumn, row: ExpectedRatioRow, verified: ReadonlySet<string>): number | null {
+/** A set marks verified symbols; a map carries a status rank (higher is further along). */
+type VerifiedLookup = ReadonlySet<string> | ReadonlyMap<string, number>;
+
+function ratioNumber(column: RatioSortColumn, row: ExpectedRatioRow, verified: VerifiedLookup): number | null {
   if (column === "symbol") return Number(row.symbol);
   if (column === "close") return row.closePrice;
   if (column === "trigger") return Number(row.triggerPrice);
   if (column === "confidence") return row.confidence;
   if (column === "gain") return row.expectedLow;
-  if (column === "verified") return verified.has(row.symbol) ? 1 : 0;
+  if (column === "verified") return verified instanceof Map ? (verified.get(row.symbol) ?? 0) : verified.has(row.symbol) ? 1 : 0;
   return null;
 }
 
@@ -58,7 +61,7 @@ function compareNumbers(left: number | null, right: number | null): number {
 export function orderExpectedRows(
   rows: ExpectedRatioRow[],
   sort: RatioSort<RatioSortColumn> | null,
-  verified: ReadonlySet<string> = new Set(),
+  verified: VerifiedLookup = new Set(),
 ): ExpectedRatioRow[] {
   const indexed = rows.map((row, index) => ({ row, index }));
   indexed.sort((left, right) => {
