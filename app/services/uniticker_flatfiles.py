@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from app.models.screener import is_tasi_main_symbol
+from app.services.tasi_clock import now_riyadh
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +76,7 @@ def collect_live_quotes(root: Path | None = None) -> list[dict[str, Any]]:
             "type": "quote",
             "symbol": symbol,
             "price": round(bar.close, 4),
-            "time": bar.time.isoformat(timespec="seconds"),
+            "time": now_riyadh(bar.time).isoformat(timespec="seconds"),
             "open": round(session.open, 4),
             "high": round(session.high, 4),
             "low": round(session.low, 4),

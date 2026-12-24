@@ -43,6 +43,7 @@ class BookLevel:
 @dataclass
 class SymbolTape:
     symbol: str
+    session_day: str = ""
     prices: deque[Decimal] = field(default_factory=lambda: deque(maxlen=_PRINT_WINDOW))
     quantities: deque[Decimal] = field(default_factory=lambda: deque(maxlen=_PRINT_WINDOW))
     values: deque[Decimal] = field(default_factory=lambda: deque(maxlen=_PRINT_WINDOW))

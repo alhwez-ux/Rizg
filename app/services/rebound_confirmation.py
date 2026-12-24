@@ -150,30 +150,32 @@ def _close_location(close: float, high: Any, low: Any) -> float | None:
 
 
 def _positive_alignment(bars: list[dict[str, Any]], snapshot: Mapping[str, Any]) -> bool:
-    obv_up = _obv_rising(bars)
+    """Measured institutional flow decides; OBV over five sessions is the fallback."""
+
     flow = _flow_positive(snapshot)
-    if flow is False and not obv_up:
-        return False
-    return obv_up or flow is True
+    if flow is not None:
+        return flow
+    return _obv_rising(bars)
 
 
-def _obv_rising(bars: list[dict[str, Any]]) -> bool:
+def _obv_rising(bars: list[dict[str, Any]], lookback: int = 5) -> bool:
     total = 0.0
     previous: float | None = None
-    last = 0.0
-    prior = 0.0
+    series: list[float] = []
     for bar in bars:
         close = float(bar["close"])
         volume = float(bar["volume"])
         if previous is not None:
-            prior = total
             if close > previous and volume > 0:
                 total += volume
             elif close < previous and volume > 0:
                 total -= volume
-        last = total
+        series.append(total)
         previous = close
-    return previous is not None and last > prior
+    if len(series) < 2:
+        return False
+    base = series[-1 - lookback] if len(series) > lookback else series[0]
+    return series[-1] > base
 
 
 def _flow_positive(snapshot: Mapping[str, Any]) -> bool | None:

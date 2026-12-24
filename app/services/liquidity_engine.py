@@ -141,6 +141,7 @@ class _TickerState:
     session_high: Decimal | None = None
     session_low: Decimal | None = None
     prev_close: Decimal | None = None
+    session_day: str = ""
     true_ranges: deque[Decimal] = field(default_factory=lambda: deque(maxlen=14))
     vwap_window: deque[tuple[datetime, Decimal, Decimal]] = field(default_factory=lambda: deque(maxlen=4000))
     block_trades: int = 0
@@ -297,7 +298,7 @@ class LiquidityEngine:
             )
 
         with self._lock:
-            state = self._sessions.setdefault(ticker, _TickerState(symbol=ticker))
+            state = self._session_for(ticker)
             reference = state.last_price if state.last_price is not None else state.prev_close
             side, tick = self.classify_tick(
                 quantized_price,
@@ -305,7 +306,7 @@ class LiquidityEngine:
                 state.last_different_price,
             )
             money_flow = self._apply_money_flow(state, side, quantized_price, quantized_volume)
-            self._update_vwap(state, quantized_price, quantized_volume)
+            self._update_vwap(state, quantized_price, quantized_volume, timestamp)
             self._update_session_range(state, quantized_price)
             self._update_price_memory(state, quantized_price)
             state.trade_count += 1
@@ -386,7 +387,7 @@ class LiquidityEngine:
             return
         ticker = self._normalize_symbol(symbol)
         with self._lock:
-            state = self._sessions.setdefault(ticker, _TickerState(symbol=ticker))
+            state = self._session_for(ticker)
             state.block_trades += 1
             state.block_volume = _quantize(state.block_volume + qty, self._volume_quantum)
             if side == TradeSide.BUY:
@@ -465,7 +466,7 @@ class LiquidityEngine:
         ticker = self._normalize_symbol(symbol)
         data = _flatten_market_payload(payload)
         with self._lock:
-            state = self._sessions.setdefault(ticker, _TickerState(symbol=ticker))
+            state = self._session_for(ticker)
             bid = _optional_decimal(data.get("bid") or data.get("best_bid"))
             ask = _optional_decimal(data.get("ask") or data.get("best_ask"))
             bid_size = _optional_decimal(
@@ -510,6 +511,23 @@ class LiquidityEngine:
                 self._update_vwap(state, quantized, qty)
             return self._levels_from(state)
 
+    def _session_for(self, ticker: str) -> _TickerState:
+        """Per-symbol state for the Riyadh wall-clock day; a new day starts clean with the last price as previous close.
+
+        Keyed on the clock, not trade stamps, so a replay of historical candles stays in one state.
+        """
+
+        from app.services.tasi_clock import now_riyadh
+
+        day = now_riyadh().date().isoformat()
+        state = self._sessions.get(ticker)
+        if state is None or (state.session_day and state.session_day != day):
+            carry = state.last_price if state is not None else None
+            state = _TickerState(symbol=ticker, prev_close=carry)
+            self._sessions[ticker] = state
+        state.session_day = day
+        return state
+
     def _session_atr(self, state: _TickerState) -> Decimal | None:
         if self._daily_atr is not None:
             try:
@@ -537,12 +555,20 @@ class LiquidityEngine:
             vwap_15m=state.rolling_vwap(minutes=15),
         )
 
-    def _update_vwap(self, state: _TickerState, price: Decimal, volume: Decimal) -> None:
+    def _update_vwap(
+        self, state: _TickerState, price: Decimal, volume: Decimal, timestamp: datetime | None = None
+    ) -> None:
         if volume <= ZERO:
             return
         state.vwap_pv = _quantize(state.vwap_pv + (price * volume), self._money_quantum)
         state.vwap_vol = _quantize(state.vwap_vol + volume, self._volume_quantum)
-        state.vwap_window.append((datetime.now(), price, volume))
+        if timestamp is None:
+            stamp = datetime.now()
+        elif timestamp.tzinfo is not None:
+            stamp = datetime.fromtimestamp(timestamp.timestamp())
+        else:
+            stamp = timestamp
+        state.vwap_window.append((stamp, price, volume))
 
     def _update_session_range(self, state: _TickerState, price: Decimal) -> None:
         if state.session_high is None or price > state.session_high:

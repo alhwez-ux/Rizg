@@ -815,6 +815,10 @@ class TickChartFeed:
 
             profile = volume_profile_average(prior_volumes)
             avg_volume = float(profile) if profile is not None else None
+            if avg_volume is not None and session_phase(now_riyadh()) == "open":
+                from app.services.intraday_scalp import _elapsed_fraction
+
+                avg_volume *= _elapsed_fraction(None)
         swing_low = stored.get("low") or live.get("session_low")
         if swing_low is None:
             lows = [bar.get("low") for bar in history if bar.get("low")]
@@ -2999,8 +3003,9 @@ class TickChartFeed:
     def _tape(self, symbol: str) -> SymbolTape:
         ticker = symbol.strip().upper()
         tape = self._tapes.get(ticker)
-        if tape is None:
-            tape = SymbolTape(symbol=ticker)
+        day = now_riyadh().date().isoformat()
+        if tape is None or (tape.session_day and tape.session_day != day):
+            tape = SymbolTape(symbol=ticker, session_day=day)
             self._tapes[ticker] = tape
         return tape
 
