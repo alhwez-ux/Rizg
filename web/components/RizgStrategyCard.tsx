@@ -11,6 +11,7 @@ import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
+import { useLosingName } from "@/hooks/useLosingName";
 import { apiFetch } from "@/lib/api";
 import {
   buildEarningsDiscovery,
@@ -42,6 +43,7 @@ import { nextStrategySort, orderStrategyRows, type StrategySort, type StrategySo
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { isPostCloseSession } from "@/lib/tasiClock";
+import { nameTone } from "@/lib/lossTone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const CELL = "overflow-hidden border border-zinc-600 px-0.5 py-1 align-middle text-[10px] leading-tight sm:px-1 sm:text-xs";
@@ -421,6 +423,7 @@ function StrategyRowView({
 }) {
   const tone = strategyPriceTone(row);
   const name = shortCompanyName(row.name) || row.name;
+  const losing = useLosingName(row.symbol);
   const status = phase ? entryStatusLabel({ ...row, phase }) : "";
   return (
     <tr
@@ -435,7 +438,7 @@ function StrategyRowView({
           type="button"
           title={row.name}
           onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-          className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
+          className={`w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight ${nameTone(losing)} sm:text-xs`}
         >
           {name}
         </button>

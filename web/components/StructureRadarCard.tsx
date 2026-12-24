@@ -16,6 +16,7 @@ import type { FvgRow } from "@/lib/fvgRadar";
 import { liveStockQuote, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
 import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate, type QuoteGate } from "@/lib/quoteGate";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { isLosing, nameTone } from "@/lib/lossTone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 export type StructureChip = "all" | "agree2" | "bullish" | "ready" | "quiet";
@@ -99,8 +100,13 @@ function buildRow(
   });
   const entryStatus = amd?.status === "entry" || fvg?.status === "entry";
   const count = Number(fvg != null) + Number(bos != null) + Number(amd != null);
-  const ready = entryStatus && bos?.direction === "bullish" && count >= 2 && gate != null && gate.alert_suppressed_reason == null;
   const changePct = quote?.changePct ?? null;
+  const gateClean = gate != null && gate.alert_suppressed_reason == null;
+  const bosConfirmed = entryStatus && bos?.direction === "bullish" && count >= 2;
+  /** Both setups at a confirmed entry with a valid stop may stand in for a pending BOS, never against a bearish one or a red tape. */
+  const dualEntry =
+    fvg?.status === "entry" && amd?.status === "entry" && bos?.direction !== "bearish" && changePct != null && changePct >= 0;
+  const ready = gateClean && (bosConfirmed || dualEntry);
   const quiet =
     !ready &&
     setup != null &&
@@ -292,7 +298,7 @@ export function StructureRadarCard({
                         !row.gate ? "bg-zinc-600" : quoteGateHealthy(row.gate) ? "bg-emerald-400" : row.gate.alert_suppressed_reason ? "bg-rose-400" : "bg-amber-400"
                       }`}
                     />
-                    <span className="text-zinc-100">{shortCompanyName(row.name)}</span>
+                    <span className={nameTone(isLosing(row.changePct), "text-zinc-100")}>{shortCompanyName(row.name)}</span>
                     <span className="font-mono tabular-nums text-zinc-400">{row.symbol}</span>
                   </span>
                 </td>
@@ -394,7 +400,7 @@ export function StructureRadarCard({
         <h3 className="mt-4 text-sm font-semibold text-emerald-200">الدخول الآمن ({safeRows.length})</h3>
         {!loading && safeRows.length === 0 ? (
           <p className="mt-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-center text-sm text-zinc-400">
-            لا يوجد سهم يحقق شروط الدخول الآمن الآن: دخول مؤكد + BOS صاعد بعد Sweep + توافق 2/3 على الأقل + بوابة السعر والتنبيه سليمة.
+            لا يوجد سهم يحقق شروط الدخول الآمن الآن: دخول مؤكد + (BOS صاعد بعد Sweep وتوافق 2/3، أو دخول FVG وAMD معاً بلا BOS هابط وتغير غير سالب) + بوابة السعر والتنبيه سليمة.
             {closest ? (
               <span className="mt-2 block text-xs text-zinc-300">
                 أقرب سهم للتأهل — هيكلياً فقط، بانتظار تأكيد السعر والحجم اللحظي (ليس اختياراً لحظياً ولا تنبيه دخول):{" "}

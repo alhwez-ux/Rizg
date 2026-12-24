@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, typ
 import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { followedGuidance, GUIDANCE_WATCH } from "@/lib/followedGuidance";
+import { isLosing, nameTone } from "@/lib/lossTone";
 import { useConfirmedReading } from "@/lib/readingHold";
 import {
   compareFollowedMetrics,
@@ -19,7 +20,9 @@ import { useHeldReport } from "@/hooks/useHeldReport";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
+import { lastSuppressedReason } from "@/lib/alertEligibility";
 import { liveStockQuote } from "@/lib/liveFeedQuote";
+import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate } from "@/lib/quoteGate";
 import { ar } from "@/lib/ar";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { sectorRankForSymbol } from "@/lib/sectorOrder";
@@ -28,7 +31,7 @@ import { readFiredSurges, SURGE_EVENT } from "@/lib/surgeSession";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
-import { classifyRankingRows, type FinancialGrade } from "@/lib/rankingGrade";
+import { classifyRankingRows, measuredFinancialGrade, type FinancialGrade } from "@/lib/rankingGrade";
 import { FOLLOWED_SOURCE, storeAnotherLot } from "@/lib/paperPortfolio";
 import { isTasiLiveSession } from "@/lib/tasiClock";
 
@@ -69,7 +72,7 @@ function money(value: number | null | undefined): string {
   return formatPrice(value);
 }
 
-const heldOpens = new Map<string, number>();
+const heldOpens = new Map<string, { day: string; value: number }>();
 const heldHighs = new Map<string, number>();
 const heldLows = new Map<string, number>();
 
@@ -82,8 +85,10 @@ function shownOpen(symbol: string, report: LiveRadarReport | null): number | nul
   const live = positivePrice(report?.session_open);
   const book = positivePrice(report?.book_open);
   const next = live ?? book;
-  if (next != null) heldOpens.set(symbol, next);
-  return next ?? heldOpens.get(symbol) ?? null;
+  const day = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Riyadh" });
+  if (next != null) heldOpens.set(symbol, { day, value: next });
+  const held = heldOpens.get(symbol);
+  return next ?? (held?.day === day ? held.value : null);
 }
 
 const RANGE_BAND = 0.1;
@@ -117,16 +122,8 @@ function shownExtreme(
   return value;
 }
 
-function quotedPrice(value: number | null): number | null {
-  if (value == null || !Number.isFinite(value) || value <= 0) return null;
-  return Math.round(value * 100) / 100;
-}
-
-function openToCurrentPercent(open: number | null, current: number | null): number | null {
-  const from = quotedPrice(open);
-  const to = quotedPrice(current);
-  if (from == null || to == null) return null;
-  return ((to - from) / from) * 100;
+function finitePercent(value: number | null | undefined): number | null {
+  return value != null && Number.isFinite(value) ? value : null;
 }
 
 function IchimokuMark({ report, symbol }: { report: LiveRadarReport | null; symbol: string }) {
@@ -198,7 +195,7 @@ function toneClass(tone: "up" | "down" | "flat" | "mixed" | "none"): string {
   return "text-zinc-100";
 }
 
-function useClassificationGrades(): Map<string, FinancialGrade> {
+function useClassificationGrades(everyRow = false): Map<string, FinancialGrade> {
   const { isConnected } = useConnectionGuard();
   const [grades, setGrades] = useState<Map<string, FinancialGrade>>(() => new Map());
 
@@ -208,8 +205,17 @@ function useClassificationGrades(): Map<string, FinancialGrade> {
     fetchRankingMatrix()
       .then((payload) => {
         if (!alive) return;
-        const graded = classifyRankingRows(payload.data ?? []);
-        setGrades(new Map(graded.map((row) => [row.symbol.trim().toUpperCase(), row.financial_grade])));
+        const graded = new Map<string, FinancialGrade>();
+        const rows = payload.data ?? [];
+        if (everyRow) {
+          for (const row of classifyRankingRows(rows)) graded.set(row.symbol.trim().toUpperCase(), row.financial_grade);
+        } else {
+          for (const row of rows) {
+            const grade = measuredFinancialGrade(row);
+            if (grade) graded.set(row.symbol.trim().toUpperCase(), grade);
+          }
+        }
+        setGrades(graded);
       })
       .catch(() => {
         if (alive) setGrades(new Map());
@@ -217,7 +223,7 @@ function useClassificationGrades(): Map<string, FinancialGrade> {
     return () => {
       alive = false;
     };
-  }, [isConnected]);
+  }, [everyRow, isConnected]);
 
   return grades;
 }
@@ -293,7 +299,8 @@ function FollowedStockRow({
   const { data, loading } = useLiveRadar(armed ? company.symbol : "");
   const report = useHeldReport(company.symbol, data?.analysis ?? null);
   const liveFeed = useLiveFeedQuotes();
-  const bridge = liveFeed.live ? liveStockQuote(liveFeed.stocks, company.symbol) : null;
+  /** The 127.0.0.1:4000 store stays canonical when stale; the header freshness badge carries the stale/closed tag. */
+  const bridge = liveStockQuote(liveFeed.stocks, company.symbol);
   useEffect(() => {
     publishRadarShownPrice(company.symbol, bridge?.price ?? report?.last_price);
   }, [bridge?.price, company.symbol, report?.last_price]);
@@ -304,6 +311,8 @@ function FollowedStockRow({
     : shortCompanyName(displayCompanyTitle(company.symbol, company.symbolName) || company.symbolName || company.symbol);
   const pending = loading && !report;
   const dash = pending ? "…" : "—";
+  /** Price cells follow the canonical 127.0.0.1:4000 quote and never wait for the analysis report. */
+  const pricePending = pending && !bridge;
   const openPrice = positivePrice(bridge?.open) ?? shownOpen(company.symbol, report);
   const currentPrice = positivePrice(bridge?.price) ?? positivePrice(report?.last_price);
   const highPrice =
@@ -324,8 +333,16 @@ function FollowedStockRow({
       heldLows,
       "low",
     );
-  const changePercent = bridge?.changePct != null && Number.isFinite(bridge.changePct) ? bridge.changePct : openToCurrentPercent(openPrice, currentPrice);
+  /** Change is always against the previous session close; a bare open-to-last move is never shown as the change. */
+  const changePercent = finitePercent(bridge?.changePct) ?? finitePercent(report?.change_percent);
   const quoteTitle = quoteStamp(report?.quoted_at);
+  const quoteGate = symbolQuoteGate({
+    bridge,
+    bridgeLive: liveFeed.live,
+    receivedAt: liveFeed.receivedAt,
+    server: report?.quote_gate,
+    localReason: lastSuppressedReason(company.symbol),
+  });
   const rawIchimoku = report?.ichimoku_trend === "up" || report?.ichimoku_trend === "range" || report?.ichimoku_trend === "down" ? report.ichimoku_trend : null;
   const ichimoku = useConfirmedReading(`cloud:${company.symbol}`, rawIchimoku);
   const rawGuidance = report ? followedGuidance(report) : null;
@@ -336,7 +353,8 @@ function FollowedStockRow({
   const namePress = useRef(0);
   const priceTone = percentTone(changePercent);
   const changeTone = priceTone;
-  const rowMark = surge ? "surge" : guidance === GUIDANCE_WATCH ? "watch" : undefined;
+  const losing = isLosing(changePercent);
+  const rowMark = losing ? undefined : surge ? "surge" : guidance === GUIDANCE_WATCH ? "watch" : undefined;
   const openRow = () => onOpen({ symbol: company.symbol, name });
   const onRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
     if (swiped()) return;
@@ -416,7 +434,7 @@ function FollowedStockRow({
           <span
             data-company-mark={rowMark}
             data-name-locked={company.nameLocked ? "1" : undefined}
-            className={`min-w-0 text-[12px] font-bold text-zinc-50 ${company.nameLocked ? "break-words" : ""}`}
+            className={`min-w-0 text-[12px] font-bold ${nameTone(losing)} ${company.nameLocked ? "break-words" : ""}`}
             title={company.nameLocked ? name : ar.portfolioDoubleAdd}
           >
             {name}
@@ -430,19 +448,31 @@ function FollowedStockRow({
         <span dir="ltr">{company.symbol}</span>
       </td>
       <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
-        <span dir="ltr">{pending ? dash : money(openPrice)}</span>
+        <span dir="ltr">{pricePending ? dash : money(openPrice)}</span>
       </td>
       <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(priceTone)}`} title={quoteTitle}>
-        <span dir="ltr">{pending ? dash : money(currentPrice)}</span>
+        <span dir="ltr" data-followed-price={currentPrice ?? ""}>{pricePending ? dash : money(currentPrice)}</span>
+        {quoteGate ? (
+          <span
+            data-quote-gate={company.symbol}
+            data-price-source={quoteGate.price_source}
+            data-age-sec={quoteGate.age_sec ?? ""}
+            data-prev-close-used={quoteGate.prev_close_used ?? ""}
+            data-alert-suppressed-reason={quoteGate.alert_suppressed_reason ?? ""}
+            title={quoteGateLabel(quoteGate)}
+            aria-label={quoteGateLabel(quoteGate)}
+            className={`ms-1 inline-block h-1.5 w-1.5 shrink-0 rounded-full align-middle ${quoteGateHealthy(quoteGate) ? "bg-emerald-400" : "bg-amber-400"}`}
+          />
+        ) : null}
       </td>
       <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(changeTone)}`} title={quoteTitle}>
-        <span dir="ltr">{pending ? dash : formatPercent(changePercent, 2)}</span>
+        <span dir="ltr">{pricePending ? dash : formatPercent(changePercent, 2)}</span>
       </td>
       <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
-        <span dir="ltr">{pending ? dash : money(highPrice)}</span>
+        <span dir="ltr">{pricePending ? dash : money(highPrice)}</span>
       </td>
       <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
-        <span dir="ltr">{pending ? dash : money(lowPrice)}</span>
+        <span dir="ltr">{pricePending ? dash : money(lowPrice)}</span>
       </td>
       <Cell>
         <span data-ichimoku-desktop>{pending ? dash : <IchimokuMark report={report} symbol={company.symbol} />}</span>
@@ -561,7 +591,7 @@ export function FollowedStocksBoard({
 }) {
   const [sessionLive, setSessionLive] = useState(() => isTasiLiveSession());
   const [gridLines, toggleGridLines] = useGridLines();
-  const grades = useClassificationGrades();
+  const grades = useClassificationGrades(mobileColumns === "catalogue");
   const surges = useSessionSurges();
   useEffect(() => {
     const timer = window.setInterval(() => setSessionLive(isTasiLiveSession()), 15_000);

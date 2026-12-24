@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useLosingName } from "@/hooks/useLosingName";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
 import {
@@ -31,6 +32,7 @@ import { closedSessionDay, holdClosedRows } from "@/lib/closedListPin";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { isPostCloseSession } from "@/lib/tasiClock";
 import { isBlockedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { nameTone } from "@/lib/lossTone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const MONTHS = [
@@ -297,6 +299,7 @@ function RatioRowView({
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const name = shortCompanyName(row.name) || row.name;
+  const losing = useLosingName(row.symbol);
   const note = row.reboundBadge || row.badge || ar.expectedRatiosPriorBadge;
   const detail = [row.reason, reboundDetail(row)].filter(Boolean).join(" · ");
   return (
@@ -306,7 +309,7 @@ function RatioRowView({
           type="button"
           title={row.name}
           onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-          className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
+          className={`w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight ${nameTone(losing)} sm:text-[11px]`}
         >
           {name}
         </button>
@@ -351,6 +354,7 @@ function SurpriseRowView({
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const name = shortCompanyName(row.name) || row.name;
+  const losing = useLosingName(row.symbol, [row.changePercent]);
   const liquidity = row.liquidityMultiple == null ? "—" : `${row.liquidityMultiple.toFixed(1)}×`;
   return (
     <tr data-surprise-row={row.symbol} className="bg-zinc-950/40">
@@ -359,7 +363,7 @@ function SurpriseRowView({
           type="button"
           title={row.name}
           onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-          className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
+          className={`w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight ${nameTone(losing)} sm:text-[11px]`}
         >
           {name}
         </button>

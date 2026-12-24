@@ -5,14 +5,17 @@ import { useMemo, useState } from "react";
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { priceToneClass } from "@/components/priceToneClass";
+import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
+import { useLosingName } from "@/hooks/useLosingName";
 import { amdTargetNotice, type AmdRow, type AmdTargetKind } from "@/lib/amdRadar";
 import { nextAmdSort, orderAmdRows, type AmdSort, type AmdSortColumn } from "@/lib/amdTableSort";
 import { ar } from "@/lib/ar";
 import { formatCompact, formatPrice } from "@/lib/liquidity";
 import { amdPriceTone } from "@/lib/priceTone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { nameTone } from "@/lib/lossTone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const BOS_LABEL = "BOS (كسر هيكل)";
@@ -141,6 +144,7 @@ function AmdRowView({
   const achieved = notice?.achieved === true;
   const ready = row.status === "entry";
   const name = shortCompanyName(row.name) || row.name;
+  const losing = useLosingName(row.symbol);
   const tone = amdPriceTone(row);
   const hint = targetHint(row.targetKind, row.rr);
   return (
@@ -150,7 +154,7 @@ function AmdRowView({
           type="button"
           title={row.name}
           onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-          className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
+          className={`w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight ${nameTone(losing)} sm:text-[11px]`}
         >
           {name}
         </button>
@@ -169,6 +173,7 @@ function AmdRowView({
       </td>
       <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`} dir="ltr">
         {formatPrice(row.lastPrice)}
+        <StaleSnapshotBadge symbol={row.symbol} />
       </td>
       <td className={CELL}>
         <span data-amd-status={row.status} className={`font-bold ${ready ? "followed-up" : "text-amber-100"}`}>

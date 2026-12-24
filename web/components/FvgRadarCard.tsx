@@ -6,13 +6,16 @@ import { entryPriceClass } from "@/components/EntryPriceMark";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
+import { useLosingName } from "@/hooks/useLosingName";
 import { ar } from "@/lib/ar";
 import { fvgTargetNotice, type FvgRow } from "@/lib/fvgRadar";
 import { nextFvgSort, orderFvgRows, type FvgSort, type FvgSortColumn } from "@/lib/fvgTableSort";
 import { formatPrice } from "@/lib/liquidity";
 import { priceToneClass } from "@/components/priceToneClass";
+import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { fvgPriceTone } from "@/lib/priceTone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { nameTone } from "@/lib/lossTone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const PENDING_ENTRY = "بانتظار الابتلاع";
@@ -138,6 +141,7 @@ function FvgRowView({
   const notice = fvgTargetNotice(row);
   const achieved = notice?.achieved === true;
   const name = shortCompanyName(row.name) || row.name;
+  const losing = useLosingName(row.symbol);
   const tone = fvgPriceTone(row);
   return (
     <tr data-fvg-row={row.symbol} className="bg-zinc-950/40">
@@ -146,7 +150,7 @@ function FvgRowView({
           type="button"
           title={row.name}
           onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-          className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
+          className={`w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight ${nameTone(losing)} sm:text-xs`}
         >
           {name}
         </button>
@@ -157,6 +161,7 @@ function FvgRowView({
       </td>
       <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`} dir="ltr">
         {formatPrice(row.lastPrice)}
+        <StaleSnapshotBadge symbol={row.symbol} />
       </td>
       <td className={CELL}>
         {row.entry == null ? (

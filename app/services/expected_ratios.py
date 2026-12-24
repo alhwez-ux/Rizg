@@ -48,6 +48,15 @@ SURGE_RVOL = 1.8
 SURGE_VOLUME_SHARE = 0.30
 FIRST_HOUR_SHARE = 1.0 / 6.0
 FIRST_HOUR_END = (10, 30)
+RED_CLOSE_TOLERANCE = 0.001
+WICK_REJECT = 0.45
+WICK_SOFT = 0.30
+WICK_PENALTY = 14.0
+NEAR_HIGH_CLV = 0.90
+VALUE_LOW = 1.2
+VALUE_HIGH = 2.5
+HIGHER_LOW_BARS = 4
+CHART_BONUS = 10.0
 
 PRIOR_BADGE = "مرشح إغلاق سابق"
 SURPRISE_BADGE = "انطلاقة الساعة الأولى / مفاجأة افتتاحية"
@@ -168,6 +177,10 @@ def score_snapshot(
     fund_factor, penalty = _fundamental_factor(symbol, snapshot)
     scale = weights or BASE_WEIGHTS
     late_accumulation = _late_accumulation(clv, rvol, change, rvol_factor)
+    red_close, wick = _candle_shape(close, opened, high, low)
+    higher_lows = _higher_lows(low, bars)
+    value_multiple = _relative_value(close, volume, bars)
+    chart = _chart_factor(clv, change, coil, higher_lows, value_multiple)
 
     raw = (
         clv_factor * float(scale.get("clv", WEIGHT_CLV))
@@ -175,6 +188,8 @@ def score_snapshot(
         + vcp_factor * float(scale.get("vcp", WEIGHT_VCP))
         + proximity_factor * float(scale.get("proximity", WEIGHT_PROXIMITY))
         + fund_factor * float(scale.get("fundamental", WEIGHT_FUNDAMENTAL))
+        + chart * CHART_BONUS
+        - _wick_penalty(wick)
         - penalty
     )
     confidence = _clamp_score(raw)
@@ -194,7 +209,9 @@ def score_snapshot(
         "expected_high": expected_high,
         "expected_label": f"+{expected_low:.1f}% إلى +{expected_high:.1f}%",
         "trigger_price": f"{trigger:.2f}",
-        "reason": _reason(clv, rvol, change, vcp_factor, proximity_factor, late_accumulation, coil),
+        "reason": _reason(
+            clv, rvol, change, vcp_factor, proximity_factor, late_accumulation, coil, higher_lows, value_multiple
+        ),
         "close_price": round(close, 2),
         "session_date": str(snapshot.get("session_date") or "")[:10],
         "shariah_status": status,
@@ -211,7 +228,10 @@ def score_snapshot(
             "vcp": round(vcp_factor, 3),
             "proximity": round(proximity_factor, 3),
             "fundamental": round(fund_factor, 3),
+            "chart": round(chart, 3),
         },
+        "upper_wick": None if wick is None else round(wick, 3),
+        "chart_reject": red_close or (wick is not None and wick >= WICK_REJECT),
         "strong_close": _strong_close(change, rvol, clv),
     }
 
@@ -387,10 +407,69 @@ def _strong_close(change: float | None, rvol: float | None, clv: float | None) -
 def _admits(row: Mapping[str, Any]) -> bool:
     """75 remains the pre-breakout floor. A confirmed strong close is not dropped only for finishing under it."""
 
+    if row.get("chart_reject"):
+        return False
     confidence = int(row.get("confidence") or 0)
     if confidence >= MIN_CONFIDENCE:
         return True
     return bool(row.get("strong_close")) and confidence >= STRONG_CLOSE_MIN
+
+
+def _candle_shape(
+    close: float, opened: float | None, high: float | None, low: float | None
+) -> tuple[bool, float | None]:
+    """(closed under its open, upper-wick share of the session range)."""
+
+    red = opened is not None and close < opened * (1 - RED_CLOSE_TOLERANCE)
+    if high is None or low is None or high <= low:
+        return red, None
+    body_top = max(close, opened) if opened is not None else close
+    return red, max(0.0, high - body_top) / (high - low)
+
+
+def _wick_penalty(wick: float | None) -> float:
+    if wick is None or wick <= WICK_SOFT:
+        return 0.0
+    return WICK_PENALTY * min(1.0, (wick - WICK_SOFT) / (WICK_REJECT - WICK_SOFT))
+
+
+def _higher_lows(session_low: float | None, bars: list[Mapping[str, Any]]) -> bool:
+    lows = [_positive(bar.get("low")) for bar in bars[-HIGHER_LOW_BARS:]]
+    if session_low is None or len(lows) < HIGHER_LOW_BARS or any(value is None for value in lows):
+        return False
+    series = [*lows, session_low]
+    rises = sum(1 for prev, nxt in zip(series, series[1:]) if nxt >= prev)
+    return rises >= len(series) - 2 and series[-1] > series[0]
+
+
+def _relative_value(close: float, volume: float, bars: list[Mapping[str, Any]]) -> float | None:
+    values = []
+    for bar in bars[-20:]:
+        price = _positive(bar.get("close"))
+        shares = _positive(bar.get("volume"))
+        if price and shares:
+            values.append(price * shares)
+    if volume <= 0 or len(values) < 15:
+        return None
+    average = sum(values) / len(values)
+    return (close * volume) / average if average > 0 else None
+
+
+def _chart_factor(
+    clv: float | None,
+    change: float | None,
+    coil: float,
+    higher_lows: bool,
+    value_multiple: float | None,
+) -> float:
+    """Leader footprint: coiled higher lows, real traded value, close pinned near the high."""
+
+    if change is None or change < 0 or change >= EXTENDED_CHANGE:
+        return 0.0
+    structure = 1.0 if higher_lows and coil >= 0.65 else 0.6 if higher_lows or coil >= 0.65 else 0.0
+    value = 0.0 if value_multiple is None else _band(value_multiple, VALUE_LOW, VALUE_HIGH, 0.6)
+    near_high = 1.0 if clv is not None and clv >= NEAR_HIGH_CLV else 0.5 if clv is not None and clv >= CLV_FULL else 0.0
+    return 0.35 * structure + 0.30 * near_high + 0.35 * value * max(structure, near_high)
 
 
 def _rvol_factor(rvol: float | None, change: float | None, clv: float | None) -> float:
@@ -625,6 +704,8 @@ def _reason(
     proximity_factor: float,
     late_accumulation: bool = False,
     coil: float = 0.0,
+    higher_lows: bool = False,
+    value_multiple: float | None = None,
 ) -> str:
     parts: list[str] = []
     if clv is not None and clv >= CLV_FULL:
@@ -648,6 +729,10 @@ def _reason(
         parts.append("انضغاط سعري")
     elif proximity_factor >= 0.7:
         parts.append("قرب المقاومة وفوق متوسط الجلسة")
+    if higher_lows:
+        parts.append("قيعان صاعدة")
+    if value_multiple is not None and value_multiple >= VALUE_LOW and not any("x" in part for part in parts):
+        parts.append(f"قيمة تداول {value_multiple:.1f}x")
     if not parts:
         parts.append("بصمة ما قبل الاختراق")
     return " + ".join(parts[:3])

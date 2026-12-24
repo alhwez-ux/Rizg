@@ -60,6 +60,14 @@ function ensureLiveFeedPoll() {
   }, 2_000);
 }
 
+export function subscribeLiveFeedClient(listener: () => void): () => void {
+  listeners.add(listener);
+  ensureLiveFeedPoll();
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 export function useLiveFeedQuotes(): LiveFeedClientSnapshot {
   const [snapshot, setSnapshot] = useState(current);
 

@@ -11,6 +11,7 @@ import { isAudioUnlocked, playAdvisorCue, playSoftCue, unlockAudio } from "@/lib
 import type { DailyOpportunityRow } from "@/lib/dailyOpportunities";
 import { listedNameFor } from "@/lib/listedCompanies";
 import { signedClass } from "@/lib/market-tone";
+import { isLosing, nameTone } from "@/lib/lossTone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { emptyBook, readStoredBook, writeAdvisorOrders, type AdvisorBuyOrder, type PaperBook } from "@/lib/paperPortfolio";
 import {
@@ -390,7 +391,7 @@ export function SmartAdvisorCard({
                 return (
                   <article key={position.symbol} className="box-border flex h-full min-w-0 flex-col rounded-2xl border border-zinc-800 bg-zinc-950/70 p-3 sm:p-4">
                     <div className="min-w-0">
-                      <p className="break-words text-base font-bold text-zinc-50">{title || position.symbol}</p>
+                      <p className={`break-words text-base font-bold ${nameTone(isLosing(live != null && position.buy > 0 ? live - position.buy : null))}`}>{title || position.symbol}</p>
                       <p className="mt-1 font-mono text-xs text-zinc-400" dir="ltr">
                         {position.symbol}
                       </p>

@@ -6,12 +6,14 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { priceToneClass } from "@/components/priceToneClass";
 import { useLiquidityHunt } from "@/hooks/useLiquidityHunt";
+import { useLosingName } from "@/hooks/useLosingName";
 import { storeHuntEntryBuy } from "@/lib/liquidityHuntBuy";
 import { huntPriceTone, huntTargetNotice, type HuntRow } from "@/lib/liquidityHunt";
 import { nextHuntSort, orderHuntRows, type HuntSort, type HuntSortColumn } from "@/lib/liquidityHuntTableSort";
 import { formatCompact, formatPrice } from "@/lib/liquidity";
 import { useConfirmedReading } from "@/lib/readingHold";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { nameTone } from "@/lib/lossTone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const HUNT = {
@@ -162,6 +164,7 @@ function HuntRowView({
   const notice = huntTargetNotice(row);
   const priceTone = huntPriceTone(row);
   const name = shortCompanyName(row.name) || row.name;
+  const losing = useLosingName(row.symbol);
   const lastBuy = useRef(0);
   const detail = notice
     ? [
@@ -181,7 +184,7 @@ function HuntRowView({
           type="button"
           title={row.name}
           onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-          className="w-full min-w-0 whitespace-normal break-words text-[8px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
+          className={`w-full min-w-0 whitespace-normal break-words text-[8px] font-bold leading-tight ${nameTone(losing)} sm:text-[11px]`}
         >
           {name}
         </button>

@@ -6,14 +6,17 @@ import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { EntryPriceMark, entryPriceClass } from "@/components/EntryPriceMark";
 import { useBosQuality } from "@/hooks/useBosQuality";
+import { useLosingName } from "@/hooks/useLosingName";
 import { ar } from "@/lib/ar";
 import type { BosDirection, BosRow } from "@/lib/bosQuality";
 import { bosTargets } from "@/lib/bosTargets";
 import { nextBosSort, orderBosRows, type BosSort, type BosSortColumn } from "@/lib/bosTableSort";
 import { formatPrice } from "@/lib/liquidity";
 import { priceToneClass } from "@/components/priceToneClass";
+import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { bosPriceTone } from "@/lib/priceTone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { nameTone } from "@/lib/lossTone";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const CELL = "overflow-hidden border border-zinc-600 px-0 py-1 align-middle text-[10px] sm:px-1 sm:text-xs";
@@ -152,6 +155,7 @@ function BosRowView({
   const bullish = row.direction === "bullish";
   const tone = bullish ? "followed-up" : "followed-down";
   const name = shortCompanyName(row.name) || row.name;
+  const losing = useLosingName(row.symbol);
   const targets = bosTargets(row);
   const priceTone = bosPriceTone({ ...row, target1: targets?.target1 ?? null });
   return (
@@ -161,7 +165,7 @@ function BosRowView({
           type="button"
           title={row.name}
           onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-          className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
+          className={`w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight ${nameTone(losing)} sm:text-xs`}
         >
           {name}
         </button>
@@ -171,6 +175,7 @@ function BosRowView({
       </td>
       <td data-price-tone={priceTone ?? "none"} className={`${NUM} ${priceTone ? priceToneClass[priceTone] : ""}`} dir="ltr">
         {formatPrice(row.lastPrice)}
+        <StaleSnapshotBadge symbol={row.symbol} />
       </td>
       <td className={CELL}>
         <span
@@ -237,7 +242,8 @@ function BosCard({
         {ar.bosLast}{" "}
         <span dir="ltr" className="font-mono font-bold text-zinc-100">
           {formatPrice(row.lastPrice)}
-        </span>
+        </span>{" "}
+        <StaleSnapshotBadge symbol={row.symbol} />
       </p>
       <EntryPriceMark label={ar.bosEntry} value={formatPrice(row.bosClose)} />
       <dl className="grid min-w-0 grid-cols-2 gap-2">
