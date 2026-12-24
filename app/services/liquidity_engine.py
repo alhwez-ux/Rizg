@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import logging
 import math
 import threading
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
@@ -17,6 +19,8 @@ from app.models.trade import (
     TradeSide,
     recommendation_label,
 )
+
+logger = logging.getLogger(__name__)
 
 Number = Decimal | float | int | str
 
@@ -234,6 +238,12 @@ class LiquidityEngine:
         self._money_quantum = money_quantum
         self._sessions: dict[str, _TickerState] = {}
         self._lock = threading.RLock()
+        self._daily_atr: Callable[[str], Any] | None = None
+
+    def set_daily_atr_source(self, source: Callable[[str], Any] | None) -> None:
+        """Daily ATR(14) per symbol. When it answers, it replaces the intraday range estimate."""
+
+        self._daily_atr = source
 
     @staticmethod
     def classify_tick(
@@ -500,11 +510,22 @@ class LiquidityEngine:
                 self._update_vwap(state, quantized, qty)
             return self._levels_from(state)
 
+    def _session_atr(self, state: _TickerState) -> Decimal | None:
+        if self._daily_atr is not None:
+            try:
+                daily = _optional_decimal(self._daily_atr(state.symbol))
+            except Exception:
+                logger.warning("daily atr failed for %s", state.symbol, exc_info=True)
+                daily = None
+            if daily is not None and daily > ZERO:
+                return _quantize(daily, PRICE_QUANTUM)
+        return state.atr
+
     def _levels_from(self, state: _TickerState) -> MarketLevels:
         return MarketLevels(
             symbol=state.symbol,
             vwap=state.vwap,
-            atr=state.atr,
+            atr=self._session_atr(state),
             bid=state.bid,
             ask=state.ask,
             bid_size=state.bid_size,

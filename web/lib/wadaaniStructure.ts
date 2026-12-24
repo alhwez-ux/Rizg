@@ -184,7 +184,7 @@ export function rsi(closes: number[], period = RSI_PERIOD): number | null {
     avgGain = (avgGain * (period - 1) + up) / period;
     avgLoss = (avgLoss * (period - 1) + down) / period;
   }
-  if (avgLoss === 0) return 100;
+  if (avgLoss === 0) return avgGain === 0 ? 50 : 100;
   const value = 100 - 100 / (1 + avgGain / avgLoss);
   if (!Number.isFinite(value)) return null;
   return Math.round(value * 10) / 10;

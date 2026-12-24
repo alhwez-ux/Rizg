@@ -524,9 +524,9 @@ def _macd_bullish(closes: list[float]) -> bool:
         return False
     fast = _ema(closes, 12)
     slow = _ema(closes, 26)
-    macd = [fast[index] - slow[index] for index in range(min(len(fast), len(slow)))]
+    macd = [left - right for left, right in zip(fast[-len(slow):], slow)] if slow else []
     signal = _ema(macd, 9)
-    if len(macd) < 2 or len(signal) < 2:
+    if len(signal) < 2:
         return False
     crossed = macd[-1] > signal[-1] and macd[-2] <= signal[-2]
     holding = macd[-1] > signal[-1] and macd[-1] >= macd[-2]
@@ -534,11 +534,13 @@ def _macd_bullish(closes: list[float]) -> bool:
 
 
 def _ema(values: list[float], period: int) -> list[float]:
-    if not values:
+    """SMA-seeded EMA; output starts at the `period`-th value and ends aligned with the input."""
+
+    if period < 1 or len(values) < period:
         return []
     k = 2 / (period + 1)
-    out = [values[0]]
-    for value in values[1:]:
+    out = [sum(values[:period]) / period]
+    for value in values[period:]:
         out.append(value * k + out[-1] * (1 - k))
     return out
 

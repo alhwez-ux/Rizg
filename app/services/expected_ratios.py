@@ -576,7 +576,7 @@ def _atr14(bars: list[Mapping[str, Any]]) -> float | None:
                 true_range = max(true_range, abs(high - prev_close), abs(low - prev_close))
         elif prev_close is not None and close is not None:
             true_range = abs(close - prev_close)
-        if true_range is not None and true_range > 0:
+        if true_range is not None and true_range >= 0:
             ranges.append(true_range)
         if close is not None:
             prev_close = close

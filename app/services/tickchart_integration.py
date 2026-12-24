@@ -176,6 +176,9 @@ class TickChartFeed:
         self._screener_sync_at: float = 0.0
         self._session_lock = threading.Lock()
         self._symbol_quote_at: dict[str, float] = {}
+        self._daily_atr_memo: dict[str, tuple[float, float | None]] = {}
+        if hasattr(self._engine, "set_daily_atr_source"):
+            self._engine.set_daily_atr_source(self._daily_atr)
         self._ichimoku_at: dict[str, float] = {}
         self._quote_cursor = 0
         self._quote_cycle_done = False
@@ -2328,6 +2331,22 @@ class TickChartFeed:
         symbols = self.main_market_symbols()
         ready = sum(1 for symbol in symbols if len(self._quotes.close_history(symbol)) >= need)
         return ready, len(symbols)
+
+    def _daily_atr(self, symbol: str) -> float | None:
+        """Wilder ATR(14) over completed sessions in the TickerChart close book."""
+
+        ticker = str(symbol or "").strip().upper()
+        if not ticker:
+            return None
+        now = time.monotonic()
+        memo = self._daily_atr_memo.get(ticker)
+        if memo is not None and now - memo[0] < 600:
+            return memo[1]
+        from app.services.daily_atr import wilder_atr
+
+        value = wilder_atr(self._quotes.close_history(ticker), today=now_riyadh().date())
+        self._daily_atr_memo[ticker] = (now, value)
+        return value
 
     def daily_closes(self, symbol: str) -> list[dict[str, Any]]:
         """Dated daily closes already stored for one symbol. Display input only."""
