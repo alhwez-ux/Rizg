@@ -18,13 +18,12 @@ import { RankingRevealCard } from "@/components/RankingRevealCard";
 import { RecommendationsCard } from "@/components/RecommendationsCard";
 import { StickyMarketBar } from "@/components/StickyMarketBar";
 import { SectorHeatmapCard } from "@/components/SectorHeatmapCard";
-import { SahmkFallbackButton, TickChartRefreshButton, TickChartSyncProvider, TickChartSyncSearch, TickChartSyncStatus } from "@/components/TickChartSyncChip";
+import { SahmkFallbackButton, TickChartSyncProvider, TickChartSyncSearch } from "@/components/TickChartSyncChip";
 import { DashboardControlPanel } from "@/components/DashboardControlPanel";
 import { HeaderCell } from "@/components/HeaderCell";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { PanelBoundary } from "@/components/PanelBoundary";
 import { TrustBar } from "@/components/TrustBar";
-import { TasiIndexBadge } from "@/components/TasiIndexBadge";
 import { InstitutionalMatrix } from "@/components/InstitutionalMatrix";
 import { UnderWatchBanner, UnderWatchSection } from "@/components/UnderWatchSection";
 import { ShariahFilterBar } from "@/components/ShariahFilterBar";
@@ -860,6 +859,8 @@ function DashboardShell() {
       >
       <StickyMarketBar
         tone={tone}
+        digital={digital}
+        onDigital={setDigital}
         shariahFilter={shariahFilter}
         onShariahChange={(next) => replaceQuery({ shariah: next === "pure" ? "pure" : null })}
         showShariah={visible.shariah}
@@ -871,29 +872,7 @@ function DashboardShell() {
         }
       />
       <header className="flex w-full flex-col gap-2">
-        <div data-header-row="1" className="grid w-full min-w-0 items-stretch gap-2">
-          <HeaderCell>
-            <div data-header-frame="brand" className="flex min-w-0 flex-nowrap items-center justify-center gap-2">
-              <h1 className="sr-only">{ar.brand}</h1>
-              <button
-                type="button"
-                onClick={() => setDigital(true)}
-                aria-pressed={digital}
-                className={`whitespace-nowrap rounded-full border px-4 py-2 text-sm font-bold transition ${
-                  digital
-                    ? "border-emerald-300/50 bg-emerald-400/20 text-emerald-50"
-                    : "border-white/15 bg-white/5 text-zinc-100 hover:bg-white/10"
-                }`}
-              >
-                {ar.digitalDesk}
-              </button>
-            </div>
-          </HeaderCell>
-          <TasiIndexBadge shariahFilter={shariahFilter} />
-        </div>
-        <div data-header-row="2" className="grid w-full min-w-0 items-stretch gap-2">
-          <TickChartSyncStatus framed showStream={visible.stream} showSession={visible.sessionRow} showStamp={false} />
-        </div>
+        <h1 className="sr-only">{ar.brand}</h1>
         <div data-header-row="3" className="grid w-full min-w-0 items-stretch gap-2">
           {!digital && (visible.search || focus === "catalogue") ? (
             <HeaderCell>
@@ -915,7 +894,6 @@ function DashboardShell() {
             <div data-header-frame="controls" className="flex w-max flex-nowrap items-center justify-center gap-0.5">
               {visible.theme ? <ThemeToggle /> : null}
               <DashboardControlPanel map={visible} onToggle={toggleVisible} onReset={resetVisible} />
-              <TickChartRefreshButton />
               <SahmkFallbackButton />
               {visible.notifications ? (
                 <NotificationCenter embedded shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />

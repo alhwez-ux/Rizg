@@ -3,65 +3,43 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { RizgLogo } from "@/components/RizgLogo";
-import { TickChartRefreshButton } from "@/components/TickChartSyncChip";
+import { TickChartRefreshButton, TickChartSessionRefreshButton, TickChartStreamBadge } from "@/components/TickChartSyncChip";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { useTasiCorrection } from "@/hooks/useTasiCorrection";
+import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
+import { earlyIndexWarning, formatIndexPoints } from "@/lib/indexStructure";
 import { formatPercent } from "@/lib/liquidity";
 import { formatLiquidityAmount, loadDisplayedLiquidity, marketLiquidityLabel } from "@/lib/marketLiquidity";
 import { signedClass, type MarketTone } from "@/lib/market-tone";
 import { osaimiLastUpdated } from "@/lib/osaimiShariah";
 import type { ShariahFilter } from "@/lib/shariah";
-import { feedFreshnessBadge, formatRiyadhClock, tasiHeaderPhaseLabel } from "@/lib/tasiClock";
+import { anchorIndexLevel, correctionLamp, indexAlertState, type TasiCorrectionState } from "@/lib/tasiCorrection";
+import { formatRiyadhClock, tasiHeaderPhaseLabel } from "@/lib/tasiClock";
 
-const LIQUIDITY_POLL_MS = 60_000;
-const TASI_POLL_MS = 60_000;
+const LIQUIDITY_POLL_MS = 20_000;
 
-type TasiReading = { value: number | null; change: number | null; changePercent: number | null };
+const LAMP_LABEL: Record<TasiCorrectionState, string> = {
+  safe: ar.tasiLampSafe,
+  approach: ar.tasiLampApproach,
+  confirmed: ar.tasiLampConfirmed,
+  ending: ar.tasiLampEnding,
+  rebound: ar.tasiLampRebound,
+  continue_up: ar.tasiContinueUp,
+  continue_down: ar.tasiContinueDown,
+  range: ar.tasiContinueRange,
+};
 
-function finite(value: unknown): number | null {
-  const number = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
-  return Number.isFinite(number) ? number : null;
-}
-
-/** Index from the shared bridge snapshot; the cached /api/market/tasi read only fills in while the bridge has no print. */
-function useBarTasi(): TasiReading {
-  const bridge = useLiveFeedQuotes();
-  const bridgeValue = finite(bridge.tasi?.price);
-  const [fallback, setFallback] = useState<TasiReading>({ value: null, change: null, changePercent: null });
-  useEffect(() => {
-    if (bridgeValue != null) return;
-    let alive = true;
-    let timer = 0;
-    const pull = async () => {
-      try {
-        const response = await fetch("/api/market/tasi", { cache: "no-store" });
-        const payload = response.ok ? ((await response.json().catch(() => null)) as Record<string, unknown> | null) : null;
-        if (alive && payload && finite(payload.value) != null) {
-          setFallback({
-            value: finite(payload.value),
-            change: finite(payload.change),
-            changePercent: finite(payload.changePercent ?? payload.change_percent),
-          });
-        }
-      } catch {
-        /* the last reading stays */
-      } finally {
-        if (alive) timer = window.setTimeout(pull, TASI_POLL_MS);
-      }
-    };
-    void pull();
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [bridgeValue]);
-  if (bridgeValue != null) {
-    return { value: bridgeValue, change: finite(bridge.tasi?.change), changePercent: finite(bridge.tasi?.changePct) };
-  }
-  return fallback;
-}
+const LAMP_DOT: Record<ReturnType<typeof correctionLamp>, string> = {
+  danger: "animate-pulse bg-rose-500 shadow-[0_0_8px_2px_rgba(244,63,94,0.8)]",
+  warn: "animate-pulse bg-amber-500 shadow-[0_0_8px_2px_rgba(245,158,11,0.8)]",
+  calm: "bg-emerald-400",
+  soft: "bg-rose-400",
+  settle: "bg-amber-400",
+  off: "bg-zinc-600",
+};
 
 function useBarLiquidity(enabled: boolean): number | null {
   const [total, setTotal] = useState<number | null>(null);
@@ -94,18 +72,24 @@ function positive(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
-function Divider() {
-  return <span aria-hidden="true" className="h-6 w-px shrink-0 bg-zinc-700/70" />;
+function levelText(value: number | null): string {
+  return value == null ? "" : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+
+const PILL = "inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 text-[11px] font-bold";
 
 export function StickyMarketBar({
   tone,
+  digital,
+  onDigital,
   shariahFilter,
   onShariahChange,
   showShariah,
   shariahDetails,
 }: {
   tone: MarketTone;
+  digital: boolean;
+  onDigital: (next: boolean) => void;
   shariahFilter: ShariahFilter;
   onShariahChange: (next: ShariahFilter) => void;
   showShariah: boolean;
@@ -114,7 +98,8 @@ export function StickyMarketBar({
 }) {
   const bridge = useLiveFeedQuotes();
   const { isConnected } = useConnectionGuard();
-  const tasi = useBarTasi();
+  const { quote } = useTasiIndex();
+  const correction = useTasiCorrection(isConnected);
   const backendLiquidity = useBarLiquidity(isConnected);
   const liquidity = backendLiquidity ?? positive(bridge.tasi?.liquidity) ?? positive(bridge.tasi?.turnover);
   const [now, setNow] = useState<Date | null>(null);
@@ -143,107 +128,145 @@ export function StickyMarketBar({
     };
   }, [shariahOpen]);
 
-  const numberTone = signedClass(tasi.change ?? tasi.changePercent);
+  const change = quote.change ?? quote.changePercent;
+  const numberTone = signedClass(change);
   const reading =
-    tasi.value == null ? "—" : tasi.value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    quote.value == null ? "—" : quote.value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const parts = liquidity == null ? null : formatLiquidityAmount(liquidity);
   const liquidityLabel = liquidity == null || !now ? "" : marketLiquidityLabel(liquidity, now);
   const liquidityTone = liquidityLabel === "إيجابي" ? "num-up" : liquidityLabel === "سلبي" ? "num-down" : "text-zinc-200";
+
   const phase = now ? tasiHeaderPhaseLabel(now) : "—";
-  const cachedClosed = bridge.sourceState === "cached_closed";
-  const freshness = !now ? "—" : cachedClosed ? "إغلاق" : feedFreshnessBadge(bridge.live, now);
-  const stamp = bridge.receivedAt ? formatRiyadhClock(new Date(bridge.receivedAt)) : "—";
-  const statusTone =
-    phase === "تداول مستمر" && freshness === "محدّث"
-      ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-200"
-      : phase === "تداول مستمر" || phase.startsWith("مزاد")
-        ? "border-amber-500/50 bg-amber-500/10 text-amber-200"
-        : "border-zinc-700 bg-zinc-900/80 text-zinc-300";
+  const marketOpen = phase === "تداول مستمر" || phase.startsWith("مزاد");
+
+  const state = indexAlertState(correction?.state ?? null, correction?.level, quote.value, change);
+  const early = earlyIndexWarning({
+    live: quote.value,
+    change,
+    support: correction?.strong_support,
+    resistance: correction?.strong_resistance,
+    state,
+    citedLevel: anchorIndexLevel(correction?.level, quote.value, quote.value),
+  });
+  const lamp = early ? "warn" : correctionLamp(state);
+  const level = levelText(anchorIndexLevel(correction?.level, quote.value, quote.value));
+  const phrase = early
+    ? `${early.kind === "pre_rebound" ? "ارتداد مبكر" : "هبوط مبكر"} متبقٍ ${formatIndexPoints(early.points)} نقطة`
+    : state
+      ? `${LAMP_LABEL[state]}${level ? ` ${ar.tasiLampAt} ${level}` : ""}`
+      : "—";
+  const alertTitle = [
+    `${ar.indexAlertTitle}: ${phrase}`,
+    correction?.strong_support != null ? `نقطة الدعم القوية ${formatIndexPoints(correction.strong_support)}` : "",
+    correction?.strong_resistance != null ? `نقطة المقاومة القوية ${formatIndexPoints(correction.strong_resistance)}` : "",
+    correction?.reasons?.filter(Boolean).join(" · ") ?? "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
   const pure = shariahFilter === "pure";
 
   return (
     <div
       data-sticky-bar
-      className="sticky top-0 z-30 -mx-4 flex h-12 min-w-0 items-center gap-2 border-b border-zinc-800/80 bg-tape-panel/95 px-3 backdrop-blur-md sm:-mx-6 sm:h-[52px] sm:gap-3 sm:px-6"
+      className="sticky top-0 z-40 -mx-4 flex h-12 min-w-0 items-center gap-2 overflow-x-auto overflow-y-hidden border-b border-zinc-800/80 bg-tape-panel px-3 [scrollbar-width:none] sm:-mx-6 sm:px-6 [&::-webkit-scrollbar]:hidden"
     >
-      <div className="flex shrink-0 items-center gap-1.5">
-        <RizgLogo iconClassName="h-7 w-7" withWordmark={false} title={ar.brand} tone={tone} />
-        <span className="hidden text-lg font-black tracking-wide text-zinc-50 min-[420px]:inline">{ar.brand}</span>
-      </div>
-      <Divider />
-      <div
-        className="flex min-w-0 shrink-0 items-baseline gap-1.5"
-        title={ar.tasiIndexHint}
-        aria-label={`${ar.tasiIndex} ${reading} ${formatPercent(tasi.changePercent, 2)}`}
+      <button
+        type="button"
+        onClick={() => onDigital(!digital)}
+        aria-pressed={digital}
+        title={ar.digitalDesk}
+        className={`flex shrink-0 items-center gap-1.5 rounded-full px-1 transition ${digital ? "bg-emerald-400/15" : "hover:bg-white/5"}`}
       >
-        <span className="hidden text-[11px] font-black text-zinc-300 sm:inline">{ar.tasiIndex}</span>
+        <RizgLogo iconClassName="h-7 w-7" withWordmark={false} title={ar.brand} tone={tone} />
+        <span className="text-lg font-black tracking-wide text-zinc-50">{ar.brand}</span>
+      </button>
+
+      <div
+        className="flex shrink-0 items-baseline gap-1.5"
+        title={quote.marketTime ? `${ar.tasiIndexHint} · ${quote.marketTime}` : ar.tasiIndexHint}
+        aria-label={`${ar.tasiIndex} ${reading} ${formatPercent(quote.changePercent, 2)}`}
+      >
+        <span className="text-[11px] font-black text-zinc-300">{ar.tasiIndex}</span>
         <span dir="ltr" className={`font-mono text-sm font-bold tabular-nums ${numberTone}`}>
           {reading}
         </span>
         <span dir="ltr" className={`font-mono text-[11px] font-bold tabular-nums ${numberTone}`}>
-          {formatPercent(tasi.changePercent, 2)}
+          {formatPercent(quote.changePercent, 2)}
         </span>
       </div>
-      <Divider />
+
       <div
         data-bar-liquidity
-        className="flex min-w-0 shrink items-baseline gap-1 overflow-hidden"
+        className="flex shrink-0 items-baseline gap-1"
         title={liquidityLabel ? `إجمالي السيولة · ${liquidityLabel}` : "إجمالي السيولة"}
       >
-        <span className="hidden whitespace-nowrap text-[11px] font-black text-zinc-300 md:inline">إجمالي السيولة</span>
+        <span className="whitespace-nowrap text-[11px] font-black text-zinc-300">إجمالي السيولة</span>
         <span dir="ltr" className={`font-mono text-sm font-bold tabular-nums ${liquidityTone}`}>
           {parts?.amount ?? "—"}
         </span>
         {parts ? <span className={`whitespace-nowrap text-[10px] font-bold ${liquidityTone}`}>{parts.unit.replace(" ريال", "")}</span> : null}
       </div>
+
       <div className="ms-auto flex shrink-0 items-center gap-1.5">
+        <TickChartStreamBadge />
         <span
-          data-bar-status
-          title={`${phase} · ${freshness} · آخر تحديث ${stamp}${now ? ` · الآن ${formatRiyadhClock(now)}` : ""}`}
-          className={`inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[11px] font-bold ${statusTone}`}
+          data-bar-market
+          title={now ? `${ar.marketClockHint} · ${formatRiyadhClock(now)}` : ar.marketClockHint}
+          className={`${PILL} ${
+            marketOpen ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-200" : "border-zinc-700 bg-zinc-900/80 text-zinc-300"
+          }`}
         >
-          <span
-            aria-hidden="true"
-            className={`h-1.5 w-1.5 rounded-full ${bridge.live ? "bg-emerald-400" : freshness === "إغلاق" ? "bg-zinc-400" : "bg-amber-400"}`}
-          />
+          {marketOpen ? "السوق مفتوح" : "السوق مغلق"}
+        </span>
+        <TickChartSessionRefreshButton />
+        <span
+          data-bar-index-alert
+          data-tasi-lamp={lamp}
+          title={alertTitle}
+          aria-label={alertTitle}
+          className={`${PILL} cursor-help border-zinc-700 bg-zinc-900/80 text-zinc-200`}
+        >
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${LAMP_DOT[lamp]}`} />
+          {ar.indexAlertTitle}
+        </span>
+        <span data-bar-phase className={`${PILL} border-zinc-700 bg-zinc-900/80 text-zinc-300`}>
           {phase}
         </span>
         {showShariah ? (
-          <div ref={shariahRef} className="relative">
-            <div className="flex items-center">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={pure}
-                aria-label={ar.shariahToggle}
-                title={`${pure ? ar.shariahFilterPure : ar.shariahFilterAll} · ${ar.shariahReferenceScholar} · ${osaimiLastUpdated()}`}
-                onClick={() => onShariahChange(pure ? "all" : "pure")}
-                className={`inline-flex h-7 items-center whitespace-nowrap rounded-s-full border px-2 text-[11px] font-bold transition ${
-                  pure
-                    ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-100"
-                    : "border-zinc-700 bg-zinc-900/80 text-zinc-300 hover:text-zinc-100"
-                }`}
-              >
-                {pure ? "نقية" : "الكل"}
-              </button>
-              <button
-                type="button"
-                aria-expanded={shariahOpen}
-                aria-label="تفاصيل الفلتر الشرعي"
-                onClick={() => setShariahOpen((open) => !open)}
-                className="inline-flex h-7 w-6 items-center justify-center rounded-e-full border border-s-0 border-zinc-700 bg-zinc-900/80 text-[10px] text-zinc-400 hover:text-zinc-100"
-              >
-                ▾
-              </button>
-            </div>
+          <div ref={shariahRef} className="flex shrink-0 items-center">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={pure}
+              aria-label={ar.shariahToggle}
+              title={`${pure ? ar.shariahFilterPure : ar.shariahFilterAll} · ${ar.shariahReferenceScholar} · ${osaimiLastUpdated()}`}
+              onClick={() => onShariahChange(pure ? "all" : "pure")}
+              className={`inline-flex h-7 items-center whitespace-nowrap rounded-s-full border px-2 text-[11px] font-bold transition ${
+                pure
+                  ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-100"
+                  : "border-zinc-700 bg-zinc-900/80 text-zinc-300 hover:text-zinc-100"
+              }`}
+            >
+              {pure ? "نقية" : "الكل"}
+            </button>
+            <button
+              type="button"
+              aria-expanded={shariahOpen}
+              aria-label="تفاصيل الفلتر الشرعي"
+              onClick={() => setShariahOpen((open) => !open)}
+              className="inline-flex h-7 w-6 items-center justify-center rounded-e-full border border-s-0 border-zinc-700 bg-zinc-900/80 text-[10px] text-zinc-400 hover:text-zinc-100"
+            >
+              ▾
+            </button>
             {shariahOpen ? (
-              <div className="absolute end-0 top-full z-40 mt-2 w-[min(92vw,22rem)] rounded-xl border border-zinc-800 bg-tape-panel p-2 shadow-xl">
+              <div className="fixed end-3 top-14 z-50 max-h-[70dvh] w-[min(92vw,22rem)] overflow-y-auto rounded-xl border border-zinc-800 bg-tape-panel p-2 shadow-xl">
                 {shariahDetails}
               </div>
             ) : null}
           </div>
         ) : null}
-        <div className="[&>button]:h-8 [&>button]:w-8 [&_svg]:h-4 [&_svg]:w-4">
+        <div className="shrink-0 [&>button]:h-8 [&>button]:w-8 [&_svg]:h-4 [&_svg]:w-4">
           <TickChartRefreshButton />
         </div>
       </div>

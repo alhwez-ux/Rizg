@@ -263,19 +263,8 @@ export function TickChartSyncProvider({
   );
 }
 
-export function TickChartSyncStatus({
-  showStream = true,
-  showSession = true,
-  showStamp = true,
-  framed = false,
-}: {
-  showStream?: boolean;
-  showSession?: boolean;
-  showStamp?: boolean;
-  framed?: boolean;
-}) {
-  const model = useTickChartSyncModel();
-  const { status, busy, linkLate, lastSyncAt, refresh } = model;
+function useStreamState() {
+  const { status, busy, linkLate, lastSyncAt } = useTickChartSyncModel();
   const bridge = useLiveFeedQuotes();
   const phase = tasiSessionPhase();
   const sessionHot = phase === "preopen" || phase === "open" || phase === "auction";
@@ -295,9 +284,6 @@ export function TickChartSyncStatus({
           : lastClose
             ? ar.tickchartSyncLastClose
             : ar.tickchartSyncIdle;
-
-  if (!showStream && !showSession && !showStamp) return null;
-
   const tone = live
     ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
     : stale
@@ -308,6 +294,66 @@ export function TickChartSyncStatus({
           ? "border-sky-500/40 bg-sky-500/10 text-sky-200"
           : "border-zinc-700 bg-zinc-900 text-zinc-300";
   const dotHot = live || busy === "refresh" || local || (!stale && sessionHot && Boolean(status) && !linkLate);
+  const update = freshestUpdate(
+    status ? { ...status, last_sync_at: newerStamp(lastSyncAt, status.last_sync_at) } : lastSyncAt ? ({ last_sync_at: lastSyncAt } as TickChartStatus) : null,
+    bridge,
+  );
+  return { sessionHot, live, stale, lastClose, label, tone, dotHot, update };
+}
+
+/** Compact data-feed badge for the sticky bar; the last-update stamp lives in its tooltip. */
+export function TickChartStreamBadge() {
+  const { label, tone, dotHot, lastClose, update } = useStreamState();
+  const stamp = formatSyncTime(update ? new Date(update.at).toISOString() : null);
+  return (
+    <span
+      data-bar-stream
+      title={`${ar.tickchartStream} · ${label} · ${ar.tickchartLastSync} ${stamp}${update ? ` · ${LAST_UPDATE_SOURCE_LABEL[update.source]}` : ""}`}
+      className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 text-[11px] font-bold ${tone}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`h-1.5 w-1.5 rounded-full ${dotHot ? "animate-pulse bg-emerald-400" : lastClose ? "bg-sky-400" : "bg-zinc-500"}`}
+      />
+      {ar.tickchartStream}
+    </span>
+  );
+}
+
+/** Text session refresh for the sticky bar. */
+export function TickChartSessionRefreshButton() {
+  const { busy, refresh, message } = useTickChartSyncModel();
+  return (
+    <button
+      type="button"
+      onClick={() => void refresh()}
+      disabled={busy !== null}
+      title={message ?? ar.tickchartRefresh}
+      className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 text-[11px] font-bold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+    >
+      {busy === "refresh" ? ar.liveTicksUpdating : ar.tickchartRefresh}
+    </button>
+  );
+}
+
+export function TickChartSyncStatus({
+  showStream = true,
+  showSession = true,
+  showStamp = true,
+  framed = false,
+}: {
+  showStream?: boolean;
+  showSession?: boolean;
+  showStamp?: boolean;
+  framed?: boolean;
+}) {
+  const model = useTickChartSyncModel();
+  const { status, busy, linkLate, lastSyncAt, refresh } = model;
+  const bridge = useLiveFeedQuotes();
+  const { sessionHot, live, stale, lastClose, label, tone, dotHot } = useStreamState();
+
+  if (!showStream && !showSession && !showStamp) return null;
+
   const lateNote = linkLate ? <p className="w-full text-center text-[11px] leading-5 text-zinc-500">{ar.liveTicksUpdating}</p> : null;
   const notes = model.showSearch ? null : <TickChartSyncNotes />;
   const streamBody = (
