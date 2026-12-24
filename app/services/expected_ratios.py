@@ -6,7 +6,7 @@ open does not move tomorrow's estimate.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Mapping
 
 from app.models.screener import is_tasi_main_symbol
@@ -22,11 +22,18 @@ from app.services.shariah import (
     shariah_label,
 )
 from app.services.rebound_confirmation import REBOUND_CLOSE_BOOST, confirm_rebound_close
-from app.services.tasi_clock import latest_completed_session, now_riyadh, phase_label, session_phase
+from app.services.tasi_clock import (
+    is_tasi_session_date,
+    latest_completed_session,
+    now_riyadh,
+    phase_label,
+    session_phase,
+)
 
 FORMULA_VERSION = "chart-v2"
 MIN_CONFIDENCE = 75
 STRONG_CLOSE_MIN = 50
+FALLBACK_SESSIONS = 3
 NEAR_MIN = 60
 NEAR_LIMIT = 5
 NEAR_BADGE = "قريب من معيار الثقة"
@@ -107,6 +114,11 @@ def scan_expected_ratios(
     near.sort(key=_rank_key)
     picked = rows[:SCAN_LIMIT]
     near_picked = [] if picked else near[:NEAR_LIMIT]
+    session_day = latest_completed_session(current).isoformat()
+    data_day = max(
+        (str(item.get("session_date") or "")[:10] for item in source if isinstance(item, Mapping)),
+        default="",
+    ) or session_day
     session_live = phase in {"preopen", "open", "auction"}
     first_hour = _in_first_hour(current)
     surprises = (
@@ -124,7 +136,8 @@ def scan_expected_ratios(
         "success": True,
         "session_phase": phase,
         "session_label": phase_label(phase),
-        "session_date": latest_completed_session(current).isoformat(),
+        "session_date": session_day,
+        "data_date": data_day,
         "source": "eod",
         "formula_version": FORMULA_VERSION,
         "count": len(picked),
@@ -260,9 +273,27 @@ def score_snapshot(
 
 
 def _snapshots_from_feed(feed: Any, moment: datetime) -> list[dict[str, Any]]:
+    """Bars of the last completed session, or of the newest one up to 3 sessions back when it has none."""
+
     if feed is None:
         return []
     cutoff = latest_completed_session(moment)
+    for _ in range(FALLBACK_SESSIONS + 1):
+        rows = _snapshots_for_day(feed, cutoff)
+        if rows:
+            return rows
+        cutoff = _previous_session(cutoff)
+    return []
+
+
+def _previous_session(day: date) -> date:
+    day -= timedelta(days=1)
+    while not is_tasi_session_date(day):
+        day -= timedelta(days=1)
+    return day
+
+
+def _snapshots_for_day(feed: Any, cutoff: date) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for symbol in _symbols(feed):
         session, prior = _session_and_prior(_quote(feed, symbol), _history(feed, symbol), cutoff)

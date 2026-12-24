@@ -204,6 +204,11 @@ export function ExpectedRatiosCard({
           {payload?.sessionLabel || "\u00a0"}
           {session ? ` · إغلاق ${session}` : ""}
         </p>
+        {payload?.dataDate && payload.sessionDate && payload.dataDate < payload.sessionDate ? (
+          <p className="mt-1 text-[11px] text-amber-200">
+            {ar.expectedRatiosDataFallback(arabicSessionDate(payload.dataDate))}
+          </p>
+        ) : null}
       </div>
       {error && rows.length === 0 && near.length === 0 && surprises.length === 0 ? (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>

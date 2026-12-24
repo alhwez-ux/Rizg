@@ -236,7 +236,7 @@ async def import_tickchart_close_history(
             feed.ensure_close_book()
             imported = 0
             source = "fallback"
-        imported += feed.import_close_history(bars)
+        imported += _import_bars(feed, bars)
         ready, total = feed.close_history_coverage(need=sessions + 1)
         return {
             "success": True,
@@ -249,7 +249,7 @@ async def import_tickchart_close_history(
             "symbols": total,
             "ready": ready,
         }
-    imported = feed.import_close_history(bars)
+    imported = _import_bars(feed, bars)
     ready, total = feed.close_history_coverage(need=sessions + 1)
     return {
         "success": True,
@@ -267,6 +267,24 @@ def _require_feed(request: Request):
     if feed is None or not getattr(feed, "enabled", False):
         raise TickChartNotConfiguredError()
     return feed
+
+
+def _import_bars(feed: Any, bars: list[dict[str, Any]]) -> int:
+    """TickerChart session bars go straight to history, today's included once its close is final."""
+
+    from app.models.screener import is_tasi_main_symbol
+    from app.services.last_quotes import TICKERCHART_SOURCE
+    from app.services.tasi_clock import latest_completed_session, now_riyadh
+
+    ticker = [row for row in bars if row.get("source") == TICKERCHART_SOURCE]
+    public = [row for row in bars if row.get("source") != TICKERCHART_SOURCE]
+    imported = feed.import_close_history(public) if public else 0
+    merge = getattr(getattr(feed, "_quotes", None), "merge_history", None)
+    main = [row for row in ticker if is_tasi_main_symbol(str(row.get("symbol") or ""))]
+    if main and callable(merge):
+        now = now_riyadh()
+        imported += merge(main, keep_today=latest_completed_session(now) < now.date())
+    return imported
 
 
 def _check_ingest_token(

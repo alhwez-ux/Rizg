@@ -42,6 +42,8 @@ export interface ExpectedRatiosResponse {
   sessionPhase: string;
   sessionLabel: string;
   sessionDate: string;
+  /** Close the scores were read from; earlier than `sessionDate` when that session's bars were missing. */
+  dataDate: string;
   source: string;
   formulaVersion: string;
   count: number;
@@ -81,6 +83,7 @@ export function parseExpectedRatios(payload: unknown): ExpectedRatiosResponse {
     sessionPhase: String(body.session_phase ?? ""),
     sessionLabel: String(body.session_label ?? ""),
     sessionDate: String(body.session_date ?? ""),
+    dataDate: String(body.data_date ?? body.session_date ?? "").slice(0, 10),
     source: String(body.source ?? ""),
     formulaVersion: String(body.formula_version ?? ""),
     count: data.length,

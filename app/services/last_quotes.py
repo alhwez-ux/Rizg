@@ -14,6 +14,7 @@ from app.services.tasi_clock import latest_completed_session, now_riyadh, sessio
 _DEFAULT_PATH = Path("data/tickchart_last_quotes.json")
 _BUNDLED_TAPE = Path(__file__).resolve().parents[1] / "data" / "tasi_close_tape.json"
 _HISTORY_LIMIT = 90
+TICKERCHART_SOURCE = "tickerchart"
 
 
 class LastQuoteBook:
@@ -26,6 +27,10 @@ class LastQuoteBook:
         self._load()
         if path is None and not self._quotes:
             self.seed_bundled_tape()
+
+    @property
+    def path(self) -> Path:
+        return self._path
 
     def remember(
         self,
@@ -225,6 +230,16 @@ class LastQuoteBook:
             return None
         return prev_close
 
+    def stale_snapshot(self, symbol: str) -> dict[str, Any]:
+        """`قراءة محفوظة` when the stored print predates the last completed TASI session."""
+
+        row = self.get(symbol) or {}
+        read_date = str(row.get("session_date") or "")[:10] or None
+        if read_date is None or len(read_date) < 10:
+            return {"is_stale_snapshot": False, "read_date": read_date}
+        stale = read_date < latest_completed_session().isoformat()
+        return {"is_stale_snapshot": stale, "read_date": read_date}
+
     def display_price(self, symbol: str) -> float | None:
         """Price shown across the platform: today's print while the session is on, otherwise the completed close."""
 
@@ -302,6 +317,8 @@ class LastQuoteBook:
                     value = _positive(item.get(key))
                     if value is not None:
                         stored[key] = value
+                if item.get("source") == TICKERCHART_SOURCE:
+                    stored["source"] = TICKERCHART_SOURCE
                 grouped.setdefault(ticker, []).append(stored)
             for ticker, incoming in grouped.items():
                 current = {
@@ -311,6 +328,9 @@ class LastQuoteBook:
                 }
                 for bar in incoming:
                     previous = current.get(bar["date"]) or {}
+                    # A TickerChart session bar is the record; a public daily bar never replaces it.
+                    if previous.get("source") == TICKERCHART_SOURCE and bar.get("source") != TICKERCHART_SOURCE:
+                        continue
                     merged = {**previous, **bar}
                     for key in ("open", "high", "low"):
                         if key not in bar and previous.get(key) is not None:

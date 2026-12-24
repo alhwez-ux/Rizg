@@ -628,6 +628,7 @@ class ExpectedRatiosResponse(BaseModel):
     session_phase: str
     session_label: str
     session_date: str = ""
+    data_date: str = ""
     source: str = "eod"
     formula_version: str = ""
     count: int = 0
