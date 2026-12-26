@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RizgLogo } from "@/components/RizgLogo";
 import { TickChartRefreshButton, TickChartSessionRefreshButton, TickChartStreamBadge } from "@/components/TickChartSyncChip";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { useTasiChannel } from "@/hooks/useTasiChannel";
 import { useTasiCorrection } from "@/hooks/useTasiCorrection";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { apiFetch } from "@/lib/api";
@@ -16,6 +18,7 @@ import { formatLiquidityAmount, loadVerifiedLiquidity, marketLiquidityLabel } fr
 import { signedClass, type MarketTone } from "@/lib/market-tone";
 import { osaimiLastUpdated } from "@/lib/osaimiShariah";
 import type { ShariahFilter } from "@/lib/shariah";
+import { channelTooltip } from "@/lib/tasiChannel";
 import { anchorIndexLevel, correctionLamp, indexAlertState, type TasiCorrectionState } from "@/lib/tasiCorrection";
 import { formatRiyadhClock, tasiHeaderPhaseLabel } from "@/lib/tasiClock";
 
@@ -98,8 +101,14 @@ export function StickyMarketBar({
   const { isConnected } = useConnectionGuard();
   const { quote } = useTasiIndex();
   const correction = useTasiCorrection(isConnected);
+  const feed = useLiveFeedQuotes();
   const liquidityGuard = useBarLiquidity(isConnected);
   const liquidity = liquidityGuard.verified?.value ?? null;
+  const channel = useTasiChannel(isConnected, quote.value, {
+    liquidity,
+    advances: feed.tasi?.advances ?? null,
+    declines: feed.tasi?.declines ?? null,
+  });
   const [now, setNow] = useState<Date | null>(null);
   const [shariahOpen, setShariahOpen] = useState(false);
   const shariahRef = useRef<HTMLDivElement>(null);
@@ -158,6 +167,7 @@ export function StickyMarketBar({
     correction?.strong_support != null ? `نقطة الدعم القوية ${formatIndexPoints(correction.strong_support)}` : "",
     correction?.strong_resistance != null ? `نقطة المقاومة القوية ${formatIndexPoints(correction.strong_resistance)}` : "",
     correction?.reasons?.filter(Boolean).join(" · ") ?? "",
+    channel.reading ? channelTooltip(channel.reading) : "",
   ]
     .filter(Boolean)
     .join("\n");

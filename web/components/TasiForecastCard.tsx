@@ -4,12 +4,15 @@ import { useState } from "react";
 
 import { cautionGauge, nearCycleReference, type CautionBand, type ForecastCoverage, type ForecastDirection, type ForecastStance, type TasiForecast } from "@/lib/tasiForecast";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { useTasiChannel } from "@/hooks/useTasiChannel";
 import { useTasiCorrection } from "@/hooks/useTasiCorrection";
 import { useTasiForecast } from "@/hooks/useTasiForecast";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { ar } from "@/lib/ar";
 import { formatIndexPoints } from "@/lib/indexStructure";
 import type { ShariahFilter } from "@/lib/shariah";
+import { channelTooltip, clearChannelOverride, sourceTag, writeChannelOverride, type ChannelReading } from "@/lib/tasiChannel";
 import { refreshTickChartLive } from "@/lib/tickchartStatus";
 import {
   TASI_QUOTE_LABEL,
@@ -32,7 +35,15 @@ export function TasiForecastCard({
   const { forecast, liquidity, error, loading } = useTasiForecast(enabled, shariahFilter);
   const correction = useTasiCorrection(enabled && isConnected);
   const index = useTasiIndex();
+  const feed = useLiveFeedQuotes();
+  const channel = useTasiChannel(enabled && isConnected, index.quote.value, {
+    liquidity,
+    advances: feed.tasi?.advances ?? null,
+    declines: feed.tasi?.declines ?? null,
+  });
   const [retrying, setRetrying] = useState(false);
+  const [supportDraft, setSupportDraft] = useState("");
+  const [resistanceDraft, setResistanceDraft] = useState("");
   const gauge = cautionGauge({
     extension: forecast?.extension ?? null,
     position: forecast?.position ?? null,
@@ -66,6 +77,31 @@ export function TasiForecastCard({
         />
       </div>
       <CautionMeter level={gauge.level} band={gauge.band} reasons={gauge.reasons} />
+      {channel.reading ? (
+        <ChannelPanel
+          reading={channel.reading}
+          supportDraft={supportDraft}
+          resistanceDraft={resistanceDraft}
+          onSupportDraft={setSupportDraft}
+          onResistanceDraft={setResistanceDraft}
+          onApply={() => {
+            const support = Number(supportDraft);
+            const resistance = Number(resistanceDraft);
+            const next = {
+              support: Number.isFinite(support) && support > 0 ? support : channel.override.support,
+              resistance: Number.isFinite(resistance) && resistance > 0 ? resistance : channel.override.resistance,
+            };
+            writeChannelOverride(next);
+            channel.setOverride(next);
+          }}
+          onReset={() => {
+            clearChannelOverride();
+            channel.setOverride({ support: null, resistance: null });
+            setSupportDraft("");
+            setResistanceDraft("");
+          }}
+        />
+      ) : null}
       {gauge.band === "high" ? (
         <p
           role="status"
@@ -133,6 +169,95 @@ function QuoteProvenance({
           {retrying ? ar.liveTicksUpdating : ar.forecastSourceRetry}
         </button>
       )}
+    </div>
+  );
+}
+
+function ChannelPanel({
+  reading,
+  supportDraft,
+  resistanceDraft,
+  onSupportDraft,
+  onResistanceDraft,
+  onApply,
+  onReset,
+}: {
+  reading: ChannelReading;
+  supportDraft: string;
+  resistanceDraft: string;
+  onSupportDraft: (value: string) => void;
+  onResistanceDraft: (value: string) => void;
+  onApply: () => void;
+  onReset: () => void;
+}) {
+  const tone =
+    reading.regime === "support_break" ? "text-rose-200" : reading.regime === "breakout" ? "text-emerald-300" : "text-amber-100";
+  return (
+    <div
+      data-tasi-channel
+      title={channelTooltip(reading)}
+      className="mx-auto mt-4 w-full min-w-0 max-w-3xl rounded-xl border border-zinc-800 px-3 py-3 text-right"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-black text-zinc-100">{ar.forecastChannelRegime}</span>
+        <span className={`text-sm font-black ${tone}`}>{reading.label}</span>
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+        <p>
+          {ar.forecastChannelSupport}{" "}
+          <span className="font-mono tabular-nums" dir="ltr">
+            {formatIndexPoints(reading.support)}
+          </span>{" "}
+          <span className="text-zinc-500">({sourceTag(reading.supportSource)})</span>
+        </p>
+        <p>
+          {ar.forecastChannelResistance}{" "}
+          <span className="font-mono tabular-nums" dir="ltr">
+            {formatIndexPoints(reading.resistance)}
+          </span>{" "}
+          <span className="text-zinc-500">({sourceTag(reading.resistanceSource)})</span>
+        </p>
+      </div>
+      {reading.note ? <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">{reading.note}</p> : null}
+      <p className="mt-2 text-[11px] text-zinc-500">{ar.forecastChannelHint}</p>
+      <div className="mt-2 flex flex-wrap items-end justify-center gap-2">
+        <label className="text-[11px] text-zinc-400">
+          {ar.forecastChannelSupport}
+          <input
+            dir="ltr"
+            inputMode="decimal"
+            value={supportDraft}
+            placeholder={String(reading.autoSupport)}
+            onChange={(event) => onSupportDraft(event.target.value)}
+            className="mt-1 block w-28 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-xs text-zinc-100"
+          />
+        </label>
+        <label className="text-[11px] text-zinc-400">
+          {ar.forecastChannelResistance}
+          <input
+            dir="ltr"
+            inputMode="decimal"
+            value={resistanceDraft}
+            placeholder={String(reading.autoResistance)}
+            onChange={(event) => onResistanceDraft(event.target.value)}
+            className="mt-1 block w-28 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-xs text-zinc-100"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={onApply}
+          className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[11px] font-semibold text-sky-200"
+        >
+          {ar.forecastChannelApply}
+        </button>
+        <button
+          type="button"
+          onClick={onReset}
+          className="rounded-lg border border-zinc-700 px-2 py-1 text-[11px] font-semibold text-zinc-300"
+        >
+          {ar.forecastChannelReset}
+        </button>
+      </div>
     </div>
   );
 }

@@ -7,7 +7,9 @@ import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { useRisingValleys } from "@/hooks/useRisingValleys";
 import { useVolumeRetestBars } from "@/hooks/useVolumeRetestBars";
+import { readFollowedCompanies } from "@/hooks/useMarketRadarList";
 import { lastSuppressedReason } from "@/lib/alertEligibility";
 import { mergeAlertLog } from "@/lib/alertLog";
 import { isAudioUnlocked, playReadyChime } from "@/lib/audio";
@@ -20,10 +22,20 @@ import { liveStockQuote, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote
 import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate, type QuoteGate } from "@/lib/quoteGate";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
+import { INTRADAY_WINDOW_LABEL, intradayWindow, type LeaderInterval } from "@/lib/leaderPreset";
+import {
+  RV3_INSUFFICIENT,
+  RV3_LABEL,
+  RV3_SHORT,
+  risingValleyStateLabel,
+  risingValleyTooltip,
+  type RisingValleySetup,
+  type RisingValleyTimeframe,
+} from "@/lib/risingValleys";
 import { isPostCloseSession, nowRiyadh } from "@/lib/tasiClock";
 import { evaluateVolumeRetest, PIVOT_READY_LABEL, pivotStatusLabel, type VolumeRetest } from "@/lib/volumeRetest";
 
-export type StructureChip = "all" | "agree2" | "bullish" | "ready" | "quiet";
+export type StructureChip = "all" | "agree2" | "bullish" | "ready" | "quiet" | "rv3";
 
 const CHIPS: { id: StructureChip; label: string }[] = [
   { id: "all", label: "الكل" },
@@ -31,6 +43,7 @@ const CHIPS: { id: StructureChip; label: string }[] = [
   { id: "bullish", label: "صاعد" },
   { id: "ready", label: "جاهز" },
   { id: "quiet", label: "تجميع هادئ" },
+  { id: "rv3", label: RV3_SHORT },
 ];
 
 const QUIET_MAX_CHANGE_PCT = 1;
@@ -86,6 +99,7 @@ interface StructureRow {
   stop: number | null;
   target: number | null;
   gate: QuoteGate | null;
+  rv3: RisingValleySetup | null;
 }
 
 function fmt(value: number | null | undefined): string {
@@ -114,12 +128,14 @@ function buildRow(
   amd: AmdRow | null,
   feed: LiveFeedClientSnapshot,
   bars: DailyTurnoverBar[] | undefined,
+  rv3: RisingValleySetup | null,
+  fallbackName?: string,
 ): StructureRow {
   const setup = amd ?? fvg;
-  const price = amd?.lastPrice ?? fvg?.lastPrice ?? bos?.lastPrice ?? 0;
-  const retest = bars && bars.length > 0 ? evaluateVolumeRetest(bars, price > 0 ? price : null) : null;
-  const bullish = bos ? bos.direction === "bullish" : setup != null;
   const quote = liveStockQuote(feed.stocks, symbol);
+  const price = amd?.lastPrice ?? fvg?.lastPrice ?? bos?.lastPrice ?? quote?.price ?? rv3?.close ?? 0;
+  const retest = bars && bars.length > 0 ? evaluateVolumeRetest(bars, price > 0 ? price : null) : null;
+  const bullish = bos ? bos.direction === "bullish" : setup != null || rv3 != null;
   const local = lastSuppressedReason(symbol);
   const gate = symbolQuoteGate({
     bridge: quote,
@@ -154,7 +170,7 @@ function buildRow(
     gate.alert_suppressed_reason == null;
   return {
     symbol,
-    name: amd?.name ?? fvg?.name ?? bos?.name ?? symbol,
+    name: amd?.name ?? fvg?.name ?? bos?.name ?? fallbackName ?? quote?.name ?? symbol,
     fvg,
     bos,
     amd,
@@ -175,6 +191,7 @@ function buildRow(
     stop,
     target,
     gate,
+    rv3,
   };
 }
 
@@ -218,12 +235,21 @@ export function StructureRadarCard({
   const [chip, setChip] = useState<StructureChip>(initialChip);
   const [sort, setSort] = useState<Sort | null>(null);
   const [showWatch, setShowWatch] = useState(false);
+  const [rv3Timeframe, setRv3Timeframe] = useState<RisingValleyTimeframe>("daily");
+  const [rv3Interval, setRv3Interval] = useState<LeaderInterval>("15m");
+  const [followed, setFollowed] = useState(() => (typeof window === "undefined" ? [] : readFollowedCompanies()));
   const feed = useLiveFeedQuotes();
   const fvg = useFvgRadar(true);
   const bos = useBosQuality(true);
   const amd = useAmdRadar(true);
   const loading = fvg.loading || bos.loading || amd.loading;
   const error = fvg.error ?? bos.error ?? amd.error;
+  const signalWindow = intradayWindow();
+  const allowRv3Confirm = rv3Timeframe === "daily" || signalWindow === "active";
+
+  useEffect(() => {
+    setFollowed(readFollowedCompanies());
+  }, []);
 
   const maps = useMemo(() => {
     const pick = <T extends { symbol: string }>(rows: T[]) => {
@@ -244,8 +270,27 @@ export function StructureRadarCard({
   );
   const { bars: retestBars, settled: retestSettled } = useVolumeRetestBars(retestKey);
 
+  const followedNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const company of followed) {
+      if (passesShariahFilter(company.symbol, shariahFilter)) names.set(company.symbol, company.symbolName);
+    }
+    return names;
+  }, [followed, shariahFilter]);
+
+  const rv3Key = useMemo(
+    () =>
+      [...new Set([...maps.fvg.keys(), ...maps.bos.keys(), ...maps.amd.keys(), ...followedNames.keys()])]
+        .filter((symbol) => passesShariahFilter(symbol, shariahFilter))
+        .sort()
+        .slice(0, 60)
+        .join(","),
+    [maps, followedNames, shariahFilter],
+  );
+  const rv3Book = useRisingValleys(rv3Key, rv3Timeframe, rv3Interval, allowRv3Confirm);
+
   const allRows = useMemo(() => {
-    const symbols = new Set([...maps.fvg.keys(), ...maps.bos.keys(), ...maps.amd.keys()]);
+    const symbols = new Set([...maps.fvg.keys(), ...maps.bos.keys(), ...maps.amd.keys(), ...rv3Book.setups.keys()]);
     return [...symbols].map((symbol) =>
       buildRow(
         symbol,
@@ -254,9 +299,11 @@ export function StructureRadarCard({
         maps.amd.get(symbol) ?? null,
         feed,
         retestBars.get(symbol),
+        rv3Book.setups.get(symbol) ?? null,
+        followedNames.get(symbol),
       ),
     );
-  }, [maps, feed, retestBars]);
+  }, [maps, feed, retestBars, rv3Book.setups, followedNames]);
 
   const prevReady = useRef(new Map<string, boolean>());
   const readyFiredAt = useRef(new Map<string, number>());
@@ -296,6 +343,7 @@ export function StructureRadarCard({
           if (chip === "bullish") return row.bullish;
           if (chip === "ready") return row.ready;
           if (chip === "quiet") return row.quiet;
+          if (chip === "rv3") return row.rv3 != null;
           return true;
         })
         .sort((a, b) => compareRows(a, b, sort)),
@@ -361,6 +409,16 @@ export function StructureRadarCard({
                       <LossFlag symbol={row.symbol} />
                     </span>
                     <span className="font-mono tabular-nums text-zinc-400">{row.symbol}</span>
+                    {row.rv3 ? (
+                      <span
+                        title={risingValleyTooltip(row.rv3, rv3Book.sourceNote)}
+                        className={`rounded border px-1 text-[10px] font-semibold ${
+                          row.rv3.state === "confirmed" ? "border-emerald-500/50 text-emerald-200" : "border-amber-500/50 text-amber-200"
+                        }`}
+                      >
+                        {RV3_SHORT} · {risingValleyStateLabel(row.rv3.state)}
+                      </span>
+                    ) : null}
                   </span>
                 </td>
                 <td className="px-2 py-2">
@@ -436,6 +494,7 @@ export function StructureRadarCard({
               type="button"
               role="tab"
               aria-selected={chip === item.id}
+              title={item.id === "rv3" ? RV3_LABEL : undefined}
               onClick={() => setChip(item.id)}
               className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
                 chip === item.id ? "border-sky-400 bg-sky-500/20 text-sky-100" : "border-zinc-700 text-zinc-400 hover:border-zinc-500"
@@ -445,10 +504,75 @@ export function StructureRadarCard({
             </button>
           ))}
         </div>
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-[11px]">
+          <span className="inline-flex overflow-hidden rounded-full border border-zinc-700 font-bold">
+            {(["daily", "intraday"] as RisingValleyTimeframe[]).map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={rv3Timeframe === item}
+                title={
+                  item === "intraday" && rv3Book.insufficient
+                    ? RV3_INSUFFICIENT
+                    : item === "daily"
+                      ? "شموع يومية · تيكرتشارت ثم ياهو .SR عند النقص"
+                      : INTRADAY_WINDOW_LABEL[signalWindow]
+                }
+                onClick={() => setRv3Timeframe(item)}
+                className={`px-2 py-1 ${rv3Timeframe === item ? "bg-sky-500/20 text-sky-50" : "text-zinc-400"}`}
+              >
+                {item === "daily" ? "يومي" : "لحظي"}
+              </button>
+            ))}
+          </span>
+          {rv3Timeframe === "intraday" ? (
+            <span className="inline-flex overflow-hidden rounded-full border border-zinc-700 font-mono font-bold">
+              {(["15m", "30m"] as LeaderInterval[]).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={rv3Interval === item}
+                  onClick={() => setRv3Interval(item)}
+                  className={`px-2 py-1 ${rv3Interval === item ? "bg-cyan-500/20 text-cyan-50" : "text-zinc-400"}`}
+                >
+                  {item}
+                </button>
+              ))}
+            </span>
+          ) : null}
+          {rv3Timeframe === "intraday" && rv3Book.insufficient ? (
+            <span title={RV3_INSUFFICIENT} className="rounded border border-amber-500/50 px-1.5 text-amber-200">
+              {RV3_INSUFFICIENT}
+            </span>
+          ) : null}
+        </div>
 
         {error && allRows.length === 0 ? <p className="mt-4 text-center text-sm text-rose-300">{error}</p> : null}
         {loading && allRows.length === 0 ? <p className="mt-4 text-center text-sm text-zinc-400">جارٍ الفحص…</p> : null}
-        {chip === "quiet" ? (
+        {chip === "rv3" ? (
+          <>
+            <h3 className="mt-4 flex items-center gap-2 text-sm font-semibold text-sky-200">
+              {RV3_LABEL} ({filtered.length})
+              <span className="rounded border border-amber-500/50 px-1.5 text-[10px] text-amber-200">مستقل عن الدخول الآمن</span>
+            </h3>
+            <p className="mt-2 text-xs text-zinc-400">
+              تهيؤ قبل إغلاق خط العنق. اختراق مؤكد يحتاج إغلاقاً فوق العنق مع تأكيد الحجم. الوقف الهيكلي تحت L3 والهدفان T1/T2 في التلميح. لا تنتقل إلى الدخول الآمن قبل التأكيد.
+            </p>
+            {rv3Timeframe === "intraday" ? (
+              <p className="mt-1 text-[11px] text-zinc-500">{INTRADAY_WINDOW_LABEL[signalWindow]} · 09:30–10:00 تجهيز · 10:00–10:15 تذبذب افتتاح · 10:15–15:00 التأكيد مفعّل</p>
+            ) : null}
+            {!rv3Book.settled ? <p className="mt-2 text-center text-sm text-zinc-400">جارٍ قراءة القيعان…</p> : null}
+            {rv3Book.settled && rv3Book.insufficient ? (
+              <p title={RV3_INSUFFICIENT} className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-center text-sm text-amber-100">
+                {RV3_INSUFFICIENT}
+              </p>
+            ) : null}
+            {rv3Book.settled && !rv3Book.insufficient && filtered.length === 0 ? (
+              <p className="mt-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-center text-sm text-zinc-400">لا يوجد نموذج قيعان صاعدة ثلاث الآن.</p>
+            ) : null}
+            {renderTable(filtered)}
+          </>
+        ) : chip === "quiet" ? (
           <>
             <h3 className="mt-4 flex items-center gap-2 text-sm font-semibold text-sky-200">
               تجميع هادئ ({filtered.length})
