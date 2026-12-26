@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 
-import { cautionGauge, nearCycleReference, type CautionBand, type ForecastCoverage, type ForecastDirection, type ForecastStance, type TasiForecast } from "@/lib/tasiForecast";
+import { cautionGauge, FORECAST_INSUFFICIENT, nearCycleReference, type CautionBand, type ForecastCoverage, type ForecastDirection, type ForecastStance, type TasiForecast } from "@/lib/tasiForecast";
+import { tasiHistorySourceLabel } from "@/lib/tasiHistory";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useTasiChannel } from "@/hooks/useTasiChannel";
@@ -118,8 +119,18 @@ export function TasiForecastCard({
       ) : forecast ? (
         <ForecastGrid
           forecast={forecast}
-          nearUpside={nearCycleReference(correction?.strong_resistance, forecast.last, "above")}
-          nearSupport={nearCycleReference(correction?.strong_support, forecast.last, "below")}
+          nearUpside={
+            nearCycleReference(correction?.strong_resistance, forecast.last, "above") ??
+            nearCycleReference(channel.reading?.resistance, forecast.last, "above") ??
+            channel.reading?.resistance ??
+            null
+          }
+          nearSupport={
+            nearCycleReference(correction?.strong_support, forecast.last, "below") ??
+            nearCycleReference(channel.reading?.support, forecast.last, "below") ??
+            channel.reading?.support ??
+            null
+          }
         />
       ) : null}
     </section>
@@ -305,12 +316,27 @@ function ForecastGrid({
       <Cell label={ar.forecastCycle} value={forecast.position == null ? "—" : `${Math.round(forecast.position * 100)}%`} />
       <Cell label={ar.forecastMomentum} value={signedPercent(forecast.momentum)} tone={signedTone(forecast.momentum)} />
       <Cell mark="near-upside" label={ar.forecastUpsideNear} value={points(nearUpside)} tone="text-emerald-300" />
-      <Cell mark="cycle-upside" label={ar.forecastUpside} value={points(forecast.upside)} tone="text-emerald-300" />
+      <Cell
+        mark="cycle-upside"
+        label={ar.forecastUpside}
+        value={forecast.coverage === "decade" ? points(forecast.upside) : FORECAST_INSUFFICIENT}
+        tone="text-emerald-300"
+      />
       <Cell label={ar.forecastCautionLevel} value={points(forecast.cautionLevel)} tone="text-rose-200" />
       <Cell mark="near-support" label={ar.forecastSupportNear} value={points(nearSupport)} />
-      <Cell mark="cycle-support" label={ar.forecastSupport} value={points(forecast.support)} />
+      <Cell
+        mark="cycle-support"
+        label={ar.forecastSupport}
+        value={forecast.coverage === "decade" ? points(forecast.support) : FORECAST_INSUFFICIENT}
+      />
       <Cell label={ar.forecastCoverage} value={coverageLabel(forecast.coverage)} />
       <Cell label={ar.forecastLast} value={points(forecast.last)} />
+      <p className="col-span-2 mt-1 text-[11px] text-zinc-500 sm:col-span-3">
+        {forecast.cached ? `${ar.forecastSnapshot} · ` : ""}
+        {forecast.sessionDate ? `جلسة ${forecast.sessionDate}` : ""}
+        {forecast.sessionDate && forecast.source ? " · " : ""}
+        {forecast.source ? tasiHistorySourceLabel(forecast.source) : ""}
+      </p>
     </div>
   );
 }

@@ -14,7 +14,7 @@ import { ar } from "@/lib/ar";
 import { earlyIndexWarning, formatIndexPoints } from "@/lib/indexStructure";
 import { formatPercent } from "@/lib/liquidity";
 import { EMPTY_LIQUIDITY_GUARD, liquidityTooltip, type LiquidityGuardState } from "@/lib/liquidityGuard";
-import { formatLiquidityAmount, loadVerifiedLiquidity, marketLiquidityLabel } from "@/lib/marketLiquidity";
+import { formatLiquidityAmount, loadVerifiedLiquidity, marketLiquidityLabel, readLiquiditySnapshot } from "@/lib/marketLiquidity";
 import { signedClass, type MarketTone } from "@/lib/market-tone";
 import { osaimiLastUpdated } from "@/lib/osaimiShariah";
 import type { ShariahFilter } from "@/lib/shariah";
@@ -47,6 +47,16 @@ const LAMP_DOT: Record<ReturnType<typeof correctionLamp>, string> = {
 function useBarLiquidity(enabled: boolean): LiquidityGuardState {
   const [guard, setGuard] = useState<LiquidityGuardState>(EMPTY_LIQUIDITY_GUARD);
   useEffect(() => {
+    const snapshot = readLiquiditySnapshot();
+    if (snapshot != null) {
+      setGuard({
+        verified: { value: snapshot, source: "published", at: new Date().toISOString(), sessionDate: "" },
+        pending: null,
+        rejected: null,
+      });
+    }
+  }, []);
+  useEffect(() => {
     if (!enabled) return;
     let alive = true;
     let timer = 0;
@@ -55,9 +65,29 @@ function useBarLiquidity(enabled: boolean): LiquidityGuardState {
         const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
         const payload = response.ok ? await response.json().catch(() => null) : null;
         const next = await loadVerifiedLiquidity(payload);
-        if (alive) setGuard(next);
+        if (!alive) return;
+        if (next.verified) setGuard(next);
+        else {
+          const snapshot = readLiquiditySnapshot();
+          if (snapshot != null) {
+            setGuard({
+              verified: { value: snapshot, source: "published", at: new Date().toISOString(), sessionDate: "" },
+              pending: null,
+              rejected: next.rejected,
+            });
+          } else {
+            setGuard(next);
+          }
+        }
       } catch {
-        /* the last total stays until the next print */
+        const snapshot = readLiquiditySnapshot();
+        if (alive && snapshot != null) {
+          setGuard({
+            verified: { value: snapshot, source: "published", at: new Date().toISOString(), sessionDate: "" },
+            pending: null,
+            rejected: null,
+          });
+        }
       } finally {
         if (alive) timer = window.setTimeout(pull, LIQUIDITY_POLL_MS);
       }

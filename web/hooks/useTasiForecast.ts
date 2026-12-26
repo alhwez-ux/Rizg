@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { apiFetch } from "@/lib/api";
-import { loadDisplayedLiquidity } from "@/lib/marketLiquidity";
-import { fetchTasiForecast, type TasiForecast } from "@/lib/tasiForecast";
+import { loadDisplayedLiquidity, readLiquiditySnapshot } from "@/lib/marketLiquidity";
+import { fetchTasiForecast, readForecastSnapshot, type TasiForecast } from "@/lib/tasiForecast";
 import type { ShariahFilter } from "@/lib/shariah";
 
 const FORECAST_MS = 5 * 60_000;
@@ -18,6 +18,13 @@ export function useTasiForecast(enabled: boolean, _filter: ShariahFilter) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const live = enabled && isConnected;
+
+  useEffect(() => {
+    const snapshot = readForecastSnapshot();
+    if (snapshot) setForecast(snapshot.forecast);
+    const total = readLiquiditySnapshot();
+    if (total != null) setLiquidity(total);
+  }, []);
 
   useEffect(() => {
     if (!live) {
@@ -34,7 +41,13 @@ export function useTasiForecast(enabled: boolean, _filter: ShariahFilter) {
         setError(null);
       } catch (err) {
         if (!alive) return;
-        setError(err instanceof Error ? err.message : "تعذر جلب تنبؤات المؤشر");
+        const snapshot = readForecastSnapshot();
+        if (snapshot) {
+          setForecast(snapshot.forecast);
+          setError(null);
+        } else {
+          setError(err instanceof Error ? err.message : "تعذر جلب تنبؤات المؤشر");
+        }
       } finally {
         if (!alive) return;
         setLoading(false);
@@ -50,10 +63,7 @@ export function useTasiForecast(enabled: boolean, _filter: ShariahFilter) {
   }, [live]);
 
   useEffect(() => {
-    if (!live) {
-      setLiquidity(null);
-      return;
-    }
+    if (!live) return;
     let alive = true;
     let timer = 0;
     const pull = async () => {
@@ -63,7 +73,8 @@ export function useTasiForecast(enabled: boolean, _filter: ShariahFilter) {
         const total = await loadDisplayedLiquidity(payload);
         if (alive && total > 0) setLiquidity(total);
       } catch {
-        /* keep the last total until the next print */
+        const snapshot = readLiquiditySnapshot();
+        if (alive && snapshot != null) setLiquidity(snapshot);
       } finally {
         if (alive) timer = window.setTimeout(pull, LIQUIDITY_MS);
       }

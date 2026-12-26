@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 
-import { parseOhlcBars, type OhlcBar } from "@/lib/dailySeries";
+import { type OhlcBar } from "@/lib/dailySeries";
 import { fetchSectorRotation, type SectorData } from "@/lib/sectorRotation";
+import { cachedTasiHistory, fetchTasiHistory } from "@/lib/tasiHistory";
 import {
   channelConfidenceNote,
   readChannel,
@@ -12,23 +13,13 @@ import {
   type ChannelReading,
 } from "@/lib/tasiChannel";
 
-const HISTORY_MS = 30 * 60_000;
 const SECTOR_MS = 60_000;
 
-let historyCache: { at: number; bars: OhlcBar[] } | null = null;
 let sectorCache: { at: number; sectors: SectorData[] } | null = null;
 
 async function loadHistory(): Promise<OhlcBar[]> {
-  if (historyCache && Date.now() - historyCache.at < HISTORY_MS) return historyCache.bars;
-  try {
-    const response = await fetch("/api/market/tasi-history", { cache: "no-store", credentials: "include" });
-    const payload = (await response.json().catch(() => null)) as { bars?: unknown } | null;
-    const bars = response.ok ? parseOhlcBars(payload?.bars) : [];
-    if (bars.length) historyCache = { at: Date.now(), bars };
-    return bars.length ? bars : historyCache?.bars ?? [];
-  } catch {
-    return historyCache?.bars ?? [];
-  }
+  const history = await fetchTasiHistory();
+  return history.bars;
 }
 
 async function loadSectors(): Promise<SectorData[]> {
@@ -64,7 +55,7 @@ export function useTasiChannel(
     declines: number | null;
   },
 ): { reading: ChannelReading | null; override: ChannelOverride; setOverride: (next: ChannelOverride) => void; bars: number } {
-  const [bars, setBars] = useState<OhlcBar[]>(() => historyCache?.bars ?? []);
+  const [bars, setBars] = useState<OhlcBar[]>(() => cachedTasiHistory()?.bars ?? []);
   const [sectors, setSectors] = useState<SectorData[]>(() => sectorCache?.sectors ?? []);
   const [override, setOverrideState] = useState<ChannelOverride>({ support: null, resistance: null });
 

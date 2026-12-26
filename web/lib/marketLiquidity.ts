@@ -1,16 +1,102 @@
 import { liveFeedTurnoverSar } from "@/lib/alertGate";
 import { formatCompact } from "@/lib/liquidity";
 import {
+  activeSessionDate,
   admitSharedLiquidity,
+  LIQUIDITY_MAX_SAR,
+  LIQUIDITY_MIN_SAR,
   riyadhDateOf,
   type LiquidityCandidate,
   type LiquidityGuardState,
+  type LiquiditySource,
 } from "@/lib/liquidityGuard";
 import { isFundName } from "@/lib/purification";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 /** Published total-liquidity line. Above it the tape is إيجابي, below it سلبي. */
 export const MARKET_LIQUIDITY_LINE = 4_000_000_000;
+export const LIQUIDITY_SNAPSHOT_KEY = "rizg-session-liquidity-snapshot";
+
+interface LiquiditySnapshot {
+  value: number;
+  source: LiquiditySource;
+  sessionDate: string;
+  at: string;
+}
+
+function sessionFeedTurnoverSar(payload: {
+  live?: boolean;
+  tasi?: { turnover?: number | null; liquidity?: number | null; marketFlowPct?: number | null } | null;
+} | null): number | null {
+  const live = liveFeedTurnoverSar(payload);
+  if (live != null) return live;
+  if (!payload?.tasi) return null;
+  const turnover = payload.tasi.turnover ?? payload.tasi.liquidity;
+  if (turnover == null || !Number.isFinite(turnover) || !(turnover > 1_000_000)) return null;
+  if (payload.tasi.marketFlowPct != null && turnover === payload.tasi.marketFlowPct) return null;
+  return turnover;
+}
+
+function snapshotSessionDate(at: string | null, live: boolean, now: Date): string | null {
+  const printed = riyadhDateOf(at);
+  const active = activeSessionDate(now);
+  if (!printed) return live ? null : active;
+  if (printed === active) return active;
+  if (!live && printed > active) {
+    const gap = Math.round((Date.parse(`${printed}T00:00:00Z`) - Date.parse(`${active}T00:00:00Z`)) / 86_400_000);
+    if (gap > 0 && gap <= 3) return active;
+  }
+  return printed;
+}
+
+export function readLiquiditySnapshot(now: Date = new Date()): number | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(LIQUIDITY_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const body = JSON.parse(raw) as Partial<LiquiditySnapshot>;
+    const value = typeof body.value === "number" ? body.value : Number(body.value);
+    if (!Number.isFinite(value) || value < LIQUIDITY_MIN_SAR || value > LIQUIDITY_MAX_SAR) return null;
+    if (body.sessionDate !== activeSessionDate(now)) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLiquiditySnapshot(state: LiquidityGuardState): void {
+  if (typeof window === "undefined" || !state.verified) return;
+  const snapshot: LiquiditySnapshot = {
+    value: state.verified.value,
+    source: state.verified.source,
+    sessionDate: state.verified.sessionDate,
+    at: state.verified.at,
+  };
+  try {
+    window.localStorage.setItem(LIQUIDITY_SNAPSHOT_KEY, JSON.stringify(snapshot));
+  } catch {
+    /* the header still keeps the in-memory total */
+  }
+}
+
+function restoreSnapshotGuard(now: Date): LiquidityGuardState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(LIQUIDITY_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const body = JSON.parse(raw) as Partial<LiquiditySnapshot>;
+    const value = typeof body.value === "number" ? body.value : Number(body.value);
+    const source = body.source;
+    if (!Number.isFinite(value) || (source !== "bridge" && source !== "published" && source !== "session-turnover" && source !== "stock-sum")) return null;
+    if (body.sessionDate !== activeSessionDate(now)) return null;
+    return admitSharedLiquidity(
+      { value, source, at: typeof body.at === "string" ? body.at : now.toISOString(), sessionDate: body.sessionDate ?? null, stockSum: null },
+      now,
+    );
+  } catch {
+    return null;
+  }
+}
 
 export interface LiquidityPrint {
   symbol: string;
@@ -143,36 +229,51 @@ export async function loadVerifiedLiquidity(marketPayload: unknown, now: Date = 
     try {
       const bridge = await fetch("/api/live-feed", { cache: "no-store", credentials: "include" });
       if (bridge.ok) {
-        const body = (await bridge.json().catch(() => null)) as (Parameters<typeof liveFeedTurnoverSar>[0] & { receivedAt?: string | null }) | null;
-        const live = liveFeedTurnoverSar(body);
+        const body = (await bridge.json().catch(() => null)) as (Parameters<typeof liveFeedTurnoverSar>[0] & { receivedAt?: string | null; live?: boolean }) | null;
+        const live = sessionFeedTurnoverSar(body);
         const at = typeof body?.receivedAt === "string" ? body.receivedAt : null;
-        if (live != null && tryCandidate({ value: live, source: "bridge", at, sessionDate: riyadhDateOf(at), stockSum: sum })) return done();
+        if (live != null && tryCandidate({ value: live, source: "bridge", at, sessionDate: snapshotSessionDate(at, body?.live === true, now), stockSum: sum })) {
+          writeLiquiditySnapshot(done());
+          return done();
+        }
       }
     } catch {
       /* the published session print remains the fallback */
     }
   }
   const published = publishedSessionTurnover(marketPayload);
-  if (published != null && tryCandidate({ value: published, source: "published", at: null, sessionDate: null, stockSum: sum })) return done();
+  if (published != null && tryCandidate({ value: published, source: "published", at: null, sessionDate: null, stockSum: sum })) {
+    writeLiquiditySnapshot(done());
+    return done();
+  }
   if (typeof fetch === "function") {
     try {
       const response = await fetch("/api/session-turnover");
       if (response.ok) {
         const value = publishedSessionTurnover((await response.json()) as unknown);
-        if (value != null && tryCandidate({ value, source: "session-turnover", at: null, sessionDate: null, stockSum: sum })) return done();
+        if (value != null && tryCandidate({ value, source: "session-turnover", at: null, sessionDate: null, stockSum: sum })) {
+          writeLiquiditySnapshot(done());
+          return done();
+        }
       }
     } catch {
       /* keep the stock-sum fallback */
     }
   }
   if (sum != null) tryCandidate({ value: sum, source: "stock-sum", at: null, sessionDate: null, stockSum: null });
-  return done();
+  const settled = done();
+  if (settled.verified) {
+    writeLiquiditySnapshot(settled);
+    return settled;
+  }
+  const restored = restoreSnapshotGuard(now);
+  return restored?.verified ? restored : settled;
 }
 
 /** Verified session total, or 0 when no reading for the active session has passed the guard. */
 export async function loadDisplayedLiquidity(marketPayload: unknown): Promise<number> {
   const state = await loadVerifiedLiquidity(marketPayload);
-  return state.verified?.value ?? 0;
+  return state.verified?.value ?? readLiquiditySnapshot() ?? 0;
 }
 
 /**
