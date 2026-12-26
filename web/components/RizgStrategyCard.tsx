@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { OliverKellPanel } from "@/components/OliverKellPanel";
 import { priceToneClass } from "@/components/priceToneClass";
+import { DEFAULT_MARKET_RADAR, readFollowedCompanies } from "@/hooks/useMarketRadarList";
 import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
@@ -82,6 +84,9 @@ export function RizgStrategyCard({
   const [earningsFilter, setEarningsFilter] = useState<EarningsFilter>("all");
   const [rsiBook, setRsiBook] = useState<Map<string, number | null>>(new Map());
   const [turnoverAvg, setTurnoverAvg] = useState<Map<string, number | null>>(new Map());
+  const [mode, setMode] = useState<"swing" | "kell">("swing");
+  const [followed, setFollowed] = useState(() => (typeof window === "undefined" ? [] : readFollowedCompanies()));
+  const [heldKellSymbols, setHeldKellSymbols] = useState<Array<{ symbol: string; name: string }>>([]);
   const live = enabled && isConnected;
   const feed = useLiveFeedQuotes();
   const freshness = useQuoteFreshness();
@@ -136,6 +141,37 @@ export function RizgStrategyCard({
   );
   const loading = (bos.loading || fvg.loading || amd.loading) && rows.length === 0;
   const error = rows.length === 0 ? bos.error || fvg.error || amd.error : null;
+  const liveKellSymbols = useMemo(() => {
+    const names = new Map<string, string>();
+    const remember = (symbol: string, name: string) => {
+      if (!passesShariahFilter(symbol, shariahFilter) || names.has(symbol)) return;
+      names.set(symbol, name);
+    };
+    for (const row of rows) remember(row.symbol, row.name);
+    for (const row of earningsRows) remember(row.symbol, row.name);
+    for (const row of ranks) remember(row.symbol, row.name);
+    for (const row of bos.rows) remember(row.symbol, row.name);
+    for (const row of fvg.rows) remember(row.symbol, row.name);
+    for (const row of amd.rows) remember(row.symbol, row.name);
+    for (const company of followed) remember(company.symbol, company.symbolName);
+    if (names.size === 0) {
+      for (const company of DEFAULT_MARKET_RADAR) remember(company.symbol, company.symbolName);
+    }
+    return [...names.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .slice(0, 40)
+      .map(([symbol, name]) => ({ symbol, name }));
+  }, [amd.rows, bos.rows, earningsRows, followed, fvg.rows, ranks, rows, shariahFilter]);
+  const kellSymbols = liveKellSymbols.length > 0 ? liveKellSymbols : heldKellSymbols;
+  const kellReady = kellSymbols.length > 0 || (!bos.loading && !fvg.loading && !amd.loading);
+
+  useEffect(() => {
+    setFollowed(readFollowedCompanies());
+  }, []);
+
+  useEffect(() => {
+    if (liveKellSymbols.length > 0) setHeldKellSymbols(liveKellSymbols);
+  }, [liveKellSymbols]);
 
   useEffect(() => {
     if (!live) return;
@@ -222,6 +258,30 @@ export function RizgStrategyCard({
       <div className="mb-4 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">استراتيجية رزق</h2>
         <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{REFERENCE}</p>
+        <div className="mx-auto mt-3 flex max-w-full flex-wrap items-center justify-center gap-1.5">
+          <button
+            type="button"
+            data-strategy-mode="swing"
+            aria-pressed={mode === "swing"}
+            onClick={() => setMode("swing")}
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-bold leading-none sm:text-xs ${
+              mode === "swing" ? "border-sky-300/60 bg-sky-400/20 text-sky-50" : "border-zinc-700 bg-zinc-950/40 text-zinc-300"
+            }`}
+          >
+            إطار التأرجح
+          </button>
+          <button
+            type="button"
+            data-strategy-mode="kell"
+            aria-pressed={mode === "kell"}
+            onClick={() => setMode("kell")}
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-bold leading-none sm:text-xs ${
+              mode === "kell" ? "border-sky-300/60 bg-sky-400/20 text-sky-50" : "border-zinc-700 bg-zinc-950/40 text-zinc-300"
+            }`}
+          >
+            Oliver Kell
+          </button>
+        </div>
       </div>
       <style>{`
         [data-strategy-table], [data-earnings-table] { width: 100%; max-width: 100%; table-layout: fixed; }
@@ -229,7 +289,9 @@ export function RizgStrategyCard({
         [data-earnings-table] th, [data-earnings-table] td { max-width: 0; overflow: hidden; text-align: center; vertical-align: middle; }
         [data-strategy-table] th button, [data-earnings-table] th button { white-space: normal; }
       `}</style>
-      {error ? (
+      {mode === "kell" ? (
+        <OliverKellPanel enabled={mode === "kell"} ready={kellReady} symbols={kellSymbols} onOpenSymbol={onOpenSymbol} />
+      ) : error ? (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
       ) : loading ? (
         <DataSkeleton kind="table" rows={3} />
@@ -285,15 +347,17 @@ export function RizgStrategyCard({
           </table>
         </div>
       )}
-      <EarningsBoard
-        rows={earningsTable}
-        total={earningsRows.length}
-        filter={earningsFilter}
-        sort={earningsSort}
-        onFilter={setEarningsFilter}
-        onSort={setEarningsSort}
-        onOpen={onOpenSymbol}
-      />
+      {mode === "swing" ? (
+        <EarningsBoard
+          rows={earningsTable}
+          total={earningsRows.length}
+          filter={earningsFilter}
+          sort={earningsSort}
+          onFilter={setEarningsFilter}
+          onSort={setEarningsSort}
+          onOpen={onOpenSymbol}
+        />
+      ) : null}
     </section>
   );
 }
