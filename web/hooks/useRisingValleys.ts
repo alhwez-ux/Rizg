@@ -6,11 +6,12 @@ import { fetchDailySeries, type DailySeries } from "@/lib/dailySeries";
 import { fetchIntradayBars, type IntradayBar, type LeaderInterval } from "@/lib/leaderPreset";
 import {
   dailyBarsToValley,
-  detectRisingValleys,
+  diagnoseRisingValleys,
   inTasiCashSession,
   intradayBarsToValley,
   RV3_MIN_DAILY,
   RV3_MIN_INTRADAY,
+  type RisingValleyDiagnosis,
   type RisingValleySetup,
   type RisingValleyTimeframe,
 } from "@/lib/risingValleys";
@@ -20,21 +21,34 @@ const CONCURRENCY = 4;
 
 export interface RisingValleyBook {
   setups: Map<string, RisingValleySetup>;
+  diagnoses: Map<string, RisingValleyDiagnosis>;
   insufficient: boolean;
   settled: boolean;
   sourceNote: string;
 }
 
-function snapshotDaily(symbol: string, series: DailySeries | undefined, allowConfirm: boolean): RisingValleySetup | null {
-  if (!series || series.bars.length < RV3_MIN_DAILY) return null;
-  return detectRisingValleys(dailyBarsToValley(series.bars), { minBars: RV3_MIN_DAILY, allowConfirm });
+function fallbackSource(source: DailySeries["source"] | undefined): boolean {
+  return source === "yahoo" || source === "merged";
 }
 
-function snapshotIntraday(bars: IntradayBar[] | undefined, allowConfirm: boolean): RisingValleySetup | null {
-  if (!bars) return null;
-  const session = bars.filter((bar) => inTasiCashSession(bar.at));
-  if (session.length < RV3_MIN_INTRADAY) return null;
-  return detectRisingValleys(intradayBarsToValley(session), { minBars: RV3_MIN_INTRADAY, allowConfirm });
+function diagnoseDaily(series: DailySeries | undefined, allowConfirm: boolean): RisingValleyDiagnosis {
+  if (!series) {
+    return { setup: null, miss: "insufficient", reason: "بيانات غير كافية (0/28)", bars: 0, swings: 0 };
+  }
+  return diagnoseRisingValleys(dailyBarsToValley(series.bars), {
+    minBars: RV3_MIN_DAILY,
+    allowConfirm,
+    fallback: fallbackSource(series.source),
+  });
+}
+
+function diagnoseIntraday(bars: IntradayBar[] | undefined, allowConfirm: boolean): RisingValleyDiagnosis {
+  const session = (bars ?? []).filter((bar) => inTasiCashSession(bar.at));
+  return diagnoseRisingValleys(intradayBarsToValley(session), {
+    minBars: RV3_MIN_INTRADAY,
+    allowConfirm,
+    fallback: true,
+  });
 }
 
 async function pool<T>(items: T[], worker: (item: T) => Promise<void>): Promise<void> {
@@ -97,27 +111,16 @@ export function useRisingValleys(
 
   return useMemo(() => {
     const setups = new Map<string, RisingValleySetup>();
+    const diagnoses = new Map<string, RisingValleyDiagnosis>();
     let short = 0;
     let yahoo = 0;
     for (const symbol of symbols) {
-      if (timeframe === "daily") {
-        const series = daily.get(symbol);
-        if (!series || series.bars.length < RV3_MIN_DAILY) {
-          short += 1;
-          continue;
-        }
-        if (series.source === "yahoo" || series.source === "merged") yahoo += 1;
-        const setup = snapshotDaily(symbol, series, allowConfirm);
-        if (setup) setups.set(symbol, setup);
-      } else {
-        const bars = (intraday.get(symbol) ?? []).filter((bar) => inTasiCashSession(bar.at));
-        if (bars.length < RV3_MIN_INTRADAY) {
-          short += 1;
-          continue;
-        }
-        const setup = snapshotIntraday(intraday.get(symbol), allowConfirm);
-        if (setup) setups.set(symbol, setup);
-      }
+      const diagnosis =
+        timeframe === "daily" ? diagnoseDaily(daily.get(symbol), allowConfirm) : diagnoseIntraday(intraday.get(symbol), allowConfirm);
+      diagnoses.set(symbol, diagnosis);
+      if (diagnosis.miss === "insufficient") short += 1;
+      if (timeframe === "daily" && fallbackSource(daily.get(symbol)?.source)) yahoo += 1;
+      if (diagnosis.setup) setups.set(symbol, diagnosis.setup);
     }
     const insufficient = settled && symbols.length > 0 && short === symbols.length;
     const sourceNote =
@@ -126,6 +129,51 @@ export function useRisingValleys(
           ? "المصدر: تيكرتشارت مع احتياطي ياهو .SR"
           : "المصدر: تيكرتشارت"
         : `المصدر: شموع ${interval}`;
-    return { setups, insufficient, settled, sourceNote };
+    return { setups, diagnoses, insufficient, settled, sourceNote };
   }, [symbols, timeframe, interval, daily, intraday, settled, allowConfirm]);
+}
+
+/** One searched ticker, including names outside the radar scan universe. */
+export function useRisingValleyProbe(
+  symbol: string,
+  timeframe: RisingValleyTimeframe,
+  interval: LeaderInterval,
+  allowConfirm: boolean,
+  enabled: boolean,
+): { diagnosis: RisingValleyDiagnosis | null; source: string; settled: boolean } {
+  const ticker = symbol.trim().toUpperCase();
+  const [diagnosis, setDiagnosis] = useState<RisingValleyDiagnosis | null>(null);
+  const [source, setSource] = useState("");
+  const [settled, setSettled] = useState(false);
+
+  useEffect(() => {
+    if (!enabled || !/^\d{4}$/.test(ticker)) {
+      setDiagnosis(null);
+      setSource("");
+      setSettled(false);
+      return;
+    }
+    let alive = true;
+    setSettled(false);
+    const load = async () => {
+      if (timeframe === "daily") {
+        const series = await fetchDailySeries(ticker);
+        if (!alive) return;
+        setDiagnosis(diagnoseDaily(series, allowConfirm));
+        setSource(series.source === "yahoo" || series.source === "merged" ? "ياهو .SR / مدمج" : series.source === "tickerchart" ? "تيكرتشارت" : "لا مصدر");
+      } else {
+        const bars = await fetchIntradayBars(ticker, interval);
+        if (!alive) return;
+        setDiagnosis(diagnoseIntraday(bars, allowConfirm));
+        setSource(`شموع ${interval}`);
+      }
+      if (alive) setSettled(true);
+    };
+    void load();
+    return () => {
+      alive = false;
+    };
+  }, [ticker, timeframe, interval, allowConfirm, enabled]);
+
+  return { diagnosis, source, settled };
 }

@@ -7,6 +7,8 @@ export const RV3_CONFIRMED = "اختراق مؤكد";
 export const RV3_INSUFFICIENT = "بيانات غير كافية";
 
 export const RV3_SWING_SPAN = 2;
+/** Yahoo/merged daily lows can print equal or a tick apart; keep L1 < L2 < L3 strict. */
+export const RV3_FALLBACK_LOW_SLACK = 0.0015;
 export const RV3_MIN_DAILY = 28;
 export const RV3_MIN_INTRADAY = 24;
 export const RV3_RVOL = 1.2;
@@ -43,6 +45,33 @@ export interface RisingValleySetup {
   state: RisingValleyState;
 }
 
+export type RisingValleyMiss =
+  | "insufficient"
+  | "swings"
+  | "structure"
+  | "slope"
+  | "stale"
+  | "broken"
+  | "neck";
+
+export interface RisingValleyDiagnosis {
+  setup: RisingValleySetup | null;
+  miss: RisingValleyMiss | null;
+  reason: string;
+  bars: number;
+  swings: number;
+}
+
+export const RV3_MISS_LABEL: Record<RisingValleyMiss, string> = {
+  insufficient: "بيانات غير كافية",
+  swings: "عتبة قيعان التأرجح غير مكتملة",
+  structure: "لا يتحقق L1 < L2 < L3",
+  slope: "ميل الدعم غير صاعد",
+  stale: "القاع الثالث خارج نافذة الحداثة",
+  broken: "الإغلاق تحت وقف L3",
+  neck: "خط العنق غير مكتمل",
+};
+
 export function risingValleyStateLabel(state: RisingValleyState): string {
   return state === "confirmed" ? RV3_CONFIRMED : RV3_SETUP;
 }
@@ -57,13 +86,20 @@ function fmt(value: number): string {
   return value.toFixed(2);
 }
 
-function swingLowIndexes(bars: ValleyBar[], span = RV3_SWING_SPAN): number[] {
+function swingLowIndexes(bars: ValleyBar[], span = RV3_SWING_SPAN, slack = 0): number[] {
   const indexes: number[] = [];
   for (let i = span; i < bars.length - span; i += 1) {
     const low = bars[i].low;
+    const floor = low * (1 - slack);
     let valley = true;
     for (let k = 1; k <= span && valley; k += 1) {
-      if (bars[i - k].low <= low || bars[i + k].low < low) valley = false;
+      const left = bars[i - k].low;
+      const right = bars[i + k].low;
+      if (slack > 0) {
+        if (left < floor || right < floor) valley = false;
+      } else if (left <= low || right < low) {
+        valley = false;
+      }
     }
     if (valley) indexes.push(i);
   }
@@ -100,16 +136,34 @@ function necklineOf(bars: ValleyBar[], from: number, to: number): number | null 
  */
 export function detectRisingValleys(
   bars: ValleyBar[],
-  options?: { minBars?: number; allowConfirm?: boolean },
+  options?: { minBars?: number; allowConfirm?: boolean; fallback?: boolean },
 ): RisingValleySetup | null {
+  return diagnoseRisingValleys(bars, options).setup;
+}
+
+/** Same detector, with a miss reason when the rising-valley structure is absent. */
+export function diagnoseRisingValleys(
+  bars: ValleyBar[],
+  options?: { minBars?: number; allowConfirm?: boolean; fallback?: boolean },
+): RisingValleyDiagnosis {
   const minBars = options?.minBars ?? RV3_MIN_DAILY;
-  if (bars.length < minBars) return null;
-  const lows = swingLowIndexes(bars);
-  if (lows.length < 3) return null;
+  const slack = options?.fallback ? RV3_FALLBACK_LOW_SLACK : 0;
+  if (bars.length < minBars) {
+    return { setup: null, miss: "insufficient", reason: `${RV3_MISS_LABEL.insufficient} (${bars.length}/${minBars})`, bars: bars.length, swings: 0 };
+  }
+  const lows = swingLowIndexes(bars, RV3_SWING_SPAN, slack);
+  if (lows.length < 3) {
+    return { setup: null, miss: "swings", reason: `${RV3_MISS_LABEL.swings} (${lows.length}/3)`, bars: bars.length, swings: lows.length };
+  }
 
   const last = bars.length - 1;
   const close = bars[last].close;
   let found: RisingValleySetup | null = null;
+  let sawStructure = false;
+  let sawSlope = false;
+  let sawFresh = false;
+  let sawHold = false;
+  let sawNeck = false;
 
   for (let a = 0; a < lows.length - 2; a += 1) {
     for (let b = a + 1; b < lows.length - 1; b += 1) {
@@ -117,18 +171,23 @@ export function detectRisingValleys(
         const i1 = lows[a];
         const i2 = lows[b];
         const i3 = lows[c];
-        if (last - i3 > RV3_L3_LOOKBACK) continue;
         const l1 = bars[i1].low;
         const l2 = bars[i2].low;
         const l3 = bars[i3].low;
         if (!(l1 < l2 && l2 < l3)) continue;
+        sawStructure = true;
+        if (last - i3 > RV3_L3_LOOKBACK) continue;
+        sawFresh = true;
         const supportNow = lineAt(i1, l1, i3, l3, last);
         const supportAtL2 = lineAt(i1, l1, i3, l3, i2);
         if (!(supportNow > l1)) continue;
         if (l2 < supportAtL2 * (1 - RV3_LINE_TOLERANCE)) continue;
+        sawSlope = true;
         if (close < l3 * (1 - RV3_STOP_BUFFER)) continue;
+        sawHold = true;
         const neck = necklineOf(bars, i1, i3);
         if (neck == null || !(neck > l3)) continue;
+        sawNeck = true;
         const rvol = rvolAt(bars, last);
         const broke = close > neck * (1 + RV3_NECK_CUSHION);
         const confirmed = Boolean(options?.allowConfirm !== false && broke && rvol != null && rvol >= RV3_RVOL);
@@ -149,7 +208,9 @@ export function detectRisingValleys(
       }
     }
   }
-  return found;
+  if (found) return { setup: found, miss: null, reason: risingValleyStateLabel(found.state), bars: bars.length, swings: lows.length };
+  const miss: RisingValleyMiss = !sawStructure ? "structure" : !sawFresh ? "stale" : !sawSlope ? "slope" : !sawHold ? "broken" : "neck";
+  return { setup: null, miss, reason: RV3_MISS_LABEL[miss], bars: bars.length, swings: lows.length };
 }
 
 export function dailyBarsToValley(bars: Array<{ date: string; open: number; high: number; low: number; close: number; volume: number | null }>): ValleyBar[] {

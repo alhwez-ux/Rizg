@@ -7,7 +7,7 @@ import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
-import { useRisingValleys } from "@/hooks/useRisingValleys";
+import { useRisingValleyProbe, useRisingValleys } from "@/hooks/useRisingValleys";
 import { useVolumeRetestBars } from "@/hooks/useVolumeRetestBars";
 import { readFollowedCompanies } from "@/hooks/useMarketRadarList";
 import { lastSuppressedReason } from "@/lib/alertEligibility";
@@ -20,7 +20,7 @@ import type { DailyTurnoverBar } from "@/lib/entryReadyGate";
 import type { FvgRow } from "@/lib/fvgRadar";
 import { liveStockQuote, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
 import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate, type QuoteGate } from "@/lib/quoteGate";
-import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { isProhibitedStock, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { INTRADAY_WINDOW_LABEL, intradayWindow, type LeaderInterval } from "@/lib/leaderPreset";
 import {
@@ -32,6 +32,7 @@ import {
   type RisingValleySetup,
   type RisingValleyTimeframe,
 } from "@/lib/risingValleys";
+import { listedNameFor } from "@/lib/listedCompanies";
 import { isPostCloseSession, nowRiyadh } from "@/lib/tasiClock";
 import { evaluateVolumeRetest, PIVOT_READY_LABEL, pivotStatusLabel, type VolumeRetest } from "@/lib/volumeRetest";
 
@@ -208,6 +209,16 @@ function structuralGaps(row: StructureRow): string[] {
   return missing;
 }
 
+function rv3GateReason(symbol: string, filter: ShariahFilter, gate: QuoteGate | null): string | null {
+  if (!passesShariahFilter(symbol, filter)) {
+    if (isProhibitedStock(symbol)) return "استبعاد بوابة الشريعة · قائمة د. العصيمي 2026-10-26: غير متوافق";
+    if (filter === "pure") return "استبعاد وضع النقية فقط";
+    return "استبعاد بوابة الشريعة";
+  }
+  if (gate?.alert_suppressed_reason) return `استبعاد quote_gate: ${gate.alert_suppressed_reason}`;
+  return null;
+}
+
 function missingConditions(row: StructureRow): string[] {
   const missing = structuralGaps(row);
   if (!row.gate) missing.push("quote_gate");
@@ -237,6 +248,7 @@ export function StructureRadarCard({
   const [showWatch, setShowWatch] = useState(false);
   const [rv3Timeframe, setRv3Timeframe] = useState<RisingValleyTimeframe>("daily");
   const [rv3Interval, setRv3Interval] = useState<LeaderInterval>("15m");
+  const [rv3Query, setRv3Query] = useState("");
   const [followed, setFollowed] = useState(() => (typeof window === "undefined" ? [] : readFollowedCompanies()));
   const feed = useLiveFeedQuotes();
   const fvg = useFvgRadar(true);
@@ -288,6 +300,8 @@ export function StructureRadarCard({
     [maps, followedNames, shariahFilter],
   );
   const rv3Book = useRisingValleys(rv3Key, rv3Timeframe, rv3Interval, allowRv3Confirm);
+  const rv3Symbol = rv3Query.trim();
+  const rv3Probe = useRisingValleyProbe(rv3Symbol, rv3Timeframe, rv3Interval, allowRv3Confirm, chip === "rv3" && /^\d{4}$/.test(rv3Symbol));
 
   const allRows = useMemo(() => {
     const symbols = new Set([...maps.fvg.keys(), ...maps.bos.keys(), ...maps.amd.keys(), ...rv3Book.setups.keys()]);
@@ -343,16 +357,53 @@ export function StructureRadarCard({
           if (chip === "bullish") return row.bullish;
           if (chip === "ready") return row.ready;
           if (chip === "quiet") return row.quiet;
-          if (chip === "rv3") return row.rv3 != null;
+          if (chip === "rv3") {
+            if (row.rv3 == null) return false;
+            if (!rv3Query.trim()) return true;
+            const needle = rv3Query.trim();
+            return row.symbol.includes(needle) || row.name.includes(needle);
+          }
           return true;
         })
         .sort((a, b) => compareRows(a, b, sort)),
-    [allRows, chip, sort],
+    [allRows, chip, sort, rv3Query],
   );
   const safeRows = filtered.filter((row) => row.ready);
   const watchRows = filtered
     .filter((row) => !row.ready)
     .sort((a, b) => Number(b.bullish) - Number(a.bullish));
+  const probeGate = useMemo(() => {
+    if (!/^\d{4}$/.test(rv3Symbol)) return null;
+    const quote = liveStockQuote(feed.stocks, rv3Symbol);
+    const local = lastSuppressedReason(rv3Symbol);
+    return symbolQuoteGate({
+      bridge: quote,
+      bridgeLive: feed.live || finalClosePrint(feed.receivedAt),
+      receivedAt: feed.receivedAt,
+      server: null,
+      localReason: local && !ALERT_DEDUPE_REASONS.has(local) ? local : null,
+    });
+  }, [rv3Symbol, feed]);
+  const probeSetup = rv3Probe.diagnosis?.setup ?? null;
+  const probeAllowed = /^\d{4}$/.test(rv3Symbol) && passesShariahFilter(rv3Symbol, shariahFilter);
+  const probeRow =
+    chip === "rv3" && probeAllowed && probeSetup && !allRows.some((row) => row.symbol === rv3Symbol)
+      ? buildRow(rv3Symbol, maps.fvg.get(rv3Symbol) ?? null, maps.bos.get(rv3Symbol) ?? null, maps.amd.get(rv3Symbol) ?? null, feed, retestBars.get(rv3Symbol), probeSetup, listedNameFor(rv3Symbol) || undefined)
+      : null;
+  const rv3Visible = probeRow ? [...filtered, probeRow] : filtered;
+  const rv3Diag = (() => {
+    if (chip !== "rv3" || !/^\d{4}$/.test(rv3Symbol)) return null;
+    const gate = rv3GateReason(rv3Symbol, shariahFilter, probeGate);
+    const scanned = rv3Key.split(",").includes(rv3Symbol);
+    const diagnosis = rv3Probe.diagnosis ?? rv3Book.diagnoses.get(rv3Symbol) ?? null;
+    const parts = [
+      listedNameFor(rv3Symbol) || rv3Symbol,
+      gate,
+      !scanned && !gate ? "خارج نطاق مسح FVG/BOS/AMD والمتابعة" : "",
+      diagnosis?.setup ? risingValleyTooltip(diagnosis.setup, rv3Probe.source) : diagnosis?.reason ?? (rv3Probe.settled ? "لا تشخيص بعد" : "جارٍ التشخيص…"),
+    ].filter(Boolean);
+    return { title: parts.join(" — "), gate, setup: diagnosis?.setup ?? null };
+  })();
   const closest =
     safeRows.length === 0
       ? allRows
@@ -545,6 +596,15 @@ export function StructureRadarCard({
               {RV3_INSUFFICIENT}
             </span>
           ) : null}
+          {chip === "rv3" ? (
+            <input
+              value={rv3Query}
+              onChange={(event) => setRv3Query(event.target.value)}
+              placeholder="بحث رمز / سبب الغياب"
+              aria-label="بحث 3RV"
+              className="w-40 rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1 text-center text-[11px] text-zinc-100"
+            />
+          ) : null}
         </div>
 
         {error && allRows.length === 0 ? <p className="mt-4 text-center text-sm text-rose-300">{error}</p> : null}
@@ -552,9 +612,19 @@ export function StructureRadarCard({
         {chip === "rv3" ? (
           <>
             <h3 className="mt-4 flex items-center gap-2 text-sm font-semibold text-sky-200">
-              {RV3_LABEL} ({filtered.length})
+              {RV3_LABEL} ({rv3Visible.length})
               <span className="rounded border border-amber-500/50 px-1.5 text-[10px] text-amber-200">مستقل عن الدخول الآمن</span>
             </h3>
+            {rv3Diag ? (
+              <p
+                title={rv3Diag.title}
+                className={`mt-2 rounded-lg border px-3 py-2 text-center text-xs ${
+                  rv3Diag.gate ? "border-rose-500/40 bg-rose-500/10 text-rose-100" : rv3Diag.setup ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-100" : "border-amber-500/40 bg-amber-500/10 text-amber-100"
+                }`}
+              >
+                {rv3Symbol} · {rv3Diag.gate ?? (rv3Diag.setup ? risingValleyStateLabel(rv3Diag.setup.state) : rv3Probe.diagnosis?.reason ?? "جارٍ التشخيص…")}
+              </p>
+            ) : null}
             <p className="mt-2 text-xs text-zinc-400">
               تهيؤ قبل إغلاق خط العنق. اختراق مؤكد يحتاج إغلاقاً فوق العنق مع تأكيد الحجم. الوقف الهيكلي تحت L3 والهدفان T1/T2 في التلميح. لا تنتقل إلى الدخول الآمن قبل التأكيد.
             </p>
@@ -567,10 +637,10 @@ export function StructureRadarCard({
                 {RV3_INSUFFICIENT}
               </p>
             ) : null}
-            {rv3Book.settled && !rv3Book.insufficient && filtered.length === 0 ? (
+            {rv3Book.settled && !rv3Book.insufficient && rv3Visible.length === 0 ? (
               <p className="mt-2 rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-center text-sm text-zinc-400">لا يوجد نموذج قيعان صاعدة ثلاث الآن.</p>
             ) : null}
-            {renderTable(filtered)}
+            {renderTable(rv3Visible)}
           </>
         ) : chip === "quiet" ? (
           <>
