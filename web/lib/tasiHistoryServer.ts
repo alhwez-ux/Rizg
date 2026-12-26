@@ -1,8 +1,12 @@
 import { mergeSeries, parseOhlcBars, seriesStale, type OhlcBar, type SeriesSource } from "@/lib/dailySeries";
 import { liveFeedIsFresh } from "@/lib/liveFeed";
 import { readLiveFeed } from "@/lib/liveFeedStore";
-import { localOnlyMode } from "@/lib/localOnly";
 import type { TasiHistory } from "@/lib/tasiHistory";
+
+function localOnlyMode(): boolean {
+  if (process.env.VERCEL) return false;
+  return !/^(1|true|yes|on)$/i.test((process.env.RIZG_ALLOW_EXTERNAL ?? "").trim());
+}
 
 const CACHE_MS = 30 * 60_000;
 const YAHOO_DAILY = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETASI.SR?interval=1d&range=10y";
