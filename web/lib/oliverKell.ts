@@ -1,5 +1,5 @@
 import type { OhlcBar } from "@/lib/dailySeries";
-import { moneyRound } from "@/lib/tradeTargets";
+import { moneyRound, tickSize } from "@/lib/tradeTargets";
 
 export const KELL_LABEL = "Oliver Kell";
 export const KELL_BASE = "Base 'n Break";
@@ -22,6 +22,11 @@ export const KELL_EXT_EMA20 = 0.08;
 export const KELL_EXT_ATR = 2.2;
 export const KELL_RISK_LOW = 0.01;
 export const KELL_RISK_HIGH = 0.02;
+export const KELL_T1_R = 2;
+export const KELL_T2_R = 3;
+export const KELL_RESIST_LOOKBACK = 40;
+export const KELL_RESIST_SPAN = 2;
+export const KELL_INVALID_TARGETS = "دخول أو وقف غير صالح — تعذر حساب الأهداف";
 
 export type KellAlignment = "bull" | "bear" | "mixed";
 export type KellFilter = "all" | "aligned" | "base" | "wedge" | "crossback" | "extended";
@@ -48,8 +53,20 @@ export interface KellReading {
   overextended: boolean;
   entry: number;
   stop: number;
+  resistance: number | null;
   volumeOk: boolean;
   sourceNote: string;
+}
+
+export interface KellTargets {
+  r: number;
+  t1: number;
+  t2: number;
+  rr1: number;
+  rr2: number;
+  t1Clamped: boolean;
+  t2Clamped: boolean;
+  resistance: number | null;
 }
 
 export interface KellRiskSize {
@@ -210,6 +227,7 @@ export function readOliverKell(bars: KellBar[], sourceNote = ""): KellReading | 
   const patternLow = baseHit && base ? base.low : wedgeHit && wedge ? wedge.low : Math.min(slow, swingLow);
   const entry = moneyRound(close, "near");
   const stop = moneyRound(Math.min(patternLow, entry - moneyRound(entry, "near") * 0.002), "down");
+  const safeStop = stop > 0 && stop < entry ? stop : moneyRound(entry * 0.97, "down");
   return {
     close,
     ema10: moneyRound(fast, "near"),
@@ -222,10 +240,97 @@ export function readOliverKell(bars: KellBar[], sourceNote = ""): KellReading | 
     crossback,
     overextended,
     entry,
-    stop: stop > 0 && stop < entry ? stop : moneyRound(entry * 0.97, "down"),
+    stop: safeStop,
+    resistance: kellNearbyResistance(bars, entry),
     volumeOk,
     sourceNote,
   };
+}
+
+function swingHighsAbove(bars: KellBar[], entry: number): number[] {
+  const levels: number[] = [];
+  const span = KELL_RESIST_SPAN;
+  const start = Math.max(span, bars.length - KELL_RESIST_LOOKBACK);
+  const end = bars.length - 1;
+  for (let i = start; i < end - span; i += 1) {
+    const high = bars[i]?.high;
+    if (!(high > entry)) continue;
+    let peak = true;
+    for (let k = 1; k <= span && peak; k += 1) {
+      const left = bars[i - k]?.high;
+      const right = bars[i + k]?.high;
+      if ((left != null && left >= high) || (right != null && right > high)) peak = false;
+    }
+    if (peak) levels.push(high);
+  }
+  return levels;
+}
+
+/** Nearest daily swing high above entry; falls back to the lookback high when no swing sits overhead. */
+export function kellNearbyResistance(bars: KellBar[], entry: number): number | null {
+  if (!(entry > 0) || bars.length < 3) return null;
+  const floor = entry + tickSize(entry);
+  const swings = swingHighsAbove(bars, floor).filter((level) => level > floor).sort((left, right) => left - right);
+  if (swings[0] != null) return moneyRound(swings[0], "near");
+  const prior = bars.slice(Math.max(0, bars.length - KELL_RESIST_LOOKBACK), bars.length - 1);
+  let lookbackHigh = 0;
+  for (const bar of prior) lookbackHigh = Math.max(lookbackHigh, bar.high);
+  return lookbackHigh > floor ? moneyRound(lookbackHigh, "near") : null;
+}
+
+function clampTarget(raw: number, entry: number, resistance: number | null): { price: number; clamped: boolean } {
+  if (resistance != null && resistance > entry && resistance < raw) {
+    const capped = moneyRound(resistance, "down");
+    if (capped > entry && capped < raw) return { price: capped, clamped: true };
+  }
+  return { price: raw, clamped: false };
+}
+
+/**
+ * Long targets from risk distance R = entry − stop.
+ * T1 = entry + 2R, T2 = entry + 3R, pulled back to nearby resistance when that level sits inside the path.
+ */
+export function kellTargets(entry: number, stop: number, resistance?: number | null): KellTargets | null {
+  if (!(entry > 0) || !(stop > 0) || !(entry > stop)) return null;
+  const r = entry - stop;
+  if (!(r > 0)) return null;
+  const rawT1 = moneyRound(entry + KELL_T1_R * r, "down");
+  const rawT2 = moneyRound(entry + KELL_T2_R * r, "down");
+  if (!(rawT1 > entry) || !(rawT2 > rawT1)) return null;
+  const cap = resistance != null && resistance > entry ? resistance : null;
+  const first = clampTarget(rawT1, entry, cap);
+  let t1 = first.price;
+  let t1Clamped = first.clamped;
+  const second = clampTarget(rawT2, t1, cap);
+  let t2 = second.price;
+  let t2Clamped = second.clamped;
+  if (!(t2 > t1)) {
+    t2 = rawT2 > t1 ? rawT2 : moneyRound(t1 + tickSize(t1), "up");
+    t2Clamped = false;
+  }
+  if (!(t1 > entry) || !(t2 > t1)) return null;
+  return {
+    r: Math.round(r * 100) / 100,
+    t1,
+    t2,
+    rr1: Math.round(((t1 - entry) / r) * 10) / 10,
+    rr2: Math.round(((t2 - entry) / r) * 10) / 10,
+    t1Clamped,
+    t2Clamped,
+    resistance: cap != null ? moneyRound(cap, "near") : null,
+  };
+}
+
+export function kellTargetsTooltip(targets: KellTargets | null, resistance?: number | null): string {
+  if (!targets) return KELL_INVALID_TARGETS;
+  const notes = [
+    `R ${targets.r.toFixed(2)}`,
+    `T1 ${targets.t1.toFixed(2)} (${targets.rr1.toFixed(1)}R)${targets.t1Clamped ? " مقيّد بمقاومة" : ""}`,
+    `T2 ${targets.t2.toFixed(2)} (${targets.rr2.toFixed(1)}R)${targets.t2Clamped ? " مقيّد بمقاومة" : ""}`,
+  ];
+  const level = targets.resistance ?? (resistance != null && resistance > 0 ? resistance : null);
+  if (level != null) notes.push(`مقاومة قريبة ${level.toFixed(2)}`);
+  return notes.join(" · ");
 }
 
 export function kellRiskSize(capital: number, riskPct: number, entry: number, stop: number): KellRiskSize | null {
@@ -264,6 +369,7 @@ export function matchesKellFilter(reading: KellReading, filter: KellFilter): boo
 export function kellTooltip(reading: KellReading): string {
   const rvol = reading.rvol != null ? `RVOL ${reading.rvol.toFixed(1)}×` : "RVOL —";
   const badges = kellBadges(reading);
+  const targets = kellTargets(reading.entry, reading.stop, reading.resistance);
   return [
     kellAlignmentLabel(reading.alignment),
     `EMA10 ${reading.ema10.toFixed(2)}`,
@@ -271,6 +377,7 @@ export function kellTooltip(reading: KellReading): string {
     rvol,
     `دخول ${reading.entry.toFixed(2)}`,
     `وقف ${reading.stop.toFixed(2)}`,
+    kellTargetsTooltip(targets, reading.resistance),
     badges.join(" · "),
     reading.sourceNote,
   ]

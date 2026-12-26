@@ -17,6 +17,8 @@ import {
   kellAlignmentLabel,
   kellBadges,
   kellRiskSize,
+  kellTargets,
+  kellTargetsTooltip,
   kellTooltip,
   matchesKellFilter,
   type KellFilter,
@@ -122,8 +124,8 @@ export function OliverKellPanel({
           <table data-kell-table className="w-full max-w-full table-fixed border-collapse text-center">
             <thead>
               <tr>
-                {["الشركة", "السعر", "EMA", "الحالة", "دخول / وقف", "الحجم"].map((label) => (
-                  <th key={label} className="border border-zinc-600 px-0.5 py-1 text-[10px] font-bold text-zinc-300 sm:text-[11px]">
+                {["الشركة", "السعر", "EMA", "الحالة", "دخول / وقف", "الأهداف (T1/T2)", "الحجم"].map((label) => (
+                  <th key={label} className="whitespace-normal border border-zinc-600 px-0.5 py-1 text-[10px] font-bold leading-tight text-zinc-300 sm:text-[11px]">
                     {label}
                   </th>
                 ))}
@@ -179,6 +181,7 @@ function KellRow({
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const size = kellRiskSize(capital, riskPct, reading.entry, reading.stop);
+  const targets = kellTargets(reading.entry, reading.stop, reading.resistance);
   const badges = kellBadges(reading);
   const short = shortCompanyName(name) || name;
   return (
@@ -228,6 +231,24 @@ function KellRow({
         {formatPrice(reading.entry)}
         <span className="text-zinc-500"> / </span>
         <span className="followed-down">{formatPrice(reading.stop)}</span>
+      </td>
+      <td className={NUM} dir="ltr" title={kellTargetsTooltip(targets, reading.resistance)}>
+        {targets ? (
+          <>
+            <p className="font-mono text-[10px] tabular-nums text-emerald-200">
+              {formatPrice(targets.t1)}
+              {targets.t1Clamped ? "*" : ""}
+              <span className="text-zinc-500"> / </span>
+              {formatPrice(targets.t2)}
+              {targets.t2Clamped ? "*" : ""}
+            </p>
+            <p className="font-mono text-[9px] tabular-nums text-zinc-400">
+              R:R {targets.rr1.toFixed(1)} / {targets.rr2.toFixed(1)}
+            </p>
+          </>
+        ) : (
+          <p className="text-[10px] text-zinc-500">—</p>
+        )}
       </td>
       <td className={CELL}>
         {size ? (
