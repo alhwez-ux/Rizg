@@ -4,7 +4,11 @@ export const RV3_LABEL = "القيعان الصاعدة الثلاث";
 export const RV3_SHORT = "3RV";
 export const RV3_SETUP = "تهيؤ";
 export const RV3_CONFIRMED = "اختراق مؤكد";
+export const RV3_LOOKUP_COMPLETE = "مكتمل";
+export const RV3_LOOKUP_SETUP = "تهيؤ";
+export const RV3_LOOKUP_INCOMPLETE = "غير مكتمل";
 export const RV3_INSUFFICIENT = "بيانات غير كافية";
+export const RV3_LOOKUP_LABEL = "فحص سهم";
 
 export const RV3_SWING_SPAN = 2;
 /** Yahoo/merged daily lows can print equal or a tick apart; keep L1 < L2 < L3 strict. */
@@ -74,6 +78,11 @@ export const RV3_MISS_LABEL: Record<RisingValleyMiss, string> = {
 
 export function risingValleyStateLabel(state: RisingValleyState): string {
   return state === "confirmed" ? RV3_CONFIRMED : RV3_SETUP;
+}
+
+export function risingValleyLookupStatus(setup: RisingValleySetup | null, blocked: boolean): "مكتمل" | "تهيؤ" | "غير مكتمل" {
+  if (blocked || !setup) return RV3_LOOKUP_INCOMPLETE;
+  return setup.state === "confirmed" ? RV3_LOOKUP_COMPLETE : RV3_LOOKUP_SETUP;
 }
 
 export function risingValleyTooltip(setup: RisingValleySetup, extra?: string): string {
