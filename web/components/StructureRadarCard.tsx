@@ -399,23 +399,22 @@ export function StructureRadarCard({
     if (chip !== "rv3" || !rv3Lookup) return null;
     const gate = rv3GateReason(rv3Lookup, shariahFilter, probeGate);
     const diagnosis = rv3Probe.diagnosis ?? rv3Book.diagnoses.get(rv3Lookup) ?? null;
-    const blocked = Boolean(gate) || Boolean(probeGate && !quoteGateHealthy(probeGate));
-    const status = risingValleyLookupStatus(diagnosis?.setup ?? null, blocked || !diagnosis?.setup);
-    const reason = gate
+    const exclusion = gate
       ?? (probeGate?.alert_suppressed_reason ? `استبعاد quote_gate: ${probeGate.alert_suppressed_reason}` : null)
-      ?? (probeGate && !quoteGateHealthy(probeGate) ? `استبعاد quote_gate: ${quoteGateLabel(probeGate)}` : null)
-      ?? diagnosis?.reason
-      ?? (rv3Probe.settled ? "غير مكتمل" : "جارٍ الفحص…");
+      ?? (probeGate && !quoteGateHealthy(probeGate) ? `استبعاد quote_gate: ${quoteGateLabel(probeGate)}` : null);
     const setup = diagnosis?.setup ?? null;
+    const techStatus = risingValleyLookupStatus(setup, !setup);
+    const reason = exclusion ?? diagnosis?.reason ?? (rv3Probe.settled ? "غير مكتمل" : "جارٍ الفحص…");
     const source = rv3Probe.source || rv3Book.sourceNote;
     return {
-      status,
-      reason: setup && !gate && !(probeGate?.alert_suppressed_reason) ? risingValleyStateLabel(setup.state) : reason,
+      techStatus,
+      exclusion,
+      reason,
       setup,
       source,
       title: [
-        `${listedNameFor(rv3Lookup) || rv3Lookup} · ${status}`,
-        reason,
+        `${listedNameFor(rv3Lookup) || rv3Lookup} · ${techStatus}`,
+        exclusion ?? reason,
         setup ? risingValleyTooltip(setup, source) : "",
         source ? `المصدر: ${source}` : "",
       ]
@@ -662,28 +661,60 @@ export function StructureRadarCard({
             </h3>
             {rv3LookupError ? <p className="mt-2 text-center text-xs text-amber-200">{rv3LookupError}</p> : null}
             {rv3Diag && rv3Lookup ? (
-              <div
-                data-rv3-lookup
-                title={rv3Diag.title}
-                className={`mt-2 rounded-lg border px-3 py-2 text-xs ${
-                  rv3Diag.status === "مكتمل"
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-100"
-                    : rv3Diag.status === "تهيؤ"
-                      ? "border-amber-500/40 bg-amber-500/10 text-amber-100"
-                      : "border-rose-500/40 bg-rose-500/10 text-rose-100"
-                }`}
-              >
-                <p className="text-center font-semibold">
-                  {RV3_LOOKUP_LABEL} · {listedNameFor(rv3Lookup) || rv3Lookup}{" "}
-                  <span className="font-mono tabular-nums">{rv3Lookup}</span> · {rv3Diag.status}
-                </p>
-                <p className="mt-1 text-center text-[11px] opacity-90">{rv3Diag.reason}</p>
-                {rv3Diag.setup ? (
-                  <p className="mt-1 text-center font-mono tabular-nums text-[11px]">
-                    وقف L3 {rv3Diag.setup.stop.toFixed(2)} · عنق {rv3Diag.setup.neckline.toFixed(2)} · T1 {rv3Diag.setup.t1.toFixed(2)} · T2 {rv3Diag.setup.t2.toFixed(2)}
+              <div data-rv3-lookup title={rv3Diag.title} className="mt-2 rounded-xl border border-zinc-800 bg-zinc-950/50 px-3 py-2 text-xs text-zinc-100">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="min-w-0 font-semibold">
+                    {listedNameFor(rv3Lookup) || rv3Lookup}{" "}
+                    <span className="font-mono tabular-nums text-zinc-400">{rv3Lookup}</span>
                   </p>
-                ) : null}
-                <p className="mt-1 text-center text-[10px] text-zinc-400">المصدر: {rv3Diag.source || "—"}</p>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                        rv3Diag.techStatus === "مكتمل"
+                          ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-100"
+                          : rv3Diag.techStatus === "تهيؤ"
+                            ? "border-amber-500/50 bg-amber-500/15 text-amber-100"
+                            : "border-zinc-600 bg-zinc-800 text-zinc-300"
+                      }`}
+                    >
+                      {rv3Diag.techStatus}
+                    </span>
+                    {rv3Diag.exclusion ? (
+                      <span className="rounded-full border border-rose-500/50 bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-100">
+                        مستبعد
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="mt-2 grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      ["الوقف L3", rv3Diag.setup?.stop, "text-rose-300"],
+                      ["العنق", rv3Diag.setup?.neckline, "text-sky-200"],
+                      ["T1", rv3Diag.setup?.t1, "text-emerald-300"],
+                      ["T2", rv3Diag.setup?.t2, "text-emerald-200"],
+                    ] as const
+                  ).map(([label, value, tone]) => (
+                    <div key={label} className="rounded-lg border border-zinc-800 px-1.5 py-1 text-center">
+                      <p className="text-[10px] text-zinc-500">{label}</p>
+                      <p dir="ltr" className={`font-mono text-[11px] font-bold tabular-nums ${tone}`}>
+                        {value != null ? value.toFixed(2) : "—"}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400">
+                  <span className="rounded-full border border-zinc-700 px-2 py-0.5">المصدر: {rv3Diag.source || "—"}</span>
+                  {rv3Diag.exclusion ? <span className="text-rose-200">{rv3Diag.exclusion}</span> : null}
+                  <button
+                    type="button"
+                    aria-label="إغلاق فحص السهم"
+                    onClick={() => setRv3Lookup(null)}
+                    className="rounded-full border border-zinc-700 px-2 py-0.5 text-zinc-300 hover:border-zinc-500"
+                  >
+                    إغلاق
+                  </button>
+                </div>
               </div>
             ) : null}
             <p className="mt-2 text-xs text-zinc-400">
