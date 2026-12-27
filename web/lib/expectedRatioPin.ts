@@ -186,8 +186,10 @@ export function adoptExpectedPin(
   const held = current != null && formula != null && current.formula !== formula ? null : current;
   if (held && pinStillHeld(held.sessionDate, now)) return held;
   const rows = incoming ? cleanRows(incoming.rows) : [];
+  const phase = tasiSessionPhase(now);
   const refreshOpen = expectedBookRefreshOpen(now);
-  if (rows.length && refreshOpen && (sessionHasClosed(sessionDate, now) || tasiSessionPhase(now) === "preopen")) {
+  const seedLiveBook = !held && (phase === "open" || phase === "auction");
+  if (rows.length && (refreshOpen || seedLiveBook) && (sessionHasClosed(sessionDate, now) || phase === "preopen" || seedLiveBook)) {
     const same = held && held.sessionDate === sessionDate ? held : null;
     const peaks = Object.fromEntries(Object.entries(same?.peaks ?? {}).filter(([symbol]) => rows.some((row) => row.symbol === symbol)));
     return {

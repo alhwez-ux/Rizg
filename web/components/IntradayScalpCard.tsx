@@ -7,7 +7,7 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
-import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { tapeShownChange, useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { useIntradayScalp } from "@/hooks/useIntradayScalp";
 import { useLeaderBars } from "@/hooks/useLeaderReadings";
 import {
@@ -203,7 +203,7 @@ export function IntradayScalpCard({
                 <span className="inline-flex rounded-full border border-amber-300/60 bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-100">
                   {ar.scalpPriority}
                 </span>
-                {scalpIsExtended(row) ? (
+                {scalpIsExtended({ ...row, changePct: row.changePct ?? tapeShownChange(row.symbol) ?? null }) ? (
                   <span className="inline-flex rounded-full border border-amber-400/70 bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-100">
                     {ar.scalpExtended}
                   </span>
