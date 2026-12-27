@@ -1654,6 +1654,23 @@ class TickChartFeed:
             vwap = _json_number(getattr(levels, "vwap", None)) if levels is not None else None
             if vwap is None:
                 vwap = _session_vwap(value, volume)
+            closes = [
+                close
+                for bar in (history or [])
+                if (close := _json_number(bar.get("close"))) is not None and close > 0
+            ]
+            stored_inflow = _json_number(stored.get("inflow"))
+            stored_outflow = _json_number(stored.get("outflow"))
+            tape_inflow = None
+            tape_outflow = None
+            if live.get("institutional_inflow") is not None or live.get("retail_inflow") is not None:
+                tape_inflow = (_json_number(live.get("institutional_inflow")) or 0.0) + (
+                    _json_number(live.get("retail_inflow")) or 0.0
+                )
+            if live.get("institutional_outflow") is not None or live.get("retail_outflow") is not None:
+                tape_outflow = (_json_number(live.get("institutional_outflow")) or 0.0) + (
+                    _json_number(live.get("retail_outflow")) or 0.0
+                )
             rows.append(
                 {
                     "symbol": ticker,
@@ -1669,6 +1686,18 @@ class TickChartFeed:
                     "average_volume": float(median(volumes)) if volumes else None,
                     "value_traded": value,
                     "vwap": vwap,
+                    "prev_close": _json_number(stored.get("prev_close")),
+                    "change_percent": _json_number(stored.get("change_percent"))
+                    or _json_number(live.get("change_percent")),
+                    "inflow": stored_inflow if stored_inflow is not None else tape_inflow,
+                    "outflow": stored_outflow if stored_outflow is not None else tape_outflow,
+                    "net_flow": _json_number(stored.get("net_flow")),
+                    "liquidity_flow": _json_number(stored.get("liquidity_flow")),
+                    "institutional_inflow": _json_number(live.get("institutional_inflow")),
+                    "retail_inflow": _json_number(live.get("retail_inflow")),
+                    "institutional_outflow": _json_number(live.get("institutional_outflow")),
+                    "retail_outflow": _json_number(live.get("retail_outflow")),
+                    "closes": closes[-40:],
                     "bid": live.get("bid") if live.get("bid") is not None else _json_number(getattr(levels, "bid", None)),
                     "ask": live.get("ask") if live.get("ask") is not None else _json_number(getattr(levels, "ask", None)),
                     **(stats or {}),

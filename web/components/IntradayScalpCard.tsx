@@ -19,7 +19,17 @@ import {
   type LeaderReading,
 } from "@/lib/leaderPreset";
 import { ar } from "@/lib/ar";
-import { holdScalpLevels, scalpPriceTone, type IntradayScalpRow, type ScalpLevelLock } from "@/lib/intradayScalp";
+import {
+  holdScalpLevels,
+  orderScalpRows,
+  scalpIsExtended,
+  scalpPriceTone,
+  scalpRewardRatio,
+  scalpScoreTooltip,
+  type IntradayScalpRow,
+  type ScalpLevelLock,
+  type ScalpSortMode,
+} from "@/lib/intradayScalp";
 import { formatPrice } from "@/lib/liquidity";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
@@ -50,6 +60,8 @@ export function IntradayScalpCard({
   const symbolsKey = useMemo(() => [...symbols].sort().join(","), [symbols]);
   const leaderBars = useLeaderBars(symbolsKey, leaderInterval, leader);
   const [signalWindow, setSignalWindow] = useState<IntradayWindow>(() => intradayWindow());
+  const [scoreTip, setScoreTip] = useState<string | null>(null);
+  const [sortMode, setSortMode] = useState<ScalpSortMode>("inflow");
   useEffect(() => {
     if (!leader) return;
     setSignalWindow(intradayWindow());
@@ -67,13 +79,14 @@ export function IntradayScalpCard({
     return out;
   }, [held, leader, leaderBars, signalWindow]);
   const visible = useMemo(() => {
-    if (!leader) return held;
+    const ranked = orderScalpRows(held, sortMode);
+    if (!leader) return ranked;
     const rank = (row: IntradayScalpRow) => {
       const reading = readings.get(row.symbol);
       return reading == null ? -1 : reading.score + (reading.entry ? 100 : 0) - (reading.liquid ? 0 : 50);
     };
-    return [...held].sort((a, b) => rank(b) - rank(a) || b.score - a.score);
-  }, [held, leader, readings]);
+    return [...ranked].sort((a, b) => rank(b) - rank(a) || b.score - a.score);
+  }, [held, leader, readings, sortMode]);
   useEffect(() => {
     setLocks((current) => {
       const next = holdScalpLevels(current, scoped, livePrices).locks;
@@ -87,6 +100,24 @@ export function IntradayScalpCard({
         <h2 className="text-xl font-bold text-zinc-50">{ar.scalpTitle}</h2>
         <p className="mx-auto mt-1 max-w-2xl text-xs leading-relaxed text-zinc-400">{payload?.hint || ar.scalpHint}</p>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <span className="inline-flex overflow-hidden rounded-full border border-zinc-700 text-[11px] font-bold">
+            {(
+              [
+                ["score", ar.scalpSortScore],
+                ["inflow", ar.scalpSortInflow],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={sortMode === id}
+                onClick={() => setSortMode(id)}
+                className={`px-2.5 py-1 ${sortMode === id ? "bg-cyan-500/20 text-cyan-50" : "text-zinc-400"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </span>
           <button
             type="button"
             role="switch"
@@ -152,12 +183,11 @@ export function IntradayScalpCard({
                 >
                   <CompanyName symbol={row.symbol} name={row.name} align="start" />
                 </button>
-                <div className="text-end">
-                  <p className="text-[11px] text-zinc-500">{ar.scalpScore}</p>
-                  <p className="font-mono text-lg font-bold tabular-nums text-cyan-200" dir="ltr">
-                    {row.score}
-                  </p>
-                </div>
+                <ScoreTip
+                  row={row}
+                  open={scoreTip === row.symbol}
+                  onToggle={() => setScoreTip((current) => (current === row.symbol ? null : row.symbol))}
+                />
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -168,8 +198,16 @@ export function IntradayScalpCard({
                   {row.stageLabel}
                 </span>
                 <span className="inline-flex rounded-full border border-rose-400/50 bg-rose-500/15 px-2.5 py-1 text-xs font-bold text-rose-100">
-                  مضاربة - تذبذب عالٍ
+                  {ar.scalpHighVol}
                 </span>
+                <span className="inline-flex rounded-full border border-amber-300/60 bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-100">
+                  {ar.scalpPriority}
+                </span>
+                {scalpIsExtended(row) ? (
+                  <span className="inline-flex rounded-full border border-amber-400/70 bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-100">
+                    {ar.scalpExtended}
+                  </span>
+                ) : null}
               </div>
               <p data-scalp-hist className="mt-2 inline-flex w-fit rounded border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-300">
                 {row.histVolPct != null ? (
@@ -191,6 +229,17 @@ export function IntradayScalpCard({
                   {row.rangePct.toFixed(2)}%
                 </span>
               </p>
+              <p data-scalp-metrics className="mt-1 text-[11px] text-zinc-400">
+                {ar.scalpInflow}{" "}
+                <span dir="ltr" className="font-mono tabular-nums text-zinc-200">
+                  {formatInflow(row.netInflow)}
+                </span>
+                {" · "}
+                {ar.scalpRr}{" "}
+                <span dir="ltr" className="font-mono tabular-nums text-zinc-200">
+                  {formatRr(row)}
+                </span>
+              </p>
               <ScalpPrice row={row} />
               {leader ? <LeaderLine reading={readings.get(row.symbol)} loaded={leaderBars.has(row.symbol)} /> : null}
 
@@ -204,6 +253,43 @@ export function IntradayScalpCard({
         </div>
       )}
     </section>
+  );
+}
+
+function ScoreTip({
+  row,
+  open,
+  onToggle,
+}: {
+  row: IntradayScalpRow;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const tip = scalpScoreTooltip(row);
+  return (
+    <div className="group relative text-end">
+      <button
+        type="button"
+        title={tip}
+        aria-label={`${ar.scalpScoreHint}: ${tip}`}
+        aria-expanded={open}
+        onClick={onToggle}
+        className="rounded-lg px-1 text-end"
+      >
+        <p className="text-[11px] text-zinc-500">{ar.scalpScore}</p>
+        <p className="font-mono text-lg font-bold tabular-nums text-cyan-200" dir="ltr">
+          {row.score}
+        </p>
+      </button>
+      <p
+        role="tooltip"
+        className={`absolute end-0 z-20 mt-1 w-56 rounded-xl border border-cyan-400/30 bg-zinc-950 px-3 py-2 text-[11px] leading-relaxed text-cyan-50 shadow-lg ${
+          open ? "block" : "hidden group-hover:block group-focus-within:block"
+        }`}
+      >
+        {tip}
+      </p>
+    </div>
   );
 }
 
@@ -257,6 +343,19 @@ function LeaderLine({ reading, loaded }: { reading: LeaderReading | null | undef
       </p>
     </div>
   );
+}
+
+function formatInflow(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}م`;
+  if (abs >= 1_000) return `${(value / 1_000).toFixed(1)}أ`;
+  return value.toFixed(0);
+}
+
+function formatRr(row: IntradayScalpRow): string {
+  const rr = scalpRewardRatio(row.entry, row.target, row.stop, row.rewardRatio);
+  return rr != null ? rr.toFixed(2) : "—";
 }
 
 function sameScalpLocks(left: ReadonlyMap<string, ScalpLevelLock>, right: ReadonlyMap<string, ScalpLevelLock>): boolean {

@@ -612,6 +612,17 @@ class ExpectedRatioRow(BaseModel):
     change_percent: float | None = None
     factors: dict[str, float] = Field(default_factory=dict)
     strong_close: bool = False
+    close_location: float | None = None
+    net_liquidity_pct: float | None = None
+    net_inflow: float | None = None
+    inflow_liquidity: float | None = None
+    rvol: float | None = None
+    momentum: float | None = None
+    ema10: float | None = None
+    ema20: float | None = None
+    ema_aligned: bool = False
+    limit_room_pct: float | None = None
+    top_close_priority: bool = False
 
 
 class OpeningSurpriseRow(BaseModel):
@@ -791,6 +802,22 @@ class IntradayScalpRow(BaseModel):
     threshold: float
     hist_vol_pct: float | None = None
     hist_sessions: int = 0
+    range_score: float | None = None
+    volume_score: float | None = None
+    wave_score: float | None = None
+    exec_score: float | None = None
+    range_weight: float = 0.35
+    volume_weight: float = 0.30
+    wave_weight: float = 0.20
+    exec_weight: float = 0.15
+    reward_ratio: float | None = None
+    change_pct: float | None = None
+    net_inflow: float | None = None
+    inflow_rank: float | None = None
+    ema10: float | None = None
+    ema20: float | None = None
+    ema_aligned: bool = False
+    extended: bool = False
     shariah_status: str | None = None
     shariah_label: str = ""
 

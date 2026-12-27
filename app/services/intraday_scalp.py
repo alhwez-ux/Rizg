@@ -23,7 +23,13 @@ VOLUME_WEIGHT = 0.30
 WAVE_WEIGHT = 0.20
 EXEC_WEIGHT = 0.15
 MIN_SCORE = 58
-SCAN_LIMIT = 12
+SCAN_LIMIT = 24
+EMA_FAST = 10
+EMA_SLOW = 20
+EXT_EMA10 = 0.05
+EXT_EMA20 = 0.08
+GAIN_CAUTION = 3.5
+RR_FLOOR = 1.2
 PCT_FLOOR = 0.012
 ATR_FRACTION = 0.35
 TICK = 0.01
@@ -227,6 +233,38 @@ def score_snapshot(snapshot: dict[str, Any], *, moment: datetime | None = None, 
     if not (target > entry > stop > 0):
         return None
     hist_pct = _positive(snapshot.get("hist_range_pct"))
+    prev_close = _positive(snapshot.get("prev_close") or snapshot.get("previous_close"))
+    change_pct = _number(snapshot.get("change_percent") or snapshot.get("change_pct"))
+    if change_pct is None and prev_close:
+        change_pct = (price - prev_close) / prev_close * 100.0
+    inflow = _number(snapshot.get("inflow"))
+    outflow = _number(snapshot.get("outflow"))
+    if inflow is None or outflow is None:
+        inst_in = _number(snapshot.get("institutional_inflow"))
+        retail_in = _number(snapshot.get("retail_inflow"))
+        inst_out = _number(snapshot.get("institutional_outflow"))
+        retail_out = _number(snapshot.get("retail_outflow"))
+        if inflow is None and (inst_in is not None or retail_in is not None):
+            inflow = (inst_in or 0.0) + (retail_in or 0.0)
+        if outflow is None and (inst_out is not None or retail_out is not None):
+            outflow = (inst_out or 0.0) + (retail_out or 0.0)
+    net_inflow = _number(snapshot.get("net_flow"))
+    if net_inflow is None:
+        net_inflow = _number(snapshot.get("net_inflow"))
+    if net_inflow is None and inflow is not None and outflow is not None:
+        net_inflow = inflow - outflow
+    if net_inflow is None:
+        flow_pct = _number(snapshot.get("liquidity_flow"))
+        if flow_pct is not None and value:
+            net_inflow = value * (flow_pct / 100.0)
+    flow_known = (inflow or 0) > 0 or (outflow or 0) > 0 or (net_inflow not in (None, 0))
+    if not flow_known and value and change_pct is not None:
+        net_inflow = value if change_pct >= 0 else -value
+    ema10, ema20 = _ema_pair(snapshot.get("closes"), price)
+    ema_aligned = bool(ema10 is not None and ema20 is not None and price > ema10 and ema10 > ema20)
+    reward = round((target - entry) / (entry - stop), 2) if entry > stop else None
+    stretched = _extended(price, ema10, ema20, change_pct, reward, str(measured["stage"]))
+    inflow_rank = _inflow_rank(net_inflow, rvol, ema_aligned, volume_score)
     return {
         "symbol": symbol,
         "name": company_name_for(symbol) or str(snapshot.get("name") or symbol),
@@ -246,6 +284,22 @@ def score_snapshot(snapshot: dict[str, Any], *, moment: datetime | None = None, 
         "threshold": threshold,
         "hist_vol_pct": round(hist_pct, 2) if hist_pct is not None else None,
         "hist_sessions": int(snapshot.get("hist_sessions") or 0),
+        "range_score": round(range_score, 1),
+        "volume_score": round(volume_score, 1),
+        "wave_score": round(wave_score, 1),
+        "exec_score": round(exec_score, 1),
+        "range_weight": RANGE_WEIGHT,
+        "volume_weight": VOLUME_WEIGHT,
+        "wave_weight": WAVE_WEIGHT,
+        "exec_weight": EXEC_WEIGHT,
+        "reward_ratio": reward,
+        "change_pct": None if change_pct is None else round(change_pct, 2),
+        "net_inflow": None if net_inflow is None else round(net_inflow, 2),
+        "inflow_rank": round(inflow_rank, 2),
+        "ema10": None if ema10 is None else round(ema10, 4),
+        "ema20": None if ema20 is None else round(ema20, 4),
+        "ema_aligned": ema_aligned,
+        "extended": stretched,
         "shariah_status": status,
         "shariah_label": shariah_label(symbol),
     }
@@ -287,8 +341,24 @@ def scan_intraday_scalps(
             continue
         seen.add(scored["symbol"])
         rows.append(scored)
-    rows.sort(key=lambda row: (row["hist_vol_pct"] or -1.0, row["range_pct"], row["score"]), reverse=True)
-    payload["data"] = rows[:SCAN_LIMIT]
+    rows.sort(
+        key=lambda row: (
+            row.get("inflow_rank") or 0.0,
+            row.get("net_inflow") or 0.0,
+            row.get("change_pct") or 0.0,
+            row["hist_vol_pct"] or -1.0,
+            row["score"],
+        ),
+        reverse=True,
+    )
+    picked = rows[:SCAN_LIMIT]
+    seen_picked = {row["symbol"] for row in picked}
+    for row in rows[SCAN_LIMIT:]:
+        gain = row.get("change_pct")
+        if gain is not None and gain >= GAIN_CAUTION and row["symbol"] not in seen_picked:
+            picked.append(row)
+            seen_picked.add(row["symbol"])
+    payload["data"] = picked
     payload["count"] = len(payload["data"])
     payload["hint"] = OPEN_HINT
     return payload
@@ -369,6 +439,67 @@ def _unit(value: float, low: float, high: float) -> float:
     if high <= low:
         return 0.0
     return max(0.0, min(100.0, (value - low) / (high - low) * 100.0))
+
+
+def _number(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number:
+        return None
+    return number
+
+
+def _ema_pair(closes: Any, price: float) -> tuple[float | None, float | None]:
+    series: list[float] = []
+    if isinstance(closes, list):
+        for item in closes:
+            value = _positive(item)
+            if value is not None:
+                series.append(value)
+    if not series or series[-1] != price:
+        series.append(price)
+    return _ema_last(series, EMA_FAST), _ema_last(series, EMA_SLOW)
+
+
+def _ema_last(closes: list[float], period: int) -> float | None:
+    if len(closes) < period or period < 1:
+        return None
+    prev = sum(closes[:period]) / period
+    weight = 2 / (period + 1)
+    for close in closes[period:]:
+        prev = close * weight + prev * (1 - weight)
+    return prev
+
+
+def _extended(
+    price: float,
+    ema10: float | None,
+    ema20: float | None,
+    change_pct: float | None,
+    reward: float | None,
+    stage: str,
+) -> bool:
+    if stage == "stretched":
+        return True
+    if change_pct is not None and change_pct >= GAIN_CAUTION:
+        return True
+    if reward is not None and reward < RR_FLOOR:
+        return True
+    if ema10 is not None and ema10 > 0 and (price - ema10) / ema10 >= EXT_EMA10:
+        return True
+    if ema20 is not None and ema20 > 0 and (price - ema20) / ema20 >= EXT_EMA20:
+        return True
+    return False
+
+
+def _inflow_rank(net_inflow: float | None, rvol: float, ema_aligned: bool, volume_score: float) -> float:
+    inflow = max(0.0, net_inflow or 0.0)
+    inflow_score = 0.0 if inflow <= 0 else min(100.0, math.log10(inflow + 1.0) * 12.5)
+    trend = 100.0 if ema_aligned else 35.0
+    volume = min(100.0, max(0.0, rvol) / 2.2 * 100.0)
+    return inflow_score * 0.50 + min(100.0, rvol * 40.0) * 0.20 + trend * 0.20 + max(volume, volume_score) * 0.10
 
 
 def _positive(value: Any) -> float | None:

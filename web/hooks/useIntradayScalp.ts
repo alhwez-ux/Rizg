@@ -15,9 +15,12 @@ export function useIntradayScalp() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const alive = useRef(true);
+  const inflight = useRef(false);
   const { isConnected } = useConnectionGuard();
 
   const refresh = useCallback(async (force = false) => {
+    if (inflight.current) return;
+    inflight.current = true;
     try {
       const next = await fetchIntradayScalps();
       if (!alive.current) return;
@@ -27,6 +30,7 @@ export function useIntradayScalp() {
       if (!alive.current) return;
       setError(err instanceof Error ? err.message : "تعذر جلب أسهم المضاربة");
     } finally {
+      inflight.current = false;
       if (alive.current) setLoading(false);
     }
   }, []);

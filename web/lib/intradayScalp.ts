@@ -1,8 +1,8 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, HEAVY_API_TIMEOUT_MS } from "@/lib/api";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol } from "@/lib/shariah";
 
-const READ_TIMEOUT_MS = 20_000;
+const READ_TIMEOUT_MS = HEAVY_API_TIMEOUT_MS;
 
 export interface IntradayScalpRow {
   symbol: string;
@@ -23,8 +23,26 @@ export interface IntradayScalpRow {
   /** Median daily high-low range % over prior sessions; excludes today's ticks. */
   histVolPct?: number | null;
   histSessions?: number;
+  rangeScore?: number | null;
+  volumeScore?: number | null;
+  waveScore?: number | null;
+  execScore?: number | null;
+  rangeWeight?: number;
+  volumeWeight?: number;
+  waveWeight?: number;
+  execWeight?: number;
+  rewardRatio?: number | null;
+  changePct?: number | null;
+  netInflow?: number | null;
+  inflowRank?: number | null;
+  ema10?: number | null;
+  ema20?: number | null;
+  emaAligned?: boolean;
+  extended?: boolean;
   shariahStatus: string | null;
 }
+
+export type ScalpSortMode = "score" | "inflow";
 
 export interface IntradayScalpResponse {
   success: boolean;
@@ -82,6 +100,41 @@ export function orderScalpByRange(rows: readonly IntradayScalpRow[]): IntradaySc
     (left, right) =>
       (right.histVolPct ?? -1) - (left.histVolPct ?? -1) ||
       right.rangePct - left.rangePct ||
+      right.score - left.score ||
+      left.symbol.localeCompare(right.symbol),
+  );
+}
+
+export function scalpInflowRank(row: IntradayScalpRow): number {
+  if (row.inflowRank != null && Number.isFinite(row.inflowRank)) return row.inflowRank;
+  const inflow = Math.max(0, row.netInflow ?? 0);
+  const inflowScore = inflow <= 0 ? 0 : Math.min(100, Math.log10(inflow + 1) * 12.5);
+  const trend = row.emaAligned ? 100 : 35;
+  const volume = Math.min(100, Math.max(0, row.rvol) * 40);
+  return inflowScore * 0.5 + volume * 0.2 + trend * 0.2 + Math.min(100, Math.max(0, row.rvol) / 2.2 * 100) * 0.1;
+}
+
+export function scalpIsExtended(row: IntradayScalpRow): boolean {
+  if (row.extended) return true;
+  if (row.stage === "stretched") return true;
+  if (row.changePct != null && row.changePct >= 3.5) return true;
+  const rr = scalpRewardRatio(row.entry, row.target, row.stop, row.rewardRatio);
+  if (rr != null && rr < 1.2) return true;
+  if (row.ema10 != null && row.ema10 > 0 && (row.lastPrice - row.ema10) / row.ema10 >= 0.05) return true;
+  if (row.ema20 != null && row.ema20 > 0 && (row.lastPrice - row.ema20) / row.ema20 >= 0.08) return true;
+  return false;
+}
+
+export function orderScalpRows(rows: readonly IntradayScalpRow[], mode: ScalpSortMode): IntradayScalpRow[] {
+  if (mode === "score") {
+    return [...rows].sort((left, right) => right.score - left.score || (right.histVolPct ?? -1) - (left.histVolPct ?? -1) || left.symbol.localeCompare(right.symbol));
+  }
+  return [...rows].sort(
+    (left, right) =>
+      scalpInflowRank(right) - scalpInflowRank(left) ||
+      (right.netInflow ?? -1) - (left.netInflow ?? -1) ||
+      right.rvol - left.rvol ||
+      Number(right.emaAligned) - Number(left.emaAligned) ||
       right.score - left.score ||
       left.symbol.localeCompare(right.symbol),
   );
@@ -175,8 +228,56 @@ function parseRow(raw: unknown): IntradayScalpRow | null {
     stop,
     histVolPct: (toFiniteNumber(row.hist_vol_pct) ?? 0) > 0 ? toFiniteNumber(row.hist_vol_pct) : null,
     histSessions: Math.max(0, Math.round(toFiniteNumber(row.hist_sessions) ?? 0)),
+    rangeScore: toFiniteNumber(row.range_score),
+    volumeScore: toFiniteNumber(row.volume_score),
+    waveScore: toFiniteNumber(row.wave_score),
+    execScore: toFiniteNumber(row.exec_score),
+    rangeWeight: toFiniteNumber(row.range_weight) ?? 0.35,
+    volumeWeight: toFiniteNumber(row.volume_weight) ?? 0.3,
+    waveWeight: toFiniteNumber(row.wave_weight) ?? 0.2,
+    execWeight: toFiniteNumber(row.exec_weight) ?? 0.15,
+    rewardRatio: scalpRewardRatio(entry, target, stop, toFiniteNumber(row.reward_ratio)),
+    changePct: toFiniteNumber(row.change_pct),
+    netInflow: toFiniteNumber(row.net_inflow),
+    inflowRank: toFiniteNumber(row.inflow_rank),
+    ema10: toFiniteNumber(row.ema10),
+    ema20: toFiniteNumber(row.ema20),
+    emaAligned: row.ema_aligned === true,
+    extended: row.extended === true,
     shariahStatus: status,
   };
+}
+
+export function scalpRewardRatio(entry: number, target: number, stop: number, published?: number | null): number | null {
+  if (published != null && Number.isFinite(published) && published > 0) return Math.round(published * 100) / 100;
+  const risk = entry - stop;
+  if (!(risk > 0) || !(target > entry)) return null;
+  return Math.round(((target - entry) / risk) * 100) / 100;
+}
+
+export function scalpScoreTooltip(row: IntradayScalpRow): string {
+  const waveWeight = row.waveWeight ?? 0.2;
+  const volumeWeight = row.volumeWeight ?? 0.3;
+  const execWeight = row.execWeight ?? 0.15;
+  const rangeWeight = row.rangeWeight ?? 0.35;
+  const momentum = Math.round(waveWeight * 100);
+  const liquidity = Math.round((volumeWeight + execWeight) * 100);
+  const range = Math.round(rangeWeight * 100);
+  const liveRr = scalpRewardRatio(row.entry, row.target, row.stop);
+  const rr = liveRr != null ? liveRr.toFixed(2) : row.rewardRatio != null ? row.rewardRatio.toFixed(2) : "—";
+  const rvol = Number.isFinite(row.rvol) ? `${row.rvol.toFixed(2)}×` : "—";
+  const wave = Number.isFinite(row.waveCount) ? String(row.waveCount) : "—";
+  const span = Number.isFinite(row.rangePct) ? `${row.rangePct.toFixed(2)}%` : "—";
+  const momentumPart = row.waveScore != null ? ` · ${Math.round(row.waveScore)}` : "";
+  const liquidityScore =
+    row.volumeScore != null && row.execScore != null && volumeWeight + execWeight > 0
+      ? Math.round((row.volumeScore * volumeWeight + row.execScore * execWeight) / (volumeWeight + execWeight))
+      : row.volumeScore != null
+        ? Math.round(row.volumeScore)
+        : null;
+  const liquidityPart = liquidityScore != null ? ` · ${liquidityScore}` : "";
+  const rangePart = row.rangeScore != null ? ` · ${Math.round(row.rangeScore)}` : "";
+  return `الزخم ${momentum}٪${momentumPart} · موجات ${wave} · RVOL/السيولة ${liquidity}٪${liquidityPart} · ${rvol} · التذبذب/المدى ${range}٪${rangePart} · ${span} · R:R ${rr}`;
 }
 
 function stageLabel(stage: IntradayScalpRow["stage"]): string {
