@@ -74,7 +74,7 @@ function readyAlert(row: StructureRow, now: Date): MarketAlert {
 }
 
 type Source = "fvg" | "bos" | "amd";
-type SortColumn = "company" | "agreement" | "price";
+type SortColumn = "company" | "agreement" | "direction" | "price";
 type Sort = { column: SortColumn; dir: "asc" | "desc" };
 
 const AGREEMENT_TONE = ["", "border-zinc-600 text-zinc-300", "border-amber-500/50 text-amber-200", "border-emerald-500/60 text-emerald-200"];
@@ -239,11 +239,20 @@ function missingConditions(row: StructureRow): string[] {
   return missing;
 }
 
+/** صاعد مع BOS أولاً، ثم صاعد بانتظار BOS، ثم بلا اتجاه، ثم هابط. */
+function directionRank(row: StructureRow): number {
+  if (row.bos?.direction === "bullish") return 3;
+  if (row.bullish) return 2;
+  if (row.bos?.direction === "bearish") return 0;
+  return 1;
+}
+
 function compareRows(a: StructureRow, b: StructureRow, sort: Sort | null): number {
   if (!sort) return b.count - a.count || Number(b.ready) - Number(a.ready) || a.symbol.localeCompare(b.symbol);
   const sign = sort.dir === "asc" ? 1 : -1;
   if (sort.column === "company") return sign * a.symbol.localeCompare(b.symbol);
   if (sort.column === "agreement") return sign * (a.count - b.count) || a.symbol.localeCompare(b.symbol);
+  if (sort.column === "direction") return sign * (directionRank(a) - directionRank(b)) || a.symbol.localeCompare(b.symbol);
   return sign * (a.price - b.price);
 }
 
@@ -379,9 +388,8 @@ export function StructureRadarCard({
     [allRows, chip, sort],
   );
   const safeRows = filtered.filter((row) => row.ready);
-  const watchRows = filtered
-    .filter((row) => !row.ready)
-    .sort((a, b) => Number(b.bullish) - Number(a.bullish));
+  const watchRows = filtered.filter((row) => !row.ready);
+  if (!sort) watchRows.sort((a, b) => Number(b.bullish) - Number(a.bullish));
   const probeGate = useMemo(() => {
     if (!/^\d{4}$/.test(rv3Symbol)) return null;
     const quote = liveStockQuote(feed.stocks, rv3Symbol);
@@ -453,7 +461,7 @@ export function StructureRadarCard({
             <tr>
               {header("company", "الشركة / الرمز")}
               {header("agreement", "التوافق")}
-              <th className="px-2 py-2 font-semibold">الاتجاه</th>
+              {header("direction", "الاتجاه")}
               {header("price", "الحالي / منطقة الدخول")}
               <th className="px-2 py-2 font-semibold">الوقف / الهدف 1</th>
             </tr>
