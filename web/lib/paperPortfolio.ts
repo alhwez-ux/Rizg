@@ -121,6 +121,88 @@ function mergeHoldings(book: PaperBook, added: PaperPosition[]): PaperBook {
   return { ...book, positions };
 }
 
+export function averageCost(item: PaperPosition): number {
+  return item.qty > 0 ? positionCost(item) / item.qty : item.entryPrice;
+}
+
+export interface HoldingPlan {
+  avg: number;
+  toStopPct: number | null;
+  toSellPct: number | null;
+  rr: number | null;
+  stopWarn: boolean;
+  sellWarn: boolean;
+}
+
+/** Distance to the planned stop/sell and reward-to-risk from the stored cost basis. */
+export function holdingPlan(item: PaperPosition, price: number): HoldingPlan {
+  const avg = averageCost(item);
+  const stop = item.stopPrice != null && item.stopPrice > 0 ? item.stopPrice : null;
+  const sell = item.targetPrice != null && item.targetPrice > 0 ? item.targetPrice : null;
+  const toStopPct = stop != null && price > 0 ? roundRiyal(((price - stop) / price) * 100) : null;
+  const toSellPct = sell != null && price > 0 ? roundRiyal(((sell - price) / price) * 100) : null;
+  const risk = stop != null ? avg - stop : 0;
+  const reward = sell != null ? sell - avg : 0;
+  const rr = risk > 0 && reward > 0 ? roundRiyal(reward / risk) : null;
+  return {
+    avg,
+    toStopPct,
+    toSellPct,
+    rr,
+    stopWarn: stop != null && price > 0 && stop + 1e-9 >= price,
+    sellWarn: sell != null && sell <= avg + 1e-9,
+  };
+}
+
+/** Rewrite the average cost and keep quantity. Cost basis stays qty × average. */
+export function setPositionAverage(
+  book: PaperBook,
+  id: string,
+  average: number,
+): { book: PaperBook; status: "ok" | "cash" | "skip" } {
+  const position = book.positions.find((item) => item.id === id);
+  if (!position || !Number.isFinite(average) || !(average > 0) || !(position.qty > 0)) return { book, status: "skip" };
+  const costBasis = roundRiyal(average * position.qty);
+  if (Math.abs(costBasis - positionCost(position)) < 0.005 && Math.abs(average - position.entryPrice) < 0.00005) {
+    return { book, status: "skip" };
+  }
+  if (costBasis - positionCost(position) > availableCash(book) + 1e-9) return { book, status: "cash" };
+  return {
+    book: {
+      ...book,
+      positions: book.positions.map((item) => (item.id === id ? { ...item, costBasis, entryPrice: average } : item)),
+    },
+    status: "ok",
+  };
+}
+
+/** Persist the planned sell and stop on the open holding. Null clears that level. */
+export function setPositionLevels(
+  book: PaperBook,
+  id: string,
+  levels: { targetPrice?: number | null; stopPrice?: number | null },
+): PaperBook {
+  const position = book.positions.find((item) => item.id === id);
+  if (!position) return book;
+  const nextTarget =
+    levels.targetPrice === undefined
+      ? position.targetPrice
+      : levels.targetPrice != null && levels.targetPrice > 0
+        ? levels.targetPrice
+        : undefined;
+  const nextStop =
+    levels.stopPrice === undefined
+      ? position.stopPrice
+      : levels.stopPrice != null && levels.stopPrice > 0
+        ? levels.stopPrice
+        : undefined;
+  if (nextTarget === position.targetPrice && nextStop === position.stopPrice) return book;
+  return {
+    ...book,
+    positions: book.positions.map((item) => (item.id === id ? { ...item, targetPrice: nextTarget, stopPrice: nextStop } : item)),
+  };
+}
+
 /** Set the share count directly at the same average cost. Zero or less removes the holding. */
 export function setPositionQty(book: PaperBook, id: string, qty: number): { book: PaperBook; status: "ok" | "removed" | "cash" | "skip" } {
   const position = book.positions.find((item) => item.id === id);

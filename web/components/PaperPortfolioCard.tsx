@@ -19,6 +19,7 @@ import { followedGuidance, GUIDANCE_SAFE_ENTRY, type GuidanceReading } from "@/l
 import { fetchLiveRadar } from "@/lib/liveRadar";
 import {
   anotherLot,
+  averageCost,
   buyExactShares,
   fillExactShares,
   applyAdvisorBuys,
@@ -28,9 +29,12 @@ import {
   availableCash,
   CATALOGUE_SOURCE,
   CLOSE_SOURCE,
+  holdingPlan,
   removeClosedTrade,
   removePosition,
   positionCost,
+  setPositionAverage,
+  setPositionLevels,
   setPositionQty,
   DEFAULT_CAPITAL,
   emptyBook,
@@ -836,6 +840,54 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     setNote(ar.portfolioSoldOk);
   };
 
+  const commitQty = (id: string, name: string, raw: string) => {
+    const typedRaw = latinDigits(raw).replace(/[,\s]/g, "");
+    const typed = typedRaw === "" ? Number.NaN : Number(typedRaw);
+    if (!Number.isFinite(typed) || typed < 0 || Math.floor(typed) !== typed) {
+      setNote(ar.portfolioEditBad);
+      return;
+    }
+    if (typed < 1 && !window.confirm(`حذف ${name} من المحفظة؟`)) return;
+    const preview = setPositionQty(book, id, typed);
+    if (preview.status === "cash") {
+      setNote("النقد المتاح لا يكفي لزيادة الكمية.");
+      return;
+    }
+    if (preview.status === "skip") return;
+    setBook((current) => setPositionQty(current, id, typed).book);
+    setNote(preview.status === "removed" ? `حُذف ${name} من المحفظة.` : `عُدّلت كمية ${name} إلى ${Math.floor(typed)} سهم بنفس متوسط التكلفة.`);
+  };
+
+  const commitAverage = (id: string, raw: string) => {
+    const typedRaw = latinDigits(raw).replace(/[,\s]/g, "").replace(/٫/g, ".");
+    const typed = typedRaw === "" ? Number.NaN : Number(typedRaw);
+    if (!Number.isFinite(typed) || !(typed > 0)) {
+      setNote(ar.portfolioEditBad);
+      return;
+    }
+    const preview = setPositionAverage(book, id, typed);
+    if (preview.status === "cash") {
+      setNote(ar.portfolioAvgCash);
+      return;
+    }
+    if (preview.status === "skip") return;
+    setBook((current) => setPositionAverage(current, id, typed).book);
+  };
+
+  const commitLevel = (id: string, field: "targetPrice" | "stopPrice", raw: string) => {
+    const typedRaw = latinDigits(raw).replace(/[,\s]/g, "").replace(/٫/g, ".");
+    if (typedRaw === "") {
+      setBook((current) => setPositionLevels(current, id, { [field]: null }));
+      return;
+    }
+    const typed = Number(typedRaw);
+    if (!Number.isFinite(typed) || !(typed > 0)) {
+      setNote(ar.portfolioEditBad);
+      return;
+    }
+    setBook((current) => setPositionLevels(current, id, { [field]: typed }));
+  };
+
   const editShares = (id: string, name: string) => {
     const raw = latinDigits(sellDraft[id] ?? "").replace(/[,\s]/g, "");
     const typed = raw === "" ? Number.NaN : Number(raw);
@@ -1314,16 +1366,18 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                     {book.positions.map((item) => {
                       const view = positionView(item, marks);
                       const allIn = buyAmountWithCommission(positionCost(item), feeRate, feeVat);
+                      const plan = holdingPlan(item, view.price);
+                      const name = shortCompanyName(item.name);
                       return (
                         <tr key={item.id} className="odd:bg-zinc-900/40">
                           <td>
                             <p className="break-words text-[11px] font-bold leading-tight text-zinc-50">
-                              {shortCompanyName(item.name)}
+                              {name}
                               <LossFlag symbol={item.symbol} />
                             </p>
                             <p className="break-words text-[9px] leading-tight text-zinc-500">{item.source}</p>
                           </td>
-                          <td dir="ltr" className="font-mono text-[11px] text-zinc-300">
+                          <td dir="ltr" className="font-mono tabular-nums text-[11px] text-zinc-300">
                             {item.symbol}
                           </td>
                           <td>
@@ -1332,46 +1386,82 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                               {reports[item.symbol] ? null : <span className="text-[11px] text-zinc-600">—</span>}
                             </div>
                           </td>
-                          <td dir="ltr" className="font-mono text-[11px] font-bold text-zinc-100">
-                            {money(item.entryPrice)}
+                          <td>
+                            <EditableCell
+                              value={averageCost(item)}
+                              display={money(averageCost(item))}
+                              ariaLabel={`${ar.portfolioBuyPrice} ${name}`}
+                              onCommit={(raw) => commitAverage(item.id, raw)}
+                            />
                           </td>
-                          <td className="text-[11px] font-bold text-zinc-100">
-                            <span dir="ltr" className="font-mono">
-                              {item.qty}
-                            </span>
+                          <td>
+                            <EditableCell
+                              value={item.qty}
+                              display={String(item.qty)}
+                              ariaLabel={`${ar.portfolioShares} ${name}`}
+                              onCommit={(raw) => commitQty(item.id, name, raw)}
+                            />
                             {item.sellQty != null ? (
                               <p className="text-[9px] font-normal leading-tight text-zinc-500">
                                 {ar.portfolioSellQty} {item.sellQty}
                               </p>
                             ) : null}
                           </td>
-                          <td dir="ltr" className="font-mono text-[11px] font-bold text-amber-100">
+                          <td dir="ltr" className="font-mono tabular-nums text-[11px] font-bold text-amber-100">
                             {money(allIn)}
                           </td>
-                          <td dir="ltr" className="font-mono text-[11px] font-bold text-zinc-100">
+                          <td dir="ltr" className="font-mono tabular-nums text-[11px] font-bold text-zinc-100">
                             {money(view.price)}
                             <StaleSnapshotBadge symbol={item.symbol} />
                           </td>
-                          <td dir="ltr" className={`font-mono text-[11px] font-bold ${pnlTone(view.pnlPct)}`}>
+                          <td dir="ltr" className={`font-mono tabular-nums text-[11px] font-bold ${pnlTone(view.pnlPct)}`}>
                             {view.pnlPct == null ? "—" : `${money(view.pnlPct)}%`}
                           </td>
-                          <td dir="ltr" className={`font-mono text-[11px] font-bold ${pnlTone(view.pnl)}`}>
+                          <td dir="ltr" className={`font-mono tabular-nums text-[11px] font-bold ${pnlTone(view.pnl)}`}>
                             {money(view.pnl)}
                           </td>
                           <td>
-                            <LevelCell value={item.targetPrice} hot={item.targetPrice != null && view.price >= item.targetPrice} hit={ar.portfolioHitTarget} up />
+                            <EditableCell
+                              value={item.targetPrice ?? null}
+                              display={item.targetPrice == null ? "—" : money(item.targetPrice)}
+                              ariaLabel={`${ar.portfolioTarget} ${name}`}
+                              tone={item.targetPrice == null ? undefined : "pnl-up"}
+                              onCommit={(raw) => commitLevel(item.id, "targetPrice", raw)}
+                            />
+                            <PlanMeta
+                              distance={plan.toSellPct}
+                              distanceLabel={ar.portfolioToSell}
+                              rr={plan.rr}
+                              hot={item.targetPrice != null && view.price >= item.targetPrice}
+                              hit={ar.portfolioHitTarget}
+                              warn={plan.sellWarn ? ar.portfolioSellWarn : null}
+                              up
+                            />
                           </td>
                           <td>
-                            <LevelCell value={item.stopPrice} hot={item.stopPrice != null && view.price <= item.stopPrice} hit={ar.portfolioHitStop} />
+                            <EditableCell
+                              value={item.stopPrice ?? null}
+                              display={item.stopPrice == null ? "—" : money(item.stopPrice)}
+                              ariaLabel={`${ar.portfolioStrict} ${name}`}
+                              tone={item.stopPrice == null ? undefined : "pnl-down"}
+                              onCommit={(raw) => commitLevel(item.id, "stopPrice", raw)}
+                            />
+                            <PlanMeta
+                              distance={plan.toStopPct}
+                              distanceLabel={ar.portfolioToStop}
+                              hot={item.stopPrice != null && view.price <= item.stopPrice}
+                              hit={ar.portfolioHitStop}
+                              warn={plan.stopWarn ? ar.portfolioStopWarn : null}
+                            />
                           </td>
                           <td>
                             <TradeActions
-                              name={shortCompanyName(item.name)}
+                              name={name}
                               draft={sellDraft[item.id] ?? ""}
                               onDraft={(next) => setSellDraft((current) => ({ ...current, [item.id]: next }))}
                               onSell={() => sellNow(item.id, view.price)}
                               onDelete={() => setBook((current) => removePosition(current, item.id))}
-                              onEdit={() => editShares(item.id, shortCompanyName(item.name))}
+                              onEdit={() => editShares(item.id, name)}
                             />
                           </td>
                         </tr>
@@ -1384,11 +1474,13 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                 {book.positions.map((item) => {
                   const view = positionView(item, marks);
                   const allIn = buyAmountWithCommission(positionCost(item), feeRate, feeVat);
+                  const plan = holdingPlan(item, view.price);
+                  const name = shortCompanyName(item.name);
                   return (
                     <li key={item.id} className="min-w-0 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950">
                       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 border-b border-zinc-800 px-1.5 py-1">
                         <p className="min-w-0 break-words text-[13px] font-bold leading-4 text-zinc-50">
-                          {shortCompanyName(item.name)}
+                          {name}
                           <LossFlag symbol={item.symbol} />
                         </p>
                         <span dir="ltr" className="font-mono text-[11px] text-zinc-400">
@@ -1398,25 +1490,52 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                         <StaleSnapshotBadge symbol={item.symbol} />
                       </div>
                       <div className="grid grid-cols-2 gap-px bg-zinc-800">
-                        <HoldingCell label={ar.portfolioBuyPrice} value={money(item.entryPrice)} />
-                        <HoldingCell label={ar.portfolioShares} value={String(item.qty)} detail={item.sellQty != null ? `${ar.portfolioSellQty} ${item.sellQty}` : undefined} />
+                        <EditableHoldingCell
+                          label={ar.portfolioBuyPrice}
+                          value={averageCost(item)}
+                          display={money(averageCost(item))}
+                          onCommit={(raw) => commitAverage(item.id, raw)}
+                        />
+                        <EditableHoldingCell
+                          label={ar.portfolioShares}
+                          value={item.qty}
+                          display={String(item.qty)}
+                          detail={item.sellQty != null ? `${ar.portfolioSellQty} ${item.sellQty}` : undefined}
+                          onCommit={(raw) => commitQty(item.id, name, raw)}
+                        />
                         <HoldingCell label={ar.portfolioBuyWithFee} value={money(allIn)} />
                         <HoldingCell label={ar.portfolioPnlPct} value={view.pnlPct == null ? "—" : `${money(view.pnlPct)}%`} tone={pnlTone(view.pnlPct)} />
                         <HoldingCell label={ar.portfolioPnlAmount} value={money(view.pnl)} tone={pnlTone(view.pnl)} />
                         <HoldingCell label={ar.portfolioNow} value={money(view.price)} />
-                        <HoldingCell label={ar.portfolioTarget} value={item.targetPrice == null ? "—" : money(item.targetPrice)} tone={item.targetPrice == null ? undefined : "pnl-up"} />
-                        <HoldingCell label={ar.portfolioStrict} value={item.stopPrice == null ? "—" : money(item.stopPrice)} tone={item.stopPrice == null ? undefined : "pnl-down"} />
+                        <EditableHoldingCell
+                          label={ar.portfolioTarget}
+                          value={item.targetPrice ?? null}
+                          display={item.targetPrice == null ? "—" : money(item.targetPrice)}
+                          tone={item.targetPrice == null ? undefined : "pnl-up"}
+                          detail={planLine(plan.toSellPct, ar.portfolioToSell, plan.rr)}
+                          warn={plan.sellWarn ? ar.portfolioSellWarn : undefined}
+                          onCommit={(raw) => commitLevel(item.id, "targetPrice", raw)}
+                        />
+                        <EditableHoldingCell
+                          label={ar.portfolioStrict}
+                          value={item.stopPrice ?? null}
+                          display={item.stopPrice == null ? "—" : money(item.stopPrice)}
+                          tone={item.stopPrice == null ? undefined : "pnl-down"}
+                          detail={plan.toStopPct == null ? undefined : `${ar.portfolioToStop} ${money(plan.toStopPct)}%`}
+                          warn={plan.stopWarn ? ar.portfolioStopWarn : undefined}
+                          onCommit={(raw) => commitLevel(item.id, "stopPrice", raw)}
+                        />
                         <HoldingCell label={ar.portfolioSource} value={item.source} numeric={false} wide />
                       </div>
                       <div className="border-t border-zinc-800 px-1 py-1">
                         <TradeActions
                           row
-                          name={shortCompanyName(item.name)}
+                          name={name}
                           draft={sellDraft[item.id] ?? ""}
                           onDraft={(next) => setSellDraft((current) => ({ ...current, [item.id]: next }))}
                           onSell={() => sellNow(item.id, view.price)}
                           onDelete={() => setBook((current) => removePosition(current, item.id))}
-                          onEdit={() => editShares(item.id, shortCompanyName(item.name))}
+                          onEdit={() => editShares(item.id, name)}
                         />
                       </div>
                     </li>
@@ -1783,6 +1902,156 @@ function readCommissionPercent(raw: string): number {
   return value / 100;
 }
 
+function planLine(distance: number | null, label: string, rr: number | null): string | undefined {
+  const bits = [
+    distance == null ? null : `${label} ${money(distance)}%`,
+    rr == null ? null : `${ar.portfolioRr} ${money(rr)}`,
+  ].filter(Boolean);
+  return bits.length ? bits.join(" · ") : undefined;
+}
+
+function parseDraftNumber(raw: string): string {
+  return latinDigits(raw).trim();
+}
+
+function EditableCell({
+  value,
+  display,
+  ariaLabel,
+  tone,
+  onCommit,
+}: {
+  value: number | null;
+  display: string;
+  ariaLabel: string;
+  tone?: string;
+  onCommit: (raw: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const skipBlur = useRef(false);
+  const skipStart = useRef(false);
+  const start = () => {
+    if (skipStart.current) {
+      skipStart.current = false;
+      return;
+    }
+    setDraft(value == null ? "" : String(value));
+    setEditing(true);
+  };
+  const finish = (save: boolean) => {
+    skipStart.current = true;
+    setEditing(false);
+    if (save) onCommit(parseDraftNumber(draft));
+  };
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        data-portfolio-edit
+        aria-label={ariaLabel}
+        onClick={start}
+        onFocus={start}
+        className={`w-full min-w-0 bg-transparent font-mono tabular-nums text-[11px] font-bold ${tone ?? "text-zinc-100"}`}
+      >
+        {display}
+      </button>
+    );
+  }
+  return (
+    <input
+      autoFocus
+      data-portfolio-edit
+      value={draft}
+      aria-label={ariaLabel}
+      inputMode="decimal"
+      dir="ltr"
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        if (skipBlur.current) {
+          skipBlur.current = false;
+          return;
+        }
+        finish(true);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          (event.currentTarget as HTMLInputElement).blur();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          skipBlur.current = true;
+          finish(false);
+        }
+      }}
+      className="w-full min-w-0 rounded border border-sky-600 bg-zinc-950 px-0.5 py-0.5 text-center font-mono tabular-nums text-[11px] font-bold text-zinc-100"
+    />
+  );
+}
+
+function EditableHoldingCell({
+  label,
+  value,
+  display,
+  detail,
+  warn,
+  tone,
+  onCommit,
+}: {
+  label: string;
+  value: number | null;
+  display: string;
+  detail?: string;
+  warn?: string;
+  tone?: string;
+  onCommit: (raw: string) => void;
+}) {
+  return (
+    <div data-holding-cell>
+      <p className="text-[9px] leading-3 text-zinc-500">{label}</p>
+      <EditableCell value={value} display={display} ariaLabel={label} tone={tone} onCommit={onCommit} />
+      {detail ? <p className="font-mono tabular-nums text-[9px] leading-3 text-zinc-500">{detail}</p> : null}
+      {warn ? <p className="text-[9px] leading-3 text-amber-300">{warn}</p> : null}
+    </div>
+  );
+}
+
+function PlanMeta({
+  distance,
+  distanceLabel,
+  rr,
+  hot,
+  hit,
+  warn,
+  up = false,
+}: {
+  distance: number | null;
+  distanceLabel: string;
+  rr?: number | null;
+  hot: boolean;
+  hit: string;
+  warn: string | null;
+  up?: boolean;
+}) {
+  const color = up ? "pnl-up" : "pnl-down";
+  return (
+    <div className="text-center">
+      {distance != null ? (
+        <p dir="ltr" className="font-mono tabular-nums text-[9px] leading-3 text-zinc-500">
+          {distanceLabel} {money(distance)}%
+        </p>
+      ) : null}
+      {rr != null ? (
+        <p dir="ltr" className="font-mono tabular-nums text-[9px] leading-3 text-zinc-400">
+          {ar.portfolioRr} {money(rr)}
+        </p>
+      ) : null}
+      {hot ? <span className={`block text-[9px] leading-3 ${color}`}>{hit}</span> : null}
+      {warn ? <p className="text-[9px] leading-3 text-amber-300">{warn}</p> : null}
+    </div>
+  );
+}
+
 function HoldingCell({
   label,
   value,
@@ -1801,23 +2070,10 @@ function HoldingCell({
   return (
     <div data-holding-cell className={wide ? "col-span-2" : undefined}>
       <p className="text-[9px] leading-3 text-zinc-500">{label}</p>
-      <p dir={numeric ? "ltr" : undefined} className={`break-words text-[12px] font-bold leading-4 ${numeric ? "font-mono" : ""} ${tone ?? "text-zinc-100"}`}>
+      <p dir={numeric ? "ltr" : undefined} className={`break-words text-[12px] font-bold leading-4 ${numeric ? "font-mono tabular-nums" : ""} ${tone ?? "text-zinc-100"}`}>
         {value}
       </p>
       {detail ? <p className="text-[9px] leading-3 text-zinc-500">{detail}</p> : null}
-    </div>
-  );
-}
-
-function LevelCell({ value, hot, hit, up = false }: { value?: number; hot: boolean; hit: string; up?: boolean }) {
-  if (value == null) return <div className="text-center text-[11px] text-zinc-600">—</div>;
-  const color = up ? "pnl-up" : "pnl-down";
-  return (
-    <div className="text-center">
-      <span dir="ltr" className={`font-mono text-[11px] font-bold ${color}`}>
-        {money(value)}
-      </span>
-      {hot ? <span className={`block text-[9px] leading-3 ${color}`}>{hit}</span> : null}
     </div>
   );
 }
