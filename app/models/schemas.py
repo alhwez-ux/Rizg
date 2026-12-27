@@ -679,6 +679,14 @@ class OpeningBreakoutResponse(BaseModel):
     data: list[OpeningBreakoutRow] = Field(default_factory=list)
 
 
+class WeeklyGiftCheck(BaseModel):
+    id: str
+    label: str
+    met: bool = False
+    text: str = ""
+    tooltip: str = ""
+
+
 class WeeklyGiftPick(BaseModel):
     symbol: str
     name: str
@@ -695,6 +703,12 @@ class WeeklyGiftPick(BaseModel):
     rebound_met: bool = False
     breakout_met: bool = False
     qualified: bool = False
+    consensus_met: int = 0
+    consensus_total: int = 6
+    consensus_label: str = ""
+    checks: list[WeeklyGiftCheck] = Field(default_factory=list)
+    ichimoku_source: str = ""
+    rsi: float | None = None
     shariah_status: str | None = None
     shariah_label: str = ""
 
@@ -710,8 +724,11 @@ class WeeklyGiftResponse(BaseModel):
     message: str = ""
     disclaimer: str = ""
     scanned_at: str
+    consensus_min: int = 4
+    consensus_total: int = 6
     picks: list[WeeklyGiftPick] = Field(default_factory=list)
     pick: WeeklyGiftPick | None = None
+    watch: WeeklyGiftPick | None = None
 
 
 class AnalystPickRow(BaseModel):

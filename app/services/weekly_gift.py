@@ -1,9 +1,9 @@
 """Post-close pick for the next TASI session.
 
 The reference is the latest completed Sunday–Thursday close (15:30 Asia/Riyadh).
-Names that clear accumulation, a higher low, and a held breakout are all returned,
-ranked, up to a small cap. When none clear every pillar, the single highest-scoring
-permissible name is still published with the missed pillar marked.
+Each eligible name is scored across six existing engines. A pick is published only
+when the configurable quasi-consensus floor is met. When none pass, the board
+shows لا يوجد إجماع اليوم and the closest watchlist name — never a forced weak gift.
 """
 
 from __future__ import annotations
@@ -12,6 +12,9 @@ from datetime import date, datetime, timedelta
 from typing import Any, Mapping
 
 from app.models.screener import is_tasi_main_symbol
+from app.services.alert_quality_gate import QuoteFacts, block_reason
+from app.services.bos_quality import evaluate_bos
+from app.services.ichimoku import ichimoku_reading
 from app.services.shariah import (
     classified_status,
     company_name_for,
@@ -29,10 +32,30 @@ MAX_EXTENSION = 0.06
 STOP_CAP = 0.06
 TARGET_CAPS = (0.04, 0.07, 0.10)
 MAX_PICKS = 4
+CONSENSUS_TOTAL = 6
+CONSENSUS_MIN = 4
+KELL_MIN_BARS = 30
+KELL_EMA_FAST = 10
+KELL_EMA_SLOW = 20
+KELL_EXT_EMA10 = 0.05
+KELL_EXT_EMA20 = 0.08
+RV3_MIN_BARS = 28
+RSI_PERIOD = 14
+RSI_LOW = 45.0
+RSI_HIGH = 70.0
 
 EMPTY_MESSAGE = "لا تتوفر بيانات إغلاق كافية لهدية منصة رزق."
+NO_CONSENSUS_MESSAGE = "لا يوجد إجماع اليوم"
 HINT = "تُختار هدية منصة رزق بعد إغلاق الجلسة بتوقيت الرياض للجلسة التالية، وتبقى حتى الإغلاق التالي."
 DISCLAIMER = "البيانات المعروضة للاستشراف والتحليل فقط، وليست توصية مالية معتمدة للشراء أو البيع."
+CHECK_LABELS = {
+    "breakout": "اختراق / BOS",
+    "accumulation": "تجميع / سيولة",
+    "structure": "هيكل 3RV / قاع أعلى",
+    "kell": "Oliver Kell EMA 10/20",
+    "ichimoku_rsi": "إيشيموكو / RSI",
+    "alert_gate": "alert_quality_gate",
+}
 
 
 def reference_session(moment: datetime | None = None) -> date:
@@ -47,17 +70,20 @@ def scan_weekly_gift(
     snapshots: list[Mapping[str, Any]] | None = None,
     pure_only: bool = False,
     moment: datetime | None = None,
+    consensus_min: int = CONSENSUS_MIN,
 ) -> dict[str, Any]:
     current = now_riyadh(moment)
     session = reference_session(current)
     phase = session_phase(current)
+    floor = _consensus_floor(consensus_min)
+    trading = phase in {"open", "auction", "preopen"}
     scored: list[dict[str, Any]] = []
     seen: dict[str, dict[str, Any]] = {}
     source = snapshots if snapshots is not None else _snapshots_from_feed(feed, session)
     for item in source:
         if not isinstance(item, Mapping):
             continue
-        row = _score_snapshot(item, session, pure_only=pure_only)
+        row = _score_snapshot(item, session, pure_only=pure_only, feed=feed, trading=trading, consensus_min=floor)
         if row is None:
             continue
         previous = seen.get(row["symbol"])
@@ -66,14 +92,20 @@ def scan_weekly_gift(
     scored = list(seen.values())
     full = [row for row in scored if row["qualified"]]
     full.sort(key=lambda row: (-float(row["score"]), str(row["symbol"])))
+    watch_row = None
     if full:
         chosen = full[:MAX_PICKS]
+        message = ""
     elif scored:
-        scored.sort(key=lambda row: (-float(row["score"]), str(row["symbol"])))
-        chosen = scored[:1]
+        scored.sort(key=lambda row: (-int(row["consensus_met"]), -float(row["score"]), str(row["symbol"])))
+        chosen = []
+        watch_row = scored[0]
+        message = NO_CONSENSUS_MESSAGE
     else:
         chosen = []
+        message = EMPTY_MESSAGE
     picks = [_public_pick(row) for row in chosen]
+    watch = _public_pick(watch_row) if watch_row is not None else None
     return {
         "success": True,
         "active": True,
@@ -82,11 +114,14 @@ def scan_weekly_gift(
         "session_date": session.isoformat(),
         "next_session_date": next_tasi_session_date(session + timedelta(days=1)).isoformat(),
         "hint": HINT,
-        "message": "" if picks else EMPTY_MESSAGE,
+        "message": message,
         "disclaimer": DISCLAIMER,
         "scanned_at": current.isoformat(),
+        "consensus_min": floor,
+        "consensus_total": CONSENSUS_TOTAL,
         "picks": picks,
         "pick": picks[0] if picks else None,
+        "watch": watch,
     }
 
 
@@ -94,7 +129,23 @@ def _public_pick(row: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in row.items() if key != "score"}
 
 
-def _score_snapshot(snapshot: Mapping[str, Any], session: date, *, pure_only: bool) -> dict[str, Any] | None:
+def _consensus_floor(value: Any) -> int:
+    try:
+        floor = int(value)
+    except (TypeError, ValueError):
+        return CONSENSUS_MIN
+    return max(3, min(CONSENSUS_TOTAL, floor))
+
+
+def _score_snapshot(
+    snapshot: Mapping[str, Any],
+    session: date,
+    *,
+    pure_only: bool,
+    feed: Any = None,
+    trading: bool = False,
+    consensus_min: int = CONSENSUS_MIN,
+) -> dict[str, Any] | None:
     symbol = str(snapshot.get("symbol") or "").strip().upper()
     name = str(snapshot.get("name") or company_name_for(symbol) or symbol)
     if (
@@ -135,6 +186,37 @@ def _score_snapshot(snapshot: Mapping[str, Any], session: date, *, pure_only: bo
     breakout_met = bool(
         resistance is not None and extension is not None and 0 < extension <= MAX_EXTENSION
     )
+    bos = evaluate_bos(bars)
+    bos_met = bool(bos and bos.get("direction") == "bullish")
+    breakout_bos_met = breakout_met or bos_met
+    rv3 = _rising_valleys(bars)
+    structure_met = bool((rv3 and close > float(rv3["l3"])) or rebound_met)
+    kell = _kell_reading(bars)
+    kell_met = bool(kell["aligned"] and not kell["crossback"] and not kell["overextended"])
+    ichimoku = ichimoku_reading(bars)
+    rsi_value = _rsi([bar["close"] for bar in bars])
+    ichimoku_source = _ichimoku_source(bars)
+    context_met = _context_met(ichimoku, rsi_value)
+    gate_reason = _alert_gate_reason(
+        feed,
+        snapshot,
+        symbol,
+        bars,
+        close=close,
+        rvol=rvol,
+        flow=flow,
+        trading=trading,
+    )
+    gate_met = gate_reason is None
+    checks = [
+        _check("breakout", breakout_bos_met, _breakout_bos_text(breakout_met, bos_met, resistance, close, bos)),
+        _check("accumulation", accumulation_met, _accumulation_text(accumulation_met, rvol, obv_rising, close_up, clv)),
+        _check("structure", structure_met, _structure_text(structure_met, rv3, rebound_met, higher_low)),
+        _check("kell", kell_met, _kell_text(kell)),
+        _check("ichimoku_rsi", context_met, _context_text(ichimoku, rsi_value), tooltip=ichimoku_source),
+        _check("alert_gate", gate_met, _gate_text(gate_reason)),
+    ]
+    consensus_met = sum(1 for item in checks if item["met"])
     support = _recent_support(prior, close)
     anchor = resistance if resistance is not None and resistance < close else None
     swing = higher_low if higher_low is not None and higher_low < close else None
@@ -145,7 +227,7 @@ def _score_snapshot(snapshot: Mapping[str, Any], session: date, *, pure_only: bo
         return None
     target_1, target_2, target_3 = targets
     level = resistance if resistance is not None else pivot if pivot is not None else close
-    qualified = accumulation_met and rebound_met and breakout_met
+    qualified = consensus_met >= consensus_min
     return {
         "score": _score(
             rvol=rvol,
@@ -156,9 +238,11 @@ def _score_snapshot(snapshot: Mapping[str, Any], session: date, *, pure_only: bo
             close_up=close_up,
             accumulation_met=accumulation_met,
             rebound_met=rebound_met,
-            breakout_met=breakout_met,
+            breakout_met=breakout_bos_met,
             above_support=support is not None and close > support,
             above_pivot=pivot is not None and close > pivot,
+            consensus_met=consensus_met,
+            kell_penalty=kell["crossback"] or kell["overextended"],
         ),
         "symbol": symbol,
         "name": name,
@@ -169,12 +253,18 @@ def _score_snapshot(snapshot: Mapping[str, Any], session: date, *, pure_only: bo
         "target_3": f"{target_3:.2f}",
         "stop_loss": f"{stop:.2f}",
         "accumulation": _accumulation_text(accumulation_met, rvol, obv_rising, close_up, clv),
-        "rebound": _rebound_text(rebound_met, higher_low),
-        "breakout": _breakout_text(breakout_met, resistance, close),
+        "rebound": _structure_text(structure_met, rv3, rebound_met, higher_low),
+        "breakout": _breakout_bos_text(breakout_met, bos_met, resistance, close, bos),
         "accumulation_met": accumulation_met,
-        "rebound_met": rebound_met,
-        "breakout_met": breakout_met,
+        "rebound_met": structure_met,
+        "breakout_met": breakout_bos_met,
         "qualified": qualified,
+        "consensus_met": consensus_met,
+        "consensus_total": CONSENSUS_TOTAL,
+        "consensus_label": f"{consensus_met}/{CONSENSUS_TOTAL}",
+        "checks": checks,
+        "ichimoku_source": ichimoku_source,
+        "rsi": None if rsi_value is None else round(rsi_value, 1),
         "shariah_status": classified_status(symbol),
         "shariah_label": shariah_label(symbol),
     }
@@ -193,6 +283,8 @@ def _score(
     breakout_met: bool,
     above_support: bool,
     above_pivot: bool,
+    consensus_met: int = 0,
+    kell_penalty: bool = False,
 ) -> float:
     score = 0.0
     if accumulation_met:
@@ -215,6 +307,9 @@ def _score(
         score += 8.0
     if flow is not None and flow > 0:
         score += min(flow / 1_000_000.0, 5.0)
+    score += consensus_met * 18.0
+    if kell_penalty:
+        score -= 16.0
     return score
 
 
@@ -256,6 +351,257 @@ def _breakout_text(met: bool, resistance: float | None, close: float) -> str:
     return f"لم يتحقق: الابتعاد عن المقاومة {resistance:.2f} تجاوز الحد المسموح"
 
 
+def _check(ident: str, met: bool, text: str, tooltip: str = "") -> dict[str, Any]:
+    return {
+        "id": ident,
+        "label": CHECK_LABELS[ident],
+        "met": met,
+        "text": text,
+        "tooltip": tooltip,
+    }
+
+
+def _breakout_bos_text(
+    breakout_met: bool,
+    bos_met: bool,
+    resistance: float | None,
+    close: float,
+    bos: Mapping[str, Any] | None,
+) -> str:
+    if bos_met and bos is not None:
+        return f"تأكيد BOS صاعد فوق {float(bos.get('bos') or 0):.2f}"
+    return _breakout_text(breakout_met, resistance, close)
+
+
+def _structure_text(
+    met: bool,
+    rv3: Mapping[str, Any] | None,
+    rebound_met: bool,
+    higher_low: float | None,
+) -> str:
+    if rv3 is not None:
+        state = "اختراق مؤكد" if rv3.get("state") == "confirmed" else "تهيؤ"
+        return f"3RV {state} · قاع ثالث {float(rv3['l3']):.2f}"
+    return _rebound_text(rebound_met and met, higher_low)
+
+
+def _kell_reading(bars: list[dict[str, Any]]) -> dict[str, Any]:
+    empty = {"aligned": False, "crossback": False, "overextended": False, "ema10": None, "ema20": None, "ready": False}
+    if len(bars) < KELL_MIN_BARS:
+        return empty
+    closes = [bar["close"] for bar in bars]
+    ema10 = _ema(closes, KELL_EMA_FAST)
+    ema20 = _ema(closes, KELL_EMA_SLOW)
+    fast = ema10[-1]
+    slow = ema20[-1]
+    if fast is None or slow is None or fast <= 0 or slow <= 0:
+        return empty
+    close = closes[-1]
+    aligned = close > fast and close > slow and fast > slow
+    overextended = aligned and (
+        (close - fast) / fast >= KELL_EXT_EMA10 or (close - slow) / slow >= KELL_EXT_EMA20
+    )
+    crossback = False
+    if close < fast:
+        start = max(KELL_EMA_SLOW, len(closes) - 6)
+        for index in range(start, len(closes) - 1):
+            prior_fast = ema10[index]
+            prior_slow = ema20[index]
+            if prior_fast is None or prior_slow is None:
+                continue
+            if closes[index] > prior_fast and closes[index] > prior_slow and prior_fast > prior_slow:
+                crossback = True
+                break
+    return {
+        "aligned": aligned,
+        "crossback": crossback,
+        "overextended": overextended,
+        "ema10": fast,
+        "ema20": slow,
+        "ready": True,
+    }
+
+
+def _kell_text(kell: Mapping[str, Any]) -> str:
+    if not kell.get("ready"):
+        return "لم يتحقق: بيانات EMA 10/20 غير كافية"
+    if kell.get("crossback"):
+        return "لم يتحقق: EMA Crossback تحت متوسط 10"
+    if kell.get("overextended"):
+        return "لم يتحقق: امتداد سعري بعيد عن EMA 10/20"
+    if kell.get("aligned"):
+        return f"توافق صاعد · EMA10 {float(kell['ema10']):.2f} فوق EMA20 {float(kell['ema20']):.2f}"
+    return "لم يتحقق: لا يوجد توافق صاعد لـ EMA 10/20"
+
+
+def _ema(closes: list[float], period: int) -> list[float | None]:
+    out: list[float | None] = [None] * len(closes)
+    if len(closes) < period or period < 1:
+        return out
+    prev = sum(closes[:period]) / period
+    out[period - 1] = prev
+    weight = 2 / (period + 1)
+    for index in range(period, len(closes)):
+        prev = closes[index] * weight + prev * (1 - weight)
+        out[index] = prev
+    return out
+
+
+def _rising_valleys(bars: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if len(bars) < RV3_MIN_BARS:
+        return None
+    lows: list[int] = []
+    span = 2
+    for index in range(span, len(bars) - span):
+        low = bars[index]["low"]
+        neighbors = [bars[cursor]["low"] for cursor in range(index - span, index + span + 1) if cursor != index]
+        if neighbors and all(low < neighbor for neighbor in neighbors):
+            lows.append(index)
+    if len(lows) < 3:
+        return None
+    last = len(bars) - 1
+    close = bars[last]["close"]
+    found: dict[str, Any] | None = None
+    for a in range(len(lows) - 2):
+        for b in range(a + 1, len(lows) - 1):
+            for c in range(b + 1, len(lows)):
+                i1, i2, i3 = lows[a], lows[b], lows[c]
+                l1, l2, l3 = bars[i1]["low"], bars[i2]["low"], bars[i3]["low"]
+                if not (l1 < l2 < l3) or last - i3 > 22:
+                    continue
+                if close < l3 * 0.995:
+                    continue
+                neck = max(bar["high"] for bar in bars[i1 : i3 + 1])
+                if neck <= l3:
+                    continue
+                rvol = _relative_volume(bars[last]["volume"], bars[:-1])
+                confirmed = close > neck * 1.0015 and rvol is not None and rvol >= RVOL_MIN
+                found = {"l1": l1, "l2": l2, "l3": l3, "neckline": neck, "state": "confirmed" if confirmed else "setup"}
+    return found
+
+
+def _rsi(closes: list[float], period: int = RSI_PERIOD) -> float | None:
+    prices = [price for price in closes if price > 0]
+    if len(prices) < period + 1:
+        return None
+    gain = 0.0
+    loss = 0.0
+    for index in range(1, period + 1):
+        diff = prices[index] - prices[index - 1]
+        if diff >= 0:
+            gain += diff
+        else:
+            loss -= diff
+    avg_gain = gain / period
+    avg_loss = loss / period
+    for index in range(period + 1, len(prices)):
+        diff = prices[index] - prices[index - 1]
+        avg_gain = (avg_gain * (period - 1) + (diff if diff > 0 else 0.0)) / period
+        avg_loss = (avg_loss * (period - 1) + (-diff if diff < 0 else 0.0)) / period
+    if avg_loss == 0:
+        return 50.0 if avg_gain == 0 else 100.0
+    value = 100 - 100 / (1 + avg_gain / avg_loss)
+    return value if value == value else None
+
+
+def _context_met(ichimoku: Mapping[str, Any] | None, rsi_value: float | None) -> bool:
+    rsi_ok = rsi_value is not None and RSI_LOW <= rsi_value <= RSI_HIGH
+    if not rsi_ok:
+        return False
+    if ichimoku is None:
+        return rsi_value is not None and rsi_value >= 50
+    trend = ichimoku.get("trend")
+    position = ichimoku.get("position")
+    return trend == "up" or position == "above"
+
+
+def _context_text(ichimoku: Mapping[str, Any] | None, rsi_value: float | None) -> str:
+    rsi_bit = "RSI غير متاح" if rsi_value is None else f"RSI {rsi_value:.1f}"
+    if ichimoku is None:
+        cloud = "سحابة غير مكتملة"
+    elif ichimoku.get("trend") == "up" or ichimoku.get("position") == "above":
+        cloud = "إيشيموكو فوق السحابة"
+    elif ichimoku.get("position") == "inside":
+        cloud = "إيشيموكو داخل السحابة"
+    else:
+        cloud = "إيشيموكو تحت السحابة"
+    met = _context_met(ichimoku, rsi_value)
+    prefix = "" if met else "لم يتحقق: "
+    return f"{prefix}{cloud} · {rsi_bit}"
+
+
+def _ichimoku_source(bars: list[dict[str, Any]]) -> str:
+    tags = {str(bar.get("source") or "").strip().lower() for bar in bars}
+    yahoo = "yahoo" in tags
+    tick = "tickerchart" in tags or "tickchart" in tags
+    if yahoo and tick:
+        return "المصدر: تكرتشارت مع احتياطي ياهو"
+    if yahoo:
+        return "المصدر: ياهو الاحتياطي"
+    return "المصدر: تكرتشارت"
+
+
+def _alert_gate_reason(
+    feed: Any,
+    snapshot: Mapping[str, Any],
+    symbol: str,
+    bars: list[dict[str, Any]],
+    *,
+    close: float,
+    rvol: float | None,
+    flow: float | None,
+    trading: bool,
+) -> str | None:
+    prev_close = bars[-2]["close"] if len(bars) >= 2 else None
+    stale = snapshot.get("is_stale_snapshot") is True
+    age = 0.0
+    price = close
+    if feed is not None:
+        book = getattr(feed, "_quotes", None)
+        getter = getattr(book, "get", None)
+        loaded = None
+        if callable(getter):
+            try:
+                loaded = getter(symbol)
+            except Exception:
+                loaded = None
+        if isinstance(loaded, dict):
+            stale = stale or loaded.get("is_stale_snapshot") is True
+            quoted = _positive(loaded.get("last_price") or loaded.get("close"))
+            if quoted is not None and not trading:
+                price = close
+            previous = _positive(loaded.get("prev_close") or loaded.get("previous_close"))
+            if previous is not None:
+                prev_close = previous
+            try:
+                age = float(loaded.get("age_sec")) if loaded.get("age_sec") is not None else 0.0
+            except (TypeError, ValueError):
+                age = 0.0
+    facts = QuoteFacts(
+        price_source="tickerchart",
+        price=price,
+        prev_close=prev_close,
+        age_sec=age if trading else 0.0,
+        is_stale_snapshot=stale,
+        net_flow=flow,
+        volume_ratio=rvol,
+    )
+    notice = {
+        "symbol": symbol,
+        "kind": "opportunity",
+        "id": f"entry-{symbol}",
+        "net_flow": flow,
+        "volume_ratio": rvol,
+    }
+    return block_reason(notice, facts, trading=trading)
+
+
+def _gate_text(reason: str | None) -> str:
+    if reason is None:
+        return "alert_quality_gate يسمح بالقراءة على إغلاق الجلسة"
+    return f"لم يتحقق: alert_quality_gate · {reason}"
+
+
 def _bars_through(rows: Any, session: date) -> list[dict[str, Any]]:
     cutoff = session.isoformat()
     found: list[dict[str, Any]] = []
@@ -276,6 +622,7 @@ def _bars_through(rows: Any, session: date) -> list[dict[str, Any]]:
                 "low": _positive(item.get("low")) or close,
                 "close": close,
                 "volume": _positive(item.get("volume")) or 0.0,
+                "source": str(item.get("source") or "").strip().lower(),
             }
         )
     found.sort(key=lambda row: row["date"])

@@ -34,8 +34,10 @@ export function WeeklyGiftCard({
   shariahFilter?: ShariahFilter;
 }) {
   const picks = (payload?.picks ?? []).filter((pick) => passesShariahFilter(pick.symbol, shariahFilter));
+  const watch = payload?.watch && passesShariahFilter(payload.watch.symbol, shariahFilter) ? payload.watch : null;
   const session = payload?.sessionDate ? arabicSessionDate(payload.sessionDate) : "";
   const next = payload?.nextSessionDate ? arabicSessionDate(payload.nextSessionDate) : "";
+  const noConsensus = !picks.length && Boolean(watch);
   const empty = payload?.message || ar.weeklyGiftEmpty;
 
   return (
@@ -62,30 +64,40 @@ export function WeeklyGiftCard({
           </p>
         </div>
       </div>
-      {error && !picks.length ? (
+      {error && !picks.length && !watch ? (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm leading-relaxed text-rose-200">{error}</p>
-      ) : loading && !picks.length ? (
+      ) : loading && !picks.length && !watch ? (
         <DataSkeleton kind="grid" rows={1} />
-      ) : !picks.length ? (
-        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-sm leading-relaxed text-zinc-300">{empty}</p>
-      ) : (
+      ) : picks.length ? (
         <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
           {picks.map((pick) => (
             <GiftBody key={pick.symbol} pick={pick} />
           ))}
         </div>
+      ) : noConsensus && watch ? (
+        <div className="grid gap-4">
+          <p className="rounded-xl border border-amber-400/40 bg-amber-950/30 px-4 py-3 text-sm font-bold leading-relaxed text-amber-100">
+            {ar.weeklyGiftNoConsensus}
+          </p>
+          <p className="text-xs font-bold text-amber-200">{ar.weeklyGiftWatch}</p>
+          <GiftBody pick={watch} watch />
+        </div>
+      ) : (
+        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-sm leading-relaxed text-zinc-300">{empty}</p>
       )}
       {payload?.disclaimer ? <p className="mt-4 break-words text-[11px] leading-relaxed text-zinc-500">{payload.disclaimer}</p> : null}
     </section>
   );
 }
 
-function GiftBody({ pick }: { pick: WeeklyGiftPick }) {
-  const pillars = [
-    { label: ar.weeklyGiftAccumulation, text: pick.accumulation, met: pick.accumulationMet },
-    { label: ar.weeklyGiftRebound, text: pick.rebound, met: pick.reboundMet },
-    { label: ar.weeklyGiftBreak, text: pick.breakout, met: pick.breakoutMet },
-  ];
+function GiftBody({ pick, watch = false }: { pick: WeeklyGiftPick; watch?: boolean }) {
+  const checks = pick.checks.length
+    ? pick.checks
+    : [
+        { id: "accumulation", label: ar.weeklyGiftAccumulation, met: pick.accumulationMet, text: pick.accumulation, tooltip: "" },
+        { id: "structure", label: ar.weeklyGiftRebound, met: pick.reboundMet, text: pick.rebound, tooltip: "" },
+        { id: "breakout", label: ar.weeklyGiftBreak, met: pick.breakoutMet, text: pick.breakout, tooltip: "" },
+      ];
   const levels = [
     { label: ar.weeklyGiftTarget1, value: pick.target1, tone: "text-emerald-200" },
     { label: ar.weeklyGiftTarget2, value: pick.target2, tone: "text-emerald-200" },
@@ -103,19 +115,36 @@ function GiftBody({ pick }: { pick: WeeklyGiftPick }) {
         </span>
         <div className="min-w-0 flex-1">
           <CompanyName symbol={pick.symbol} name={pick.name} align="start" />
-          <p className={`mt-1 break-words text-[11px] font-bold leading-relaxed ${pick.qualified ? "text-emerald-200" : "text-amber-200"}`}>
-            {pick.qualified ? ar.weeklyGiftQualified : ar.weeklyGiftPartial}
+          <p className={`mt-1 break-words text-[11px] font-bold leading-relaxed ${pick.qualified && !watch ? "text-emerald-200" : "text-amber-200"}`}>
+            {pick.qualified && !watch ? ar.weeklyGiftQualified : ar.weeklyGiftPartial}
+          </p>
+          <p className="mt-1 break-words text-[11px] font-bold text-zinc-300">
+            {ar.weeklyGiftConsensus} {pick.consensusLabel || `${pick.consensusMet}/${pick.consensusTotal || 6}`}
           </p>
         </div>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {checks.map((item) => (
+          <span
+            key={item.id}
+            title={item.tooltip || item.text}
+            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+              item.met ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-100" : "border-amber-400/40 bg-amber-500/10 text-amber-100"
+            }`}
+          >
+            {item.label} · {item.met ? ar.weeklyGiftMet : ar.weeklyGiftMissed}
+          </span>
+        ))}
       </div>
       <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2">
         <Level label={ar.weeklyGiftClose} value={formatPrice(pick.closePrice)} />
         <Level label={ar.weeklyGiftBreakout} value={formatPrice(pick.breakoutPrice)} />
       </div>
       <div className="grid grid-cols-1 items-stretch gap-3">
-        {pillars.map((item) => (
+        {checks.map((item) => (
           <div
-            key={item.label}
+            key={`${item.id}-detail`}
+            title={item.tooltip || undefined}
             className={`min-w-0 rounded-xl border px-3 py-3 ${item.met ? "border-emerald-400/30 bg-emerald-950/25" : "border-amber-400/40 bg-amber-950/25"}`}
           >
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -125,6 +154,7 @@ function GiftBody({ pick }: { pick: WeeklyGiftPick }) {
               </span>
             </div>
             <p className="mt-1 break-words text-sm leading-relaxed text-zinc-200">{item.text}</p>
+            {item.tooltip ? <p className="mt-1 break-words text-[11px] text-zinc-400">{item.tooltip}</p> : null}
           </div>
         ))}
       </div>

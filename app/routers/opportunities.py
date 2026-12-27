@@ -17,7 +17,7 @@ from app.services.shariah import is_debt_instrument, is_prohibited
 from app.services.intraday_scalp import scan_intraday_scalps
 from app.services.opening_breakout import scan_opening_breakout
 from app.services.tasi_clock import now_riyadh, session_phase
-from app.services.weekly_gift import EMPTY_MESSAGE, scan_weekly_gift
+from app.services.weekly_gift import EMPTY_MESSAGE, NO_CONSENSUS_MESSAGE, scan_weekly_gift
 from app.services.tickchart_integration import warm_public_quotes
 
 router = APIRouter(prefix="/api/v1/opportunities", tags=["opportunities"])
@@ -92,15 +92,23 @@ async def get_expected_ratios(
 async def get_weekly_gift(
     request: Request,
     pure_only: bool = Query(default=False, description="الأسهم النقية فقط"),
+    min_consensus: int = Query(default=4, ge=3, le=6, description="حد الإجماع لنشر هدية المنصة"),
 ) -> WeeklyGiftResponse:
-    """Next-session picks from the last completed close. One fallback when none fully qualify."""
+    """Next-session picks from the last completed close. A weak name stays on the watchlist."""
 
     feed = getattr(request.app.state, "tickchart", None)
-    payload = scan_weekly_gift(feed, pure_only=pure_only)
+    payload = scan_weekly_gift(feed, pure_only=pure_only, consensus_min=min_consensus)
     picks = [row for row in payload.get("picks") or [] if isinstance(row, dict) and _row_allowed(row, pure_only=pure_only)]
     payload["picks"] = picks
     payload["pick"] = picks[0] if picks else None
-    if not picks:
+    watch = payload.get("watch")
+    payload["watch"] = watch if isinstance(watch, dict) and _row_allowed(watch, pure_only=pure_only) else None
+    if picks:
+        payload["message"] = ""
+        payload["watch"] = None
+    elif payload["watch"]:
+        payload["message"] = payload.get("message") or NO_CONSENSUS_MESSAGE
+    else:
         payload["message"] = payload.get("message") or EMPTY_MESSAGE
     return WeeklyGiftResponse.model_validate(payload)
 
