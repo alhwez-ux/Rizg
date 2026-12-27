@@ -7,7 +7,7 @@ import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { ar } from "@/lib/ar";
 import { isAudioUnlocked, playSoftCue, unlockAudio } from "@/lib/audio";
-import { listedNameFor } from "@/lib/listedCompanies";
+import { listedNameFor, resolveListedLookup, searchListedCompanies, type ListedCompany } from "@/lib/listedCompanies";
 import { confirmSignal, type ConfirmHold } from "@/lib/alertGate";
 import { advisorEligible } from "@/lib/smartAdvisor";
 import type { ShariahFilter } from "@/lib/shariah";
@@ -49,6 +49,8 @@ export function AdvisorStructurePanel({ shariahFilter, muted }: { shariahFilter:
   const [frame, setFrame] = useState<ChartFrame>("daily");
   const [symbolText, setSymbolText] = useState("");
   const [symbol, setSymbol] = useState("");
+  const [lookupNote, setLookupNote] = useState<"missing" | "blocked" | null>(null);
+  const [suggestOpen, setSuggestOpen] = useState(false);
   const index = useTasiIndex();
   const freshness = useQuoteFreshness();
   const invalidationConfirm = useRef(new Map<string, ConfirmHold>());
@@ -59,6 +61,26 @@ export function AdvisorStructurePanel({ shariahFilter, muted }: { shariahFilter:
   const allowed = symbol
     ? advisorEligible({ symbol, name: listed || symbol, sector: "", status: null }, shariahFilter)
     : false;
+  const suggestions = suggestOpen ? searchListedCompanies(symbolText, 8, { includeBlocked: true }) : [];
+
+  const applyLookup = (picked?: ListedCompany) => {
+    const resolved = picked ? { status: "found" as const, company: picked } : resolveListedLookup(symbolText);
+    if (resolved.status !== "found") {
+      setSymbol("");
+      setLookupNote(symbolText.trim() ? "missing" : null);
+      setSuggestOpen(false);
+      return;
+    }
+    const company = resolved.company;
+    const eligible = advisorEligible(
+      { symbol: company.symbol, name: company.name, sector: "", status: null },
+      shariahFilter,
+    );
+    setSymbolText(`${company.symbol} — ${company.name}`);
+    setSymbol(company.symbol);
+    setLookupNote(eligible ? null : "blocked");
+    setSuggestOpen(false);
+  };
 
   useEffect(() => {
     if (mode !== "stock" || !allowed) {
@@ -116,26 +138,65 @@ export function AdvisorStructurePanel({ shariahFilter, muted }: { shariahFilter:
       </div>
       {mode === "stock" ? (
         <form
-          className="mx-auto mt-3 flex w-full min-w-0 max-w-xs flex-col items-center gap-2"
+          className="relative mx-auto mt-3 flex w-full min-w-0 max-w-sm flex-col items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            setSymbol(symbolText.trim().toUpperCase());
+            applyLookup();
           }}
         >
           <input
-            inputMode="numeric"
             aria-label={ar.advisorSymbol}
+            aria-autocomplete="list"
+            aria-expanded={suggestions.length > 0}
+            autoComplete="off"
             value={symbolText}
-            placeholder="1120"
-            onChange={(event) => setSymbolText(event.target.value)}
-            className="box-border w-full max-w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-center font-mono text-base text-zinc-50 outline-none focus:border-sky-400"
+            placeholder={ar.advisorLookupPlaceholder}
+            onChange={(event) => {
+              setSymbolText(event.target.value);
+              setLookupNote(null);
+              setSuggestOpen(true);
+            }}
+            onFocus={() => setSuggestOpen(true)}
+            onBlur={() => window.setTimeout(() => setSuggestOpen(false), 150)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setSuggestOpen(false);
+            }}
+            className="box-border w-full max-w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-center text-base text-zinc-50 outline-none focus:border-sky-400"
           />
+          {suggestions.length ? (
+            <ul
+              data-advisor-lookup
+              className="absolute top-[2.85rem] z-20 max-h-56 w-full overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-950 py-1 text-start shadow-lg"
+            >
+              {suggestions.map((item) => (
+                <li key={item.symbol}>
+                  <button
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => applyLookup(item)}
+                    className="flex w-full items-center px-3 py-2 text-sm text-zinc-100 hover:bg-sky-500/15"
+                  >
+                    <span className="min-w-0 break-words">
+                      <span className="font-mono text-xs text-zinc-400" dir="ltr">
+                        {item.symbol}
+                      </span>
+                      {" — "}
+                      {item.name}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <button type="submit" className="max-w-full rounded-full border border-sky-300/40 bg-sky-500/15 px-4 py-1.5 text-sm font-bold text-sky-50">
             {ar.advisorModeStock}
           </button>
         </form>
       ) : null}
-      {mode === "stock" && symbol && !allowed ? <p className="mt-3 text-sm text-amber-100">{ar.advisorBlocked}</p> : null}
+      {mode === "stock" && lookupNote === "missing" ? <p className="mt-3 text-sm text-amber-100">{ar.advisorNotFound}</p> : null}
+      {mode === "stock" && (lookupNote === "blocked" || (symbol && !allowed && lookupNote !== "missing")) ? (
+        <p className="mt-3 text-sm text-amber-100">{ar.advisorBlocked}</p>
+      ) : null}
       {warning ? (
         <p className="mx-auto mt-3 w-fit max-w-full rounded-full border border-rose-300/50 bg-rose-500/15 px-3 py-1 text-xs font-bold text-rose-50">
           {ar.advisorNearStop}
