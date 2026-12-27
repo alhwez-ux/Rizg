@@ -34,6 +34,10 @@ import {
   type RecoveryAlternative,
   type RecoveryPlanLock,
 } from "@/lib/recoveryAlternatives";
+import { fetchDailySeries, type DailySeries } from "@/lib/dailySeries";
+import { fetchRankingMatrix } from "@/lib/rankingMatrix";
+import { classifyRankingRows, type FinancialGrade } from "@/lib/rankingGrade";
+import { readRecoveryEngines, type RecoveryEngineSnapshot } from "@/lib/recoveryConsensus";
 import { parseLiquidityBook, type LiquidityPrint } from "@/lib/rizgStrategy";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
@@ -70,7 +74,19 @@ function percentOrDash(value: number | null): string {
   return formatPercent(value);
 }
 
-function PlanPrices({ entry, target, stop }: { entry: number; target: number; stop: number }) {
+function PlanPrices({
+  entry,
+  target,
+  target2,
+  stop,
+  rr,
+}: {
+  entry: number;
+  target: number;
+  target2: number;
+  stop: number;
+  rr: number | null;
+}) {
   return (
     <div className="font-mono text-xs leading-6" dir="ltr">
       <p className="text-zinc-200">
@@ -79,8 +95,14 @@ function PlanPrices({ entry, target, stop }: { entry: number; target: number; st
       <p className="num-up">
         {ar.recoveryTarget} {formatPrice(target)}
       </p>
+      <p className="num-up">
+        {ar.recoveryTarget2} {formatPrice(target2)}
+      </p>
       <p className="num-down">
         {ar.recoveryStop} {formatPrice(stop)}
+      </p>
+      <p className="text-zinc-300">
+        {ar.recoveryRr} {rr != null && Number.isFinite(rr) ? rr.toFixed(1) : "—"}
       </p>
     </div>
   );
@@ -127,6 +149,7 @@ function AlternativeCard({
           {row.reasons.map((reason) => (
             <span
               key={reason}
+              title={row.sourceNote || undefined}
               className="max-w-full break-words rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-100"
             >
               {reason}
@@ -134,9 +157,19 @@ function AlternativeCard({
           ))}
         </div>
       ) : null}
+      {row.sourceNote ? (
+        <p className="mt-2 break-words text-[11px] text-zinc-500" title={row.sourceNote}>
+          {row.sourceNote}
+        </p>
+      ) : null}
       {row.sector ? <p className="mt-2 break-words text-[11px] text-zinc-500">{row.sector}</p> : null}
       <div className="mt-3">
-        <PlanPrices entry={row.entry} target={row.target} stop={row.stop} />
+        <PlanPrices entry={row.entry} target={row.target} target2={row.target2} stop={row.stop} rr={row.rr} />
+        {row.recoverPct != null && Number.isFinite(row.recoverPct) ? (
+          <p className="mt-1 text-xs text-amber-100">
+            {ar.recoveryNeedGain} {row.recoverPct.toFixed(1)}%
+          </p>
+        ) : null}
         <p className="mt-1 font-mono text-xs text-zinc-400" dir="ltr">
           {ar.recoveryUpside} {Number.isFinite(row.target - row.entry) ? formatPrice(row.target - row.entry) : "—"}
           {" · "}
@@ -236,6 +269,9 @@ export function RecoveryCard({
   const [liquidity, setLiquidity] = useState<Map<string, LiquidityPrint>>(new Map());
   const [pinnedLiquidity, setPinnedLiquidity] = useState<Map<string, LiquidityPrint> | null>(null);
   const [planLock, setPlanLock] = useState<RecoveryPlanLock | null>(null);
+  const [seriesBook, setSeriesBook] = useState<Map<string, DailySeries>>(new Map());
+  const [grades, setGrades] = useState<Map<string, FinancialGrade>>(new Map());
+  const [enginesSettled, setEnginesSettled] = useState(false);
   const sizingKeyRef = useRef("");
   const planReadyRef = useRef(false);
 
@@ -339,7 +375,7 @@ export function RecoveryCard({
   const activeCandidateFilter: ShariahFilter = shariahFilter === "pure" ? "pure" : candidateFilter;
   const targetAmount = recoveryTargetAmount(selectedLoss.loss, recoveryPercent);
 
-  const alternatives = useMemo(() => {
+  const baseAlternatives = useMemo(() => {
     if (!(selectedLoss.loss > 0)) return [];
     return recoveryAlternatives({
       loss: selectedLoss.loss,
@@ -353,6 +389,71 @@ export function RecoveryCard({
     });
   }, [activeCandidateFilter, amd.rows, bos.rows, excludeSymbols, fvg.rows, liquidityBook, rebound.rows, recoveryPercent, reversal.rows, selectedLoss.loss]);
 
+  const engineKey = useMemo(() => baseAlternatives.map((row) => row.symbol).slice(0, 12).join(","), [baseAlternatives]);
+
+  useEffect(() => {
+    if (!scansOn) {
+      setEnginesSettled(false);
+      return;
+    }
+    let alive = true;
+    void fetchRankingMatrix()
+      .then((payload) => {
+        if (!alive) return;
+        const next = new Map<string, FinancialGrade>();
+        for (const row of classifyRankingRows(payload.data ?? [])) next.set(row.symbol.trim().toUpperCase(), row.financial_grade);
+        setGrades(next);
+      })
+      .catch(() => {
+        /* grade pills stay blank when the catalogue is unavailable */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [scansOn]);
+
+  useEffect(() => {
+    if (!scansOn || !engineKey) {
+      setEnginesSettled(!scansOn || baseAlternatives.length === 0);
+      return;
+    }
+    let alive = true;
+    setEnginesSettled(false);
+    const symbols = engineKey.split(",").filter(Boolean);
+    void Promise.all(symbols.map(async (symbol) => [symbol, await fetchDailySeries(symbol)] as const)).then((rows) => {
+      if (!alive) return;
+      setSeriesBook(new Map(rows));
+      setEnginesSettled(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [baseAlternatives.length, engineKey, scansOn]);
+
+  const engines = useMemo(() => {
+    const next = new Map<string, RecoveryEngineSnapshot>();
+    if (!engineKey) return next;
+    for (const symbol of engineKey.split(",")) {
+      next.set(symbol, readRecoveryEngines(seriesBook.get(symbol), grades.get(symbol) ?? null));
+    }
+    return next;
+  }, [engineKey, grades, seriesBook]);
+
+  const alternatives = useMemo(() => {
+    if (!(selectedLoss.loss > 0)) return [];
+    return recoveryAlternatives({
+      loss: selectedLoss.loss,
+      excludeSymbol: "",
+      excludeSymbols,
+      filter: activeCandidateFilter,
+      recoveryPercent,
+      strategy: { bos: bos.rows, fvg: fvg.rows, amd: amd.rows, liquidity: liquidityBook },
+      rebound: rebound.rows,
+      reversal: reversal.rows,
+      engines: enginesSettled ? engines : undefined,
+    });
+  }, [activeCandidateFilter, amd.rows, bos.rows, engines, enginesSettled, excludeSymbols, fvg.rows, liquidityBook, rebound.rows, recoveryPercent, reversal.rows, selectedLoss.loss]);
+
   const sizingKey = useMemo(
     () =>
       [
@@ -363,7 +464,7 @@ export function RecoveryCard({
     [activeCandidateFilter, pricedRows, recoveryPercent],
   );
 
-  const scansLoading = bos.loading || fvg.loading || amd.loading || rebound.loading || reversal.loading;
+  const scansLoading = bos.loading || fvg.loading || amd.loading || rebound.loading || reversal.loading || (scansOn && baseAlternatives.length > 0 && !enginesSettled);
 
   useEffect(() => {
     const inputsChanged = sizingKeyRef.current !== sizingKey;
@@ -382,7 +483,7 @@ export function RecoveryCard({
   const lockedAlternatives = planLock?.rows ?? [];
   const liveAltPrices = useTapeLastPrices(lockedAlternatives.map((row) => row.symbol));
 
-  const loading = selectedLoss.loss > 0 && lockedAlternatives.length === 0 && (bos.loading || fvg.loading || amd.loading || rebound.loading || reversal.loading);
+  const loading = selectedLoss.loss > 0 && lockedAlternatives.length === 0 && (bos.loading || fvg.loading || amd.loading || rebound.loading || reversal.loading || (baseAlternatives.length > 0 && !enginesSettled));
   const scanError = lockedAlternatives.length === 0 ? bos.error || fvg.error || amd.error || rebound.error || reversal.error : null;
 
   function patchRow(id: string, patch: Partial<ManualRecoveryDraft>) {
@@ -421,10 +522,10 @@ export function RecoveryCard({
   }
 
   return (
-    <section className="overflow-x-hidden rounded-2xl border border-cyan-500/25 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
+    <section data-recovery-card className="w-full min-w-0 max-w-full overflow-x-hidden rounded-2xl border border-cyan-500/25 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
       <div className="mb-5 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{ar.recoveryTitle}</h2>
-        <p className="mt-1 text-xs text-zinc-400">{ar.recoveryHint}</p>
+        <p className="mt-1 max-w-full break-words text-xs text-zinc-400">{ar.recoveryHint}</p>
         {freshness.provisional ? (
           <p data-recovery-provisional className="mx-auto mt-2 max-w-3xl break-words text-xs font-bold text-amber-200">
             {ar.recoveryProvisional}
@@ -496,7 +597,7 @@ export function RecoveryCard({
           <DataSkeleton kind="table" rows={2} />
         </div>
       ) : (
-        <div className="mx-auto mt-4 grid max-w-3xl gap-3">
+        <div className="mx-auto mt-4 grid w-full min-w-0 max-w-3xl gap-3 overflow-x-hidden">
           {pricedRows.map((item) => {
             const matches = openSearch === item.row.id ? searchListedCompanies(item.row.query, 6) : [];
             return (
@@ -698,7 +799,7 @@ export function RecoveryCard({
                   {ar.recoveryRefreshEntry}
                 </button>
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-3 overflow-x-hidden sm:grid-cols-2">
                 {lockedAlternatives.map((row) => (
                   <AlternativeCard key={row.symbol} row={row} livePrice={liveAltPrices.get(row.symbol)} onOpen={onOpenSymbol} />
                 ))}
@@ -716,7 +817,7 @@ export function RecoveryCard({
         <p className="mt-6 text-sm text-zinc-500">{ar.recoveryIdle}</p>
       )}
 
-      <p className="mt-4 text-xs leading-relaxed text-zinc-500">{ar.recoveryHint}</p>
+      <p className="mt-4 max-w-full break-words text-xs leading-relaxed text-zinc-500">{ar.recoveryHint}</p>
     </section>
   );
 }

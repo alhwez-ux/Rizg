@@ -6,6 +6,7 @@ import { TASI_COMPLIANCE_UNIVERSE } from "@/prisma/tasiUniverse";
 import { isFundName } from "@/lib/purification";
 import type { ReversalRow } from "@/lib/reversalRadar";
 import { buildStrategyRows, planSwing, type StrategySources } from "@/lib/rizgStrategy";
+import { scoreRecoveryEngines, type RecoveryEngineSnapshot } from "@/lib/recoveryConsensus";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { holdingPnl } from "@/lib/targetNotice";
 
@@ -40,6 +41,10 @@ export interface RecoveryAlternative {
   liquidityTier: DiscoverFlowSize;
   slice: number;
   reasons: string[];
+  target2: number;
+  rr: number | null;
+  recoverPct: number | null;
+  sourceNote: string;
 }
 
 interface Seed {
@@ -52,6 +57,10 @@ interface Seed {
   stop: number;
   score: number;
   sector: string;
+  target2: number;
+  rr: number | null;
+  sourceNote: string;
+  engineReasons: string[];
 }
 
 export function recoveryLoss(entry: number, quantity: number, price: number | null | undefined): number {
@@ -184,6 +193,7 @@ export function recoveryAlternatives(input: {
   strategy: StrategySources;
   rebound: FastReboundRow[];
   reversal: ReversalRow[];
+  engines?: ReadonlyMap<string, RecoveryEngineSnapshot>;
 }): RecoveryAlternative[] {
   const targetLoss = recoveryTargetAmount(input.loss, input.recoveryPercent ?? 100);
   if (!(targetLoss > 0)) return [];
@@ -217,6 +227,10 @@ export function recoveryAlternatives(input: {
       stop: row.stop,
       score: 0,
       sector: sectorFor(row.symbol, ""),
+      target2: row.target1,
+      rr: null,
+      sourceNote: "",
+      engineReasons: [],
     });
     if (row.confirm.includes("BOS")) {
       accept({
@@ -229,6 +243,10 @@ export function recoveryAlternatives(input: {
         stop: row.stop,
         score: 0,
         sector: sectorFor(row.symbol, ""),
+        target2: row.target1,
+        rr: null,
+        sourceNote: "",
+        engineReasons: [],
       });
     }
     const flow = row.liquidity === "strong" ? "سيولة قوية" : "بانتظار السيولة";
@@ -242,6 +260,10 @@ export function recoveryAlternatives(input: {
       stop: row.stop,
       score: 0,
       sector: sectorFor(row.symbol, ""),
+      target2: row.target1,
+      rr: null,
+      sourceNote: "",
+      engineReasons: [],
     });
   }
   for (const row of input.strategy.bos) {
@@ -258,6 +280,10 @@ export function recoveryAlternatives(input: {
       stop: built.stop,
       score: 0,
       sector: sectorFor(row.symbol, row.sector),
+      target2: built.target1,
+      rr: null,
+      sourceNote: "",
+      engineReasons: [],
     });
   }
   for (const row of input.rebound) {
@@ -272,6 +298,10 @@ export function recoveryAlternatives(input: {
       stop: row.stop,
       score: Number.isFinite(row.score) ? row.score : 0,
       sector: sectorFor(row.symbol, row.sector),
+      target2: row.target,
+      rr: null,
+      sourceNote: "",
+      engineReasons: [],
     });
   }
   for (const row of input.reversal) {
@@ -286,10 +316,15 @@ export function recoveryAlternatives(input: {
       stop: row.stop,
       score: 0,
       sector: sectorFor(row.symbol, row.sector),
+      target2: row.upper,
+      rr: null,
+      sourceNote: "",
+      engineReasons: [],
     });
   }
 
   const ranked = [...merged.values()]
+    .map((seed) => applyEngines(seed, input.engines?.get(seed.symbol)))
     .filter((seed) => seed.target > seed.entry && seed.entry > seed.stop && sizeLot(targetLoss, seed.entry, seed.target))
     .map((seed) => {
       const liquidity = liquidityReading(seed.symbol, input.strategy.liquidity);
@@ -324,6 +359,10 @@ export function recoveryAlternatives(input: {
       liquidityTier: seed.liquidityTier,
       slice: budget,
       reasons: selectionReasons(seed, picked),
+      target2: seed.target2,
+      rr: seed.rr,
+      recoverPct: full.allocation > 0 ? Math.round((targetLoss / full.allocation) * 1000) / 10 : null,
+      sourceNote: seed.sourceNote,
     });
   }
   return rows;
@@ -345,11 +384,37 @@ function liquidityReading(
   return { tier: discoverFlowSize(amount), known: true };
 }
 
+function applyEngines(seed: Seed & { tags: string[] }, snapshot: RecoveryEngineSnapshot | undefined): Seed & { tags: string[] } {
+  if (!snapshot) {
+    const risk = seed.entry - seed.stop;
+    return {
+      ...seed,
+      target2: seed.target2 > seed.target ? seed.target2 : seed.target,
+      rr: risk > 0 ? Math.round(((seed.target - seed.entry) / risk) * 10) / 10 : null,
+    };
+  }
+  const plan = scoreRecoveryEngines(seed.entry, seed.stop, snapshot);
+  const stop = plan.stop != null && plan.stop < seed.entry ? plan.stop : seed.stop;
+  const target = plan.target1 != null && plan.target1 > seed.entry ? plan.target1 : seed.target;
+  const target2 = plan.target2 != null && plan.target2 > target ? plan.target2 : Math.max(seed.target2, target);
+  const risk = seed.entry - stop;
+  return {
+    ...seed,
+    stop,
+    target,
+    target2,
+    score: plan.score * 100 + seed.score,
+    rr: plan.rr ?? (risk > 0 ? Math.round(((target - seed.entry) / risk) * 10) / 10 : null),
+    sourceNote: plan.sourceNote,
+    engineReasons: plan.reasons,
+  };
+}
+
 function selectionReasons(
   seed: Seed & { tags: string[]; liquidityTier: DiscoverFlowSize; liquidityKnown: boolean },
   picked: Array<Seed & { tags: string[] }>,
 ): string[] {
-  const reasons: string[] = [];
+  const reasons: string[] = [...seed.engineReasons];
   const sector = seed.sector.trim();
   const otherSector = picked.some((row) => {
     if (row.symbol === seed.symbol) return false;
@@ -357,7 +422,7 @@ function selectionReasons(
     return Boolean(sector && other && other !== sector);
   });
   if (otherSector) reasons.push("قطاع مختلف");
-  if (seed.guidance === "دخول آمن" || seed.guidance === "دخول حذر" || seed.score >= FAST_REBOUND_STRONG_SCORE) {
+  if (seed.guidance === "دخول آمن" || seed.guidance === "دخول حذر" || (!seed.engineReasons.length && seed.score >= FAST_REBOUND_STRONG_SCORE)) {
     reasons.push("تصنيف قوي");
   }
   if (seed.liquidityKnown) reasons.push(seed.liquidityTier);
