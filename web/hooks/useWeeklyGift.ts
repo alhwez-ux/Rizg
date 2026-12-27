@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { fetchDailySeries } from "@/lib/dailySeries";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
-import { fetchWeeklyGift, type WeeklyGiftResponse } from "@/lib/weeklyGift";
+import { fetchWeeklyGift, type WeeklyGiftPick, type WeeklyGiftResponse } from "@/lib/weeklyGift";
+import { giftHasServerConsensus, scoreGiftFromSeries } from "@/lib/weeklyGiftConsensus";
 
 const REFRESH_MS = 5 * 60_000;
 
@@ -20,7 +22,7 @@ export function useWeeklyGift(pureOnly: boolean, enabled: boolean) {
     try {
       const next = await fetchWeeklyGift(pureOnly);
       if (!alive.current || !next) return;
-      setPayload(next);
+      setPayload(await withClientConsensus(next));
       setError(null);
       loaded.current = true;
     } catch (err) {
@@ -56,4 +58,27 @@ export function useWeeklyGift(pureOnly: boolean, enabled: boolean) {
   }, [enabled, isConnected, refresh]);
 
   return { payload, loading, error, refresh };
+}
+
+async function withClientConsensus(payload: WeeklyGiftResponse): Promise<WeeklyGiftResponse> {
+  const names = [...payload.picks, payload.watch].filter((pick): pick is WeeklyGiftPick => pick != null);
+  if (!names.length || names.every(giftHasServerConsensus)) return payload;
+  const scored = await Promise.all(
+    names.map(async (pick) => scoreGiftFromSeries(pick, await fetchDailySeries(pick.symbol))),
+  );
+  const bySymbol = new Map(scored.map((pick) => [pick.symbol, pick]));
+  const picks = payload.picks
+    .map((pick) => bySymbol.get(pick.symbol) ?? pick)
+    .filter((pick) => pick.qualified);
+  const leftover = scored
+    .filter((pick) => !pick.qualified)
+    .sort((left, right) => right.consensusMet - left.consensusMet || left.symbol.localeCompare(right.symbol));
+  const watch = picks.length ? null : leftover[0] ?? payload.watch;
+  return {
+    ...payload,
+    picks,
+    pick: picks[0] ?? null,
+    watch,
+    message: picks.length ? "" : watch ? "لا يوجد إجماع اليوم" : payload.message,
+  };
 }
