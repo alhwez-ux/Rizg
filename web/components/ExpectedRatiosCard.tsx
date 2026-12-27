@@ -97,6 +97,8 @@ export function ExpectedRatiosCard({
   const feed = useLiveFeedQuotes();
   const [pin, setPin] = useState<ExpectedRatioPin | null>(null);
   const [quotes, setQuotes] = useState<Map<string, number>>(() => new Map());
+  const [lasts, setLasts] = useState<Map<string, number>>(() => new Map());
+  const [highs, setHighs] = useState<Map<string, number>>(() => new Map());
   const [clock, setClock] = useState(() => Date.now());
   const [ratioSort, setRatioSort] = useState<RatioSort<RatioSortColumn> | null>(null);
   const [surpriseSort, setSurpriseSort] = useState<RatioSort<SurpriseSortColumn> | null>(null);
@@ -133,6 +135,8 @@ export function ExpectedRatiosCard({
         if (!alive || !body) return;
         const prices = verificationPrices(body);
         setQuotes(prices);
+        setLasts(liveLastPrices(body));
+        setHighs(liveHighPrices(body));
         setPin((current) => {
           if (!current) return current;
           const next = withVerification(current, prices, new Date());
@@ -159,6 +163,21 @@ export function ExpectedRatiosCard({
     setQuotes((current) => {
       const merged = new Map(current);
       for (const [symbol, price] of prices) merged.set(symbol, Math.max(merged.get(symbol) ?? 0, price));
+      return merged;
+    });
+    setLasts((current) => {
+      const merged = new Map(current);
+      for (const quote of feed.stocks) {
+        if (quote.price > 0) merged.set(quote.symbol, quote.price);
+      }
+      return merged;
+    });
+    setHighs((current) => {
+      const merged = new Map(current);
+      for (const quote of feed.stocks) {
+        const high = Math.max(quote.high || 0, quote.price || 0);
+        if (high > 0) merged.set(quote.symbol, Math.max(merged.get(quote.symbol) ?? 0, high));
+      }
       return merged;
     });
     setPin((current) => {
@@ -195,12 +214,21 @@ export function ExpectedRatiosCard({
     const map = new Map<string, VerificationStatus>();
     if (!pin) return map;
     for (const row of pin.rows) {
-      const live = watching ? quotes.get(row.symbol) : undefined;
-      const peak = Math.max(pin.peaks?.[row.symbol] ?? 0, live ?? 0) || null;
-      map.set(row.symbol, verificationStatus(row, peak, { started: watching, final, hit: pin.verified.includes(row.symbol) }));
+      const live = watching || final ? quotes.get(row.symbol) : undefined;
+      const peak = Math.max(pin.peaks?.[row.symbol] ?? 0, highs.get(row.symbol) ?? 0, live ?? 0) || null;
+      const last = lasts.get(row.symbol) ?? null;
+      map.set(
+        row.symbol,
+        verificationStatus(row, peak, {
+          started: watching,
+          final,
+          hit: pin.verified.includes(row.symbol),
+          last,
+        }),
+      );
     }
     return map;
-  }, [final, pin, quotes, watching]);
+  }, [final, highs, lasts, pin, quotes, watching]);
   const ranks = useMemo(
     () => new Map([...statuses].map(([symbol, status]) => [symbol, VERIFICATION_RANK[status]] as const)),
     [statuses],
@@ -268,7 +296,14 @@ export function ExpectedRatiosCard({
                 onSort={(column) => setRatioSort((current) => nextRatioSort(current, column))}
               >
                 {ratioRows.map((row) => (
-                  <RatioRowView key={row.symbol} row={row} status={statuses.get(row.symbol) ?? "pending"} onOpen={onOpenSymbol} />
+                  <RatioRowView
+                    key={row.symbol}
+                    row={row}
+                    status={statuses.get(row.symbol) ?? "watch"}
+                    last={lasts.get(row.symbol) ?? null}
+                    high={Math.max(highs.get(row.symbol) ?? 0, pin?.peaks?.[row.symbol] ?? 0) || null}
+                    onOpen={onOpenSymbol}
+                  />
                 ))}
               </SortableTable>
             </div>
@@ -343,7 +378,8 @@ function SortableTable<Column extends string>({
 
 const STATUS_TONE: Record<VerificationStatus, string> = {
   hit: "followed-up",
-  partial: "text-amber-200",
+  up: "text-emerald-200",
+  watch: "text-amber-200",
   miss: "followed-down",
   pending: "text-zinc-400",
 };
@@ -360,19 +396,19 @@ function VerificationSummary({
   if (!rows.length) return null;
   const count = (status: VerificationStatus) => rows.filter((row) => (statuses.get(row.symbol) ?? "pending") === status).length;
   const hit = count("hit");
-  const shown: VerificationStatus[] = final ? ["hit", "partial", "miss"] : ["hit", "partial", "pending"];
+  const shown: VerificationStatus[] = final ? ["hit", "up", "miss"] : ["hit", "up", "watch"];
   return (
     <p data-verification-summary data-final={final ? "yes" : "no"} className="mb-2 flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-bold leading-tight sm:text-xs">
       {shown.map((status) => (
         <span key={status} className={STATUS_TONE[status]}>
-          {status === "pending" ? "قيد المتابعة" : VERIFICATION_LABEL[status]} {count(status)}
+          {VERIFICATION_LABEL[status]} {count(status) + (status === "watch" ? count("pending") : 0)}
         </span>
       ))}
       <span className="text-zinc-500">·</span>
       <span dir="ltr" className="whitespace-nowrap text-zinc-200">
-        {hit}/{rows.length}
+        {hit} / {rows.length} تحقّق
       </span>
-      {final ? <span className="text-zinc-500">· نهائي عند 15:30</span> : null}
+      {final ? <span className="text-zinc-500">· نهائي عند 15:00</span> : null}
     </p>
   );
 }
@@ -380,10 +416,14 @@ function VerificationSummary({
 function RatioRowView({
   row,
   status,
+  last,
+  high,
   onOpen,
 }: {
   row: ExpectedRatioRow;
   status: VerificationStatus;
+  last?: number | null;
+  high?: number | null;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const name = shortCompanyName(row.name) || row.name;
@@ -435,8 +475,11 @@ function RatioRowView({
           </p>
         ) : null}
       </td>
-      <td data-verified={status} className={`${NUM} font-bold ${STATUS_TONE[status]}`} title={`مقابل سعر الاختراق ${formatPrice(Number(row.triggerPrice))}`}>
-        {VERIFICATION_LABEL[status]}
+      <td data-verified={status} className={`${NUM} font-bold ${STATUS_TONE[status]}`} title={`مرجع ${formatPrice(row.closePrice)} · أعلى ${formatPrice(high ?? null)} · حالي ${formatPrice(last ?? null)}`}>
+        <p>{VERIFICATION_LABEL[status]}</p>
+        <p className="mt-0.5 font-mono text-[8px] font-medium tabular-nums text-zinc-400 sm:text-[10px]" dir="ltr">
+          {formatPrice(row.closePrice)} · {gainLabel(high, row.closePrice)} · {gainLabel(last, row.closePrice)}
+        </p>
       </td>
     </tr>
   );
@@ -483,6 +526,38 @@ function SurpriseRowView({
       </td>
     </tr>
   );
+}
+
+function liveLastPrices(payload: unknown): Map<string, number> {
+  return namedPrices(payload, false);
+}
+
+function liveHighPrices(payload: unknown): Map<string, number> {
+  return namedPrices(payload, true);
+}
+
+function namedPrices(payload: unknown, high: boolean): Map<string, number> {
+  const map = new Map<string, number>();
+  const body = payload && typeof payload === "object" ? (payload as { data?: unknown }) : {};
+  const data = Array.isArray(body.data) ? body.data : Array.isArray(payload) ? payload : [];
+  for (const item of data) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Record<string, unknown>;
+    const symbol = String(raw.symbol ?? "").trim().toUpperCase();
+    if (!/^\d{4}$/.test(symbol)) continue;
+    const last = Number(raw.last_price ?? raw.price);
+    const sessionHigh = Number(raw.session_high ?? raw.high);
+    const price = high ? Math.max(Number.isFinite(sessionHigh) ? sessionHigh : 0, Number.isFinite(last) ? last : 0) : last;
+    if (Number.isFinite(price) && price > 0) map.set(symbol, price);
+  }
+  return map;
+}
+
+function gainLabel(price: number | null | undefined, reference: number): string {
+  if (price == null || !(price > 0) || !(reference > 0)) return "—";
+  const gain = ((price - reference) / reference) * 100;
+  const sign = gain > 0 ? "+" : "";
+  return `${sign}${gain.toFixed(2)}%`;
 }
 
 function GainLabel({ label, low }: { label: string; low: number }) {

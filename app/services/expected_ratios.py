@@ -30,7 +30,7 @@ from app.services.tasi_clock import (
     session_phase,
 )
 
-FORMULA_VERSION = "chart-v2"
+FORMULA_VERSION = "inflow-v1"
 MIN_CONFIDENCE = 75
 STRONG_CLOSE_MIN = 50
 FALLBACK_SESSIONS = 3
@@ -84,7 +84,8 @@ WEIGHT_FUNDAMENTAL = BASE_WEIGHTS["fundamental"]
 
 DISCLAIMER = "البيانات المعروضة للاستشراف والتحليل فقط، وليست توصية مالية معتمدة للشراء أو البيع."
 FRESH_HINT = "تُحدَّث من إغلاق الجلسة. القراءة تقدير تحليلي لنسب الغد، وليست توصية شراء أو بيع."
-LOCKED_HINT = "قراءة مثبتة من إغلاق الجلسة المكتملة، وتُحدَّث بعد إغلاق اليوم."
+LOCKED_HINT = "قائمة مثبتة من 10:00 حتى 15:00 بتوقيت الرياض. التحديث مسموح قبل الافتتاح فقط."
+PREOPEN_HINT = "تحديث ما قبل الافتتاح متاح حتى 10:00. بعدها تُثبَّت الرموز حتى 15:00."
 
 
 def scan_expected_ratios(
@@ -147,7 +148,7 @@ def scan_expected_ratios(
         "count": len(picked),
         "min_confidence": MIN_CONFIDENCE,
         "first_hour": first_hour,
-        "hint": LOCKED_HINT if session_live else FRESH_HINT,
+        "hint": PREOPEN_HINT if phase == "preopen" else (LOCKED_HINT if session_live else FRESH_HINT),
         "disclaimer": DISCLAIMER,
         "scanned_at": current.isoformat(),
         "data": picked,
@@ -158,11 +159,17 @@ def scan_expected_ratios(
 
 
 def _rank_key(row: Mapping[str, Any]) -> tuple[Any, ...]:
+    inflow = row.get("net_inflow")
+    if inflow is None:
+        inflow = row.get("inflow_liquidity")
+    if inflow is None:
+        inflow = row.get("net_liquidity_pct")
     return (
-        0 if row.get("top_close_priority") else 1,
+        -float(inflow or 0.0),
+        0 if row.get("ema_aligned") else 1,
+        -float(row.get("rvol") or 0.0),
+        -float(row.get("momentum") or 0.0),
         -int(row["confidence"]),
-        0 if row.get("rebound_badge") else 1,
-        -float(row["expected_high"]),
         str(row["symbol"]),
     )
 
@@ -245,6 +252,19 @@ def score_snapshot(
     net_liquidity = _net_liquidity_pct(snapshot)
     limit_room = _limit_room_pct(close, prev_close, change)
     top_close = clv is not None and clv >= TOP_CLOSE_CLV
+    inflow = _number(snapshot.get("inflow"))
+    outflow = _number(snapshot.get("outflow"))
+    net_inflow = _number(snapshot.get("net_flow") or snapshot.get("net_inflow"))
+    if net_inflow is None and inflow is not None and outflow is not None:
+        net_inflow = inflow - outflow
+    elif net_inflow is None and inflow is not None:
+        net_inflow = inflow
+    inflow_liquidity = inflow if inflow is not None else net_inflow
+    if inflow_liquidity is None and volume > 0:
+        inflow_liquidity = close * volume
+    if net_inflow is None and inflow_liquidity is not None:
+        net_inflow = inflow_liquidity if (change or 0) >= 0 else -float(inflow_liquidity)
+    ema_aligned, ema10, ema20 = _ema_trend(bars, close)
     return {
         "symbol": symbol,
         "name": name,
@@ -279,6 +299,13 @@ def score_snapshot(
         "strong_close": _strong_close(change, rvol, clv),
         "close_location": None if clv is None else round(clv, 3),
         "net_liquidity_pct": None if net_liquidity is None else round(net_liquidity, 1),
+        "net_inflow": None if net_inflow is None else round(net_inflow, 2),
+        "inflow_liquidity": None if inflow_liquidity is None else round(float(inflow_liquidity), 2),
+        "rvol": None if rvol is None else round(rvol, 2),
+        "momentum": None if change is None else round(change, 2),
+        "ema10": None if ema10 is None else round(ema10, 4),
+        "ema20": None if ema20 is None else round(ema20, 4),
+        "ema_aligned": ema_aligned,
         "limit_room_pct": None if limit_room is None else round(limit_room, 2),
         "top_close_priority": bool(
             top_close
@@ -288,6 +315,27 @@ def score_snapshot(
             and limit_room >= LIMIT_ROOM_MIN
         ),
     }
+
+
+def _ema_trend(bars: list[Mapping[str, Any]], close: float) -> tuple[bool, float | None, float | None]:
+    closes = [_positive(bar.get("close")) for bar in bars]
+    series = [value for value in closes if value is not None]
+    if not series or series[-1] != close:
+        series.append(close)
+    ema10 = _ema_last(series, 10)
+    ema20 = _ema_last(series, 20)
+    aligned = bool(ema10 is not None and ema20 is not None and close > ema10 and ema10 > ema20)
+    return aligned, ema10, ema20
+
+
+def _ema_last(closes: list[float], period: int) -> float | None:
+    if len(closes) < period or period < 1:
+        return None
+    prev = sum(closes[:period]) / period
+    weight = 2 / (period + 1)
+    for value in closes[period:]:
+        prev = value * weight + prev * (1 - weight)
+    return prev
 
 
 def _net_liquidity_pct(snapshot: Mapping[str, Any]) -> float | None:
@@ -357,6 +405,7 @@ def _snapshots_for_day(feed: Any, cutoff: date) -> list[dict[str, Any]]:
                 "bars": prior,
                 "inflow": quote.get("inflow") if same_day else session.get("inflow"),
                 "outflow": quote.get("outflow") if same_day else session.get("outflow"),
+                "net_flow": quote.get("net_flow") if same_day else session.get("net_flow"),
             }
         )
     return rows

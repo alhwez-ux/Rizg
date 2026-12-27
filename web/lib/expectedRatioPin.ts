@@ -3,7 +3,7 @@ import { isBlockedSymbol } from "@/lib/shariah";
 import { tasiSessionPhase } from "@/lib/tasiClock";
 
 /** Bump with the backend FORMULA_VERSION so a book scored by an older formula is never held. */
-export const EXPECTED_FORMULA_VERSION = "chart-v2";
+export const EXPECTED_FORMULA_VERSION = "inflow-v1";
 const LEGACY_STORAGE_KEY = "rizg-expected-ratios-pin";
 const STORAGE_KEY = `${LEGACY_STORAGE_KEY}:${EXPECTED_FORMULA_VERSION}`;
 const RIYADH_OFFSET_MS = 3 * 60 * 60 * 1000;
@@ -17,16 +17,17 @@ export interface ExpectedRatioPin {
   peaks?: Record<string, number>;
 }
 
-export type VerificationStatus = "hit" | "partial" | "miss" | "pending";
+export type VerificationStatus = "hit" | "up" | "watch" | "miss" | "pending";
 
 export const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
-  hit: "متحقق",
-  partial: "جزئي",
-  miss: "لم يتحقق",
-  pending: "—",
+  hit: "تحقّق",
+  up: "صاعد",
+  watch: "مراقبة",
+  miss: "لم يتحقّق / كسر الوقف",
+  pending: "مراقبة",
 };
 
-export const VERIFICATION_RANK: Record<VerificationStatus, number> = { hit: 3, partial: 2, miss: 1, pending: 0 };
+export const VERIFICATION_RANK: Record<VerificationStatus, number> = { hit: 4, up: 3, watch: 2, pending: 1, miss: 0 };
 
 const PARTIAL_PROGRESS = 0.5;
 
@@ -73,18 +74,36 @@ export function riyadhCloseMs(iso: string): number | null {
   return Date.UTC(parsed.y, parsed.m - 1, parsed.d, 12, 30, 0);
 }
 
-/** The pinned book and its live check run through the closing auction, until 15:30 Asia/Riyadh on the next trading day. */
+/** 10:00 Asia/Riyadh on a calendar date. */
+export function riyadhOpenMs(iso: string): number | null {
+  const parsed = parseIsoDate(iso);
+  if (!parsed) return null;
+  return Date.UTC(parsed.y, parsed.m - 1, parsed.d, 7, 0, 0);
+}
+
+/** 15:00 Asia/Riyadh on a calendar date, when the locked expected-ratio book stops tracking. */
+export function riyadhSessionEndMs(iso: string): number | null {
+  const parsed = parseIsoDate(iso);
+  if (!parsed) return null;
+  return Date.UTC(parsed.y, parsed.m - 1, parsed.d, 12, 0, 0);
+}
+
+/** The pinned book stays locked from 10:00 until 15:00 Asia/Riyadh on the next trading day. */
 export function pinHoldUntilMs(sessionDate: string): number | null {
   const next = nextTradingDate(sessionDate);
   if (!next) return null;
-  return riyadhCloseMs(next);
+  return riyadhSessionEndMs(next);
 }
 
-/** True until 15:30 Asia/Riyadh on the next trading day. That instant itself has rolled. */
+/** True from 10:00 until 15:00 Asia/Riyadh on the next trading day. Pre-open may still refresh. */
 export function pinStillHeld(sessionDate: string, now: Date): boolean {
-  const until = pinHoldUntilMs(sessionDate);
-  if (until == null) return false;
-  return now.getTime() < until;
+  const next = nextTradingDate(sessionDate);
+  if (!next) return false;
+  const open = riyadhOpenMs(next);
+  const end = riyadhSessionEndMs(next);
+  if (open == null || end == null) return false;
+  const stamp = now.getTime();
+  return stamp >= open && stamp < end;
 }
 
 export function sessionHasClosed(sessionDate: string, now: Date): boolean {
@@ -97,19 +116,20 @@ function riyadhDate(now: Date): string {
   return formatUtcDate(now.getTime() + RIYADH_OFFSET_MS);
 }
 
-/** Live check on the next session, from the opening auction through the 15:30 close. */
+/** Live check on the next session, from 10:00 until 15:00 Asia/Riyadh. */
 export function verificationWindowOpen(sessionDate: string, now: Date): boolean {
-  if (!pinStillHeld(sessionDate, now)) return false;
-  const next = nextTradingDate(sessionDate);
-  if (!next || riyadhDate(now) !== next) return false;
-  const phase = tasiSessionPhase(now);
-  return phase === "preopen" || phase === "open" || phase === "auction";
+  return pinStillHeld(sessionDate, now);
 }
 
-/** The verification session has closed; statuses are final from 15:30 on. */
+/** The locked session has reached 15:00; statuses are final from that instant. */
 export function verificationFinal(sessionDate: string, now: Date): boolean {
   const until = pinHoldUntilMs(sessionDate);
   return until != null && now.getTime() >= until;
+}
+
+export function expectedBookRefreshOpen(now: Date): boolean {
+  const phase = tasiSessionPhase(now);
+  return phase === "closed" || phase === "weekend" || phase === "preopen";
 }
 
 /** Share of the way from the reference close to the nearest hurdle (breakout or low end of the ratio). */
@@ -126,13 +146,14 @@ export function ratioProgress(row: ExpectedRatioRow, price: number | null | unde
 export function verificationStatus(
   row: ExpectedRatioRow,
   peak: number | null | undefined,
-  opts: { started: boolean; final: boolean; hit?: boolean },
+  opts: { started: boolean; final: boolean; hit?: boolean; last?: number | null },
 ): VerificationStatus {
   if (opts.hit || ratioAchieved(row, peak)) return "hit";
-  if (!opts.started && !opts.final) return "pending";
-  const progress = ratioProgress(row, peak);
-  if (progress != null && progress >= PARTIAL_PROGRESS) return "partial";
-  return opts.final ? "miss" : "pending";
+  const last = opts.last ?? peak;
+  if (last != null && last > 0 && last + 1e-9 < row.closePrice) return "miss";
+  if (!opts.started && !opts.final) return "watch";
+  if ((last != null && last > row.closePrice) || (peak != null && peak > row.closePrice)) return "up";
+  return opts.final ? "miss" : "watch";
 }
 
 function cleanRows(rows: ExpectedRatioRow[]): ExpectedRatioRow[] {
@@ -165,7 +186,8 @@ export function adoptExpectedPin(
   const held = current != null && formula != null && current.formula !== formula ? null : current;
   if (held && pinStillHeld(held.sessionDate, now)) return held;
   const rows = incoming ? cleanRows(incoming.rows) : [];
-  if (rows.length && sessionHasClosed(sessionDate, now) && pinStillHeld(sessionDate, now)) {
+  const refreshOpen = expectedBookRefreshOpen(now);
+  if (rows.length && refreshOpen && (sessionHasClosed(sessionDate, now) || tasiSessionPhase(now) === "preopen")) {
     const same = held && held.sessionDate === sessionDate ? held : null;
     const peaks = Object.fromEntries(Object.entries(same?.peaks ?? {}).filter(([symbol]) => rows.some((row) => row.symbol === symbol)));
     return {

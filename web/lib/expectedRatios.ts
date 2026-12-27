@@ -1,8 +1,8 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, HEAVY_API_TIMEOUT_MS } from "@/lib/api";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol } from "@/lib/shariah";
 
-const READ_TIMEOUT_MS = 12_000;
+const READ_TIMEOUT_MS = HEAVY_API_TIMEOUT_MS;
 
 export interface ExpectedRatioRow {
   symbol: string;
@@ -24,6 +24,11 @@ export interface ExpectedRatioRow {
   changePercent: number | null;
   closeLocation?: number | null;
   netLiquidityPct?: number | null;
+  netInflow?: number | null;
+  inflowLiquidity?: number | null;
+  rvol?: number | null;
+  momentum?: number | null;
+  emaAligned?: boolean;
   limitRoomPct?: number | null;
   /** Close in the top 10% of the range, net liquidity above 53%, and room left to the +10% limit. */
   topClosePriority?: boolean;
@@ -85,14 +90,14 @@ export function parseExpectedRatios(payload: unknown): ExpectedRatiosResponse {
   const data = Array.isArray(body.data)
     ? body.data.map(parseRow).filter((row): row is ExpectedRatioRow => row != null)
     : [];
-  data.sort(byConfidence);
+  data.sort(byInflow);
   const nearMin = toFiniteNumber(body.near_min) ?? 60;
   const near =
     data.length === 0 && Array.isArray(body.near)
       ? body.near
           .map((raw) => parseRow(raw, nearMin))
           .filter((row): row is ExpectedRatioRow => row != null && row.confidence < 75)
-          .sort(byConfidence)
+          .sort(byInflow)
       : [];
   const listed = new Set([...data, ...near].map((row) => row.symbol));
   const surprises = Array.isArray(body.surprises)
@@ -120,12 +125,17 @@ export function parseExpectedRatios(payload: unknown): ExpectedRatiosResponse {
   };
 }
 
-function byConfidence(left: ExpectedRatioRow, right: ExpectedRatioRow): number {
+function inflowValue(row: ExpectedRatioRow): number {
+  return row.netInflow ?? row.inflowLiquidity ?? row.netLiquidityPct ?? 0;
+}
+
+function byInflow(left: ExpectedRatioRow, right: ExpectedRatioRow): number {
   return (
-    Number(right.topClosePriority) - Number(left.topClosePriority) ||
+    inflowValue(right) - inflowValue(left) ||
+    Number(right.emaAligned) - Number(left.emaAligned) ||
+    (right.rvol ?? 0) - (left.rvol ?? 0) ||
+    (right.momentum ?? 0) - (left.momentum ?? 0) ||
     right.confidence - left.confidence ||
-    Number(Boolean(right.reboundBadge)) - Number(Boolean(left.reboundBadge)) ||
-    right.expectedHigh - left.expectedHigh ||
     left.symbol.localeCompare(right.symbol)
   );
 }
@@ -184,6 +194,11 @@ function parseRow(raw: unknown, floor?: number): ExpectedRatioRow | null {
     changePercent: toFiniteNumber(row.change_percent),
     closeLocation,
     netLiquidityPct,
+    netInflow: toFiniteNumber(row.net_inflow),
+    inflowLiquidity: toFiniteNumber(row.inflow_liquidity),
+    rvol: toFiniteNumber(row.rvol),
+    momentum: toFiniteNumber(row.momentum) ?? toFiniteNumber(row.change_percent),
+    emaAligned: row.ema_aligned === true,
     limitRoomPct,
     topClosePriority: row.top_close_priority === true || topClosePriority(closeLocation, netLiquidityPct, limitRoomPct),
   };
