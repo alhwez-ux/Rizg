@@ -248,6 +248,18 @@ export function StickyMarketBar({
 
       <div className="ms-auto flex shrink-0 items-center gap-1 whitespace-nowrap">
         {action}
+        <button
+          type="button"
+          data-tickchart-open
+          title={ar.tickchartOpenHint}
+          aria-label={ar.tickchartOpenHint}
+          onClick={() => {
+            window.open("https://www.tickerchart.net/app/ar", "_blank", "noopener,noreferrer");
+          }}
+          className={`${PILL} border-sky-500/40 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20`}
+        >
+          {ar.tickchartOpen}
+        </button>
         <TickChartStreamBadge />
         <span
           data-bar-market
