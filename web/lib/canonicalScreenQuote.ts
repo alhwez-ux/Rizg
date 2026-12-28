@@ -99,7 +99,8 @@ export function canonicalScreenQuote(
   const bridgeLag = quoteLagsSession(bridgeDate, now);
   const reportCurrent = reportDate != null && reportDate >= active && reportPrice != null;
   /** A leftover bridge row from an earlier session yields to the confirmed close of the active session. */
-  const useReportClose = Boolean((!positive(bridge?.price) || bridgeLag) && reportCurrent);
+  const bridgeCurrent = Boolean(positive(bridge?.price) && !bridgeLag);
+  const useReportClose = Boolean(!bridgeCurrent && reportCurrent);
   const liveBridge = useReportClose ? null : bridge;
   const price = positive(liveBridge?.price) ?? reportPrice;
   const reportAgrees = price != null && reportPrice != null && Math.abs(price - reportPrice) / price <= 0.0025;

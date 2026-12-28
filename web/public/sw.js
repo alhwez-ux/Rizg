@@ -12,9 +12,26 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Lets the browser offer installation. The handler does not answer the request,
-// so pages, data files, and API calls stay on the network exactly as before.
-self.addEventListener("fetch", () => {});
+function isQuoteApi(url) {
+  const path = url.pathname;
+  return (
+    path.startsWith("/api/") ||
+    path.includes("live-feed") ||
+    path.includes("yahoo-session") ||
+    path.includes("tickchart") ||
+    path.includes("quotes")
+  );
+}
+
+// Quote and session APIs always hit the network. This worker never stores those payloads.
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (!isQuoteApi(url)) return;
+  event.respondWith(fetch(request, { cache: "no-store" }));
+});
 
 self.addEventListener("message", (event) => {
   const data = event.data;

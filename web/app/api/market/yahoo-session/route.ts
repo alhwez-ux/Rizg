@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     .split(",")
     .map((symbol) => symbol.trim().toUpperCase())
     .filter((symbol) => /^\d{4}$/.test(symbol))
-    .slice(0, 40);
+    .slice(0, 80);
   if (symbols.length === 0) {
     return NextResponse.json({ success: true, source: "YF", data: [] }, { headers: { "Cache-Control": "private, no-store" } });
   }

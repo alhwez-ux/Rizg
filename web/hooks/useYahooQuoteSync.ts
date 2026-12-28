@@ -4,17 +4,19 @@ import { useEffect } from "react";
 
 import { liveFeedClientSnapshot } from "@/hooks/useLiveFeedQuotes";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
-import { isTasiLiveSession } from "@/lib/tasiClock";
+import { isPostCloseSession, isTasiLiveSession } from "@/lib/tasiClock";
 import {
   applyYahooSessionQuotes,
   buildQuoteSession,
-  clearQuoteOverrides,
+  clearStaleQuoteOverrides,
+  subscribeWatchedQuotes,
   watchedQuoteSymbols,
   watchQuoteSymbols,
 } from "@/lib/quoteSession";
 
 const YAHOO_TIMEOUT_MS = 8_000;
 const YAHOO_POLL_MS = 20_000;
+const YAHOO_BATCH = 40;
 
 function staleSymbols(): string[] {
   const feed = liveFeedClientSnapshot();
@@ -22,17 +24,22 @@ function staleSymbols(): string[] {
   const watched = watchedQuoteSymbols();
   const wanted = watched.length ? watched : [...session.quoteMap.keys()];
   const stale: string[] = [];
-  const closed = !isTasiLiveSession();
+  const closed = isPostCloseSession() || !isTasiLiveSession();
   for (const symbol of wanted) {
     const quote = session.quoteMap.get(symbol);
     if (closed || !feed.live || !quote || quote.lag || quote.feed !== "TC") stale.push(symbol);
   }
-  return stale.slice(0, 40);
+  return stale;
 }
 
-async function hydrateYahooQuotes(force = false): Promise<void> {
-  if (force) clearQuoteOverrides();
-  const symbols = force ? [...new Set([...watchedQuoteSymbols(), ...staleSymbols()])] : staleSymbols();
+function chunkSymbols(symbols: string[]): string[][] {
+  const unique = [...new Set(symbols.map((symbol) => symbol.trim().toUpperCase()).filter((symbol) => /^\d{4}$/.test(symbol)))];
+  const batches: string[][] = [];
+  for (let index = 0; index < unique.length; index += YAHOO_BATCH) batches.push(unique.slice(index, index + YAHOO_BATCH));
+  return batches;
+}
+
+async function fetchYahooBatch(symbols: string[]): Promise<void> {
   if (symbols.length === 0) return;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), YAHOO_TIMEOUT_MS);
@@ -72,6 +79,14 @@ async function hydrateYahooQuotes(force = false): Promise<void> {
   }
 }
 
+async function hydrateYahooQuotes(force = false): Promise<void> {
+  if (force) clearStaleQuoteOverrides();
+  const symbols = force ? [...new Set([...watchedQuoteSymbols(), ...staleSymbols()])] : staleSymbols();
+  for (const batch of chunkSymbols(symbols)) {
+    await fetchYahooBatch(batch);
+  }
+}
+
 export function useYahooQuoteSync(symbols: string[] = []): void {
   const key = symbols
     .map((symbol) => symbol.trim().toUpperCase())
@@ -88,9 +103,13 @@ export function useYahooQuoteSync(symbols: string[] = []): void {
     const onRefresh = () => {
       void hydrateYahooQuotes(true);
     };
+    const stopWatch = subscribeWatchedQuotes(() => {
+      void hydrateYahooQuotes();
+    });
     window.addEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     return () => {
       window.clearInterval(timer);
+      stopWatch();
       window.removeEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     };
   }, [key]);

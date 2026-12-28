@@ -106,8 +106,42 @@ function stampStock(row: LiveStockQuote, receivedAt: string): LiveStockQuote {
   };
 }
 
+function stockSessionDate(row: LiveStockQuote): string {
+  const stamped = String(row.sessionDate ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(stamped)) return stamped;
+  return riyadhDateOf(row.asOf) ?? "";
+}
+
+function stockTime(row: LiveStockQuote): number {
+  const at = Date.parse(String(row.asOf ?? ""));
+  return Number.isFinite(at) ? at : 0;
+}
+
+/** Keep the newer per-ticker print. An older snapshot must not overwrite a verified session row. */
+function newerStock(previous: LiveStockQuote | undefined, incoming: LiveStockQuote): LiveStockQuote {
+  if (!previous) return incoming;
+  const previousDay = stockSessionDate(previous);
+  const incomingDay = stockSessionDate(incoming);
+  if (previousDay && incomingDay && incomingDay < previousDay) return previous;
+  if (
+    previousDay &&
+    incomingDay &&
+    incomingDay === previousDay &&
+    stockTime(incoming) > 0 &&
+    stockTime(previous) > 0 &&
+    stockTime(incoming) < stockTime(previous) &&
+    previous.price > 0
+  ) {
+    return previous;
+  }
+  return incoming;
+}
+
 function mergeStocks(previous: LiveStockQuote[], next: LiveStockQuote[], receivedAt: string) {
   const map = new Map(previous.map((row) => [row.symbol, row]));
-  for (const row of next) map.set(row.symbol, stampStock(row, receivedAt));
+  for (const row of next) {
+    const stamped = stampStock(row, receivedAt);
+    map.set(stamped.symbol, newerStock(map.get(stamped.symbol), stamped));
+  }
   return [...map.values()];
 }

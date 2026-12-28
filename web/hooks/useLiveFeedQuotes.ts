@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { feedSourceState, liveFeedClientFresh, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
-import type { LiveStockQuote } from "@/lib/liveFeed";
+import { feedSourceState, liveFeedClientFresh, mergeLiveStocks, normalizeLiveStocks, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
 
 const EMPTY: LiveFeedClientSnapshot = { live: false, receivedAt: null, tasi: null, stocks: [] };
 
@@ -35,8 +34,8 @@ export async function refreshLiveFeedClient(): Promise<LiveFeedClientSnapshot> {
         publish({ ...current, live: false, sourceState: feedSourceState(false, current) });
         return;
       }
-      const incoming = Array.isArray(payload.stocks) ? (payload.stocks as LiveStockQuote[]) : [];
-      const stocks = incoming.length ? incoming : current.stocks;
+      const incoming = normalizeLiveStocks(payload.stocks);
+      const stocks = incoming.length ? mergeLiveStocks(current.stocks, incoming) : current.stocks;
       const receivedAt = typeof payload.receivedAt === "string" ? payload.receivedAt : current.receivedAt;
       const live = liveFeedClientFresh({ live: payload.live === true, receivedAt });
       const tasi = payload.tasi && typeof payload.tasi === "object" ? (payload.tasi as LiveFeedClientSnapshot["tasi"]) : current.tasi;
