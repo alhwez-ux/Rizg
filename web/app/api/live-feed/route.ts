@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { liveFeedAgeMs, liveFeedCoverage, liveFeedIsFresh, parseLiveFeedBody, bridgeTokenMatches, LIVE_FEED_SOURCE, type LiveFeedSnapshot, type LiveStockQuote } from "@/lib/liveFeed";
-import { riyadhDateOf } from "@/lib/liquidityGuard";
+import { activeSessionDate, riyadhDateOf } from "@/lib/liquidityGuard";
 import { readLiveFeed, writeLiveFeed } from "@/lib/liveFeedStore";
 
 export const dynamic = "force-dynamic";
@@ -138,10 +138,14 @@ function newerStock(previous: LiveStockQuote | undefined, incoming: LiveStockQuo
 }
 
 function mergeStocks(previous: LiveStockQuote[], next: LiveStockQuote[], receivedAt: string) {
+  const active = activeSessionDate(new Date(receivedAt));
   const map = new Map(previous.map((row) => [row.symbol, row]));
   for (const row of next) {
     const stamped = stampStock(row, receivedAt);
     map.set(stamped.symbol, newerStock(map.get(stamped.symbol), stamped));
   }
-  return [...map.values()];
+  return [...map.values()].filter((row) => {
+    const day = stockSessionDate(row);
+    return !day || day >= active;
+  });
 }

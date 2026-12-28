@@ -95,7 +95,15 @@ export function mergeLiveStocks(previous: LiveStockQuote[] | null | undefined, i
     if (priorDay && nextDay && nextDay === priorDay && stockTime(row) > 0 && stockTime(prior) > 0 && stockTime(row) < stockTime(prior)) continue;
     map.set(symbol, { ...row, symbol });
   }
-  return [...map.values()];
+  const incomingDays = (incoming ?? [])
+    .map((row) => stockSessionDate(row))
+    .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day))
+    .sort();
+  const latest = incomingDays[incomingDays.length - 1] ?? "";
+  return [...map.values()].filter((row) => {
+    const day = stockSessionDate(row);
+    return !latest || !day || day >= latest;
+  });
 }
 
 export function liveStockQuote(stocks: LiveStockQuote[] | null | undefined, symbol: string): LiveStockQuote | null {

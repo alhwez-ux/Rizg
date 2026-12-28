@@ -161,6 +161,27 @@ function pickQuote(now: Date, ...quotes: Array<CanonicalQuote | null | undefined
   return winner;
 }
 
+function quotePricesDisagree(left: number, right: number): boolean {
+  const gap = Math.abs(left - right);
+  return gap >= 0.015 || gap / Math.max(left, right) >= 0.004;
+}
+
+function pickSessionClose(
+  now: Date,
+  tape: CanonicalQuote | null,
+  yahoo: CanonicalQuote | null,
+  held: CanonicalQuote | null,
+): CanonicalQuote | null {
+  if (isPostCloseSession(now)) {
+    const verifiedYahoo = yahoo && !yahoo.lag ? yahoo : held && isYahooQuote(held) && !held.lag ? held : null;
+    const verifiedTape = tape && !tape.lag && tape.feed === "TC" ? tape : null;
+    if (verifiedTape && verifiedYahoo && quotePricesDisagree(verifiedTape.price, verifiedYahoo.price)) return verifiedYahoo;
+    if (verifiedTape) return verifiedTape;
+    if (verifiedYahoo) return verifiedYahoo;
+  }
+  return pickQuote(now, tape, yahoo, held && isVerifiedClose(held) ? held : null);
+}
+
 export function applyYahooSessionQuotes(
   rows: Array<{
     symbol: string;
@@ -374,7 +395,7 @@ export function buildQuoteSession(feed: LiveFeedClientSnapshot | null | undefine
     const current = quoteMap.get(symbol) ?? null;
     const yahoo = yahooOverlay.get(symbol) ?? null;
     const held = lastValid.get(symbol) ?? null;
-    const winner = pickQuote(now, current, yahoo, held && isVerifiedClose(held) ? held : null);
+    const winner = pickSessionClose(now, current, yahoo, held);
     if (winner) {
       quoteMap.set(symbol, winner);
       rememberCanonicalQuote(winner, now);
@@ -436,8 +457,10 @@ export function quoteMapBridge(
     symbol: mapped.symbol,
     name: tape?.name ?? null,
     price: mapped.price,
-    change: tape?.change ?? null,
-    changePct: mapped.changePct ?? tape?.changePct ?? null,
+    change: tape && Math.abs((tape.price ?? 0) - mapped.price) / mapped.price <= 0.0025 ? tape.change ?? null : null,
+    changePct:
+      mapped.changePct ??
+      (tape && Math.abs((tape.price ?? 0) - mapped.price) / mapped.price <= 0.0025 ? tape.changePct ?? null : null),
     volume: tape?.volume ?? null,
     turnover: tape?.turnover ?? null,
     trades: tape?.trades ?? null,

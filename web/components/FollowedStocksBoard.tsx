@@ -336,8 +336,8 @@ function FollowedStockRow({
   const bridge = quoteMapBridge(mapped, tape);
   const screen = canonicalScreenQuote(bridge, report, { feedAt: liveFeed.receivedAt });
   useEffect(() => {
-    publishRadarShownPrice(company.symbol, screen.price ?? bridge?.price ?? report?.last_price);
-  }, [bridge?.price, company.symbol, report?.last_price, screen.price]);
+    publishRadarShownPrice(company.symbol, screen.price ?? bridge?.price ?? null);
+  }, [bridge?.price, company.symbol, screen.price]);
   useEffect(() => () => clearRadarShownPrice(company.symbol), [company.symbol]);
 
   const name = company.nameLocked
@@ -367,14 +367,18 @@ function FollowedStockRow({
       heldLows,
       "low",
     );
-  /** Change is always against the previous session close; a bare open-to-last move is never shown as the change. */
+  /** Displayed النسبة is open-relative; the prior-close percent stays in the tooltip only. */
   const changePercent = finitePercent(screen.changePct);
+  const priorClosePct = finitePercent(screen.priorClosePct);
   const drawdownPct = screen.drawdownPct;
   const drawdownTitle =
     drawdownPct != null && drawdownPct > 0 ? `${ar.sessionDrawdown} -${drawdownPct.toFixed(2)}%` : null;
+  const priorCloseTitle =
+    priorClosePct != null ? `${ar.followedColChange} ${formatPercent(priorClosePct, 2)}` : null;
   const quoteTitle = [
     mapped?.feed ?? "TC",
     quoteStamp(mapped?.asOf ?? report?.quoted_at),
+    priorCloseTitle,
     drawdownTitle,
     screen.lag ? ar.priorCloseUnsynced : null,
   ]
@@ -560,7 +564,7 @@ function FollowedStockRow({
         data-quote-source={mapped?.feed ?? "TC"}
         data-quote-asof={mapped?.asOf ?? ""}
       >
-        <span dir="ltr">{pricePending ? dash : changePercent == null ? ar.missingFromSource : formatPercent(changePercent, 2)}</span>
+        <span dir="ltr" className="tabular-nums">{pricePending ? dash : changePercent == null ? ar.missingFromSource : formatPercent(changePercent, 2)}</span>
       </td>
       <td
         className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}

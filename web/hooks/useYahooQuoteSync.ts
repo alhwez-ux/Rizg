@@ -8,7 +8,7 @@ import { isPostCloseSession, isTasiLiveSession } from "@/lib/tasiClock";
 import {
   applyYahooSessionQuotes,
   buildQuoteSession,
-  clearStaleQuoteOverrides,
+  clearQuoteOverrides,
   subscribeWatchedQuotes,
   watchedQuoteSymbols,
   watchQuoteSymbols,
@@ -80,7 +80,7 @@ async function fetchYahooBatch(symbols: string[]): Promise<void> {
 }
 
 async function hydrateYahooQuotes(force = false): Promise<void> {
-  if (force) clearStaleQuoteOverrides();
+  if (force) clearQuoteOverrides();
   const symbols = force ? [...new Set([...watchedQuoteSymbols(), ...staleSymbols()])] : staleSymbols();
   for (const batch of chunkSymbols(symbols)) {
     await fetchYahooBatch(batch);

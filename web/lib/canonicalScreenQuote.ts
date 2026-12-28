@@ -8,6 +8,7 @@ export interface CanonicalScreenQuote {
   price: number | null;
   prevClose: number | null;
   changePct: number | null;
+  priorClosePct: number | null;
   high: number | null;
   low: number | null;
   open: number | null;
@@ -63,6 +64,24 @@ export function changeFromClose(price: number | null, prevClose: number | null):
   return ((price - prevClose) / prevClose) * 100;
 }
 
+/** Displayed النسبة is open-relative whenever both the session close and open exist. */
+export function changeFromOpen(price: number | null, open: number | null): number | null {
+  if (price == null || open == null || !(price > 0) || !(open > 0)) return null;
+  return ((price - open) / open) * 100;
+}
+
+function consistentPrevClose(
+  quote: Pick<LiveStockQuote, "price" | "change" | "changePct"> | null | undefined,
+): number | null {
+  const previous = prevCloseFromQuote(quote);
+  if (previous == null || quote?.price == null) return previous;
+  if (quote.changePct != null && Number.isFinite(quote.changePct) && quote.changePct > -100) {
+    const implied = changeFromClose(quote.price, previous);
+    if (implied != null && Math.abs(implied - quote.changePct) > 0.2) return null;
+  }
+  return previous;
+}
+
 export function drawdownFromHigh(price: number | null, high: number | null): number | null {
   if (price == null || high == null || !(price > 0) || !(high > 0)) return null;
   if (price >= high) return 0;
@@ -70,9 +89,9 @@ export function drawdownFromHigh(price: number | null, high: number | null): num
 }
 
 /**
- * One price / previous-close / percent for المتابعة and الرادار.
- * The 127.0.0.1:4000 bridge print wins; the report fills only when the bridge row is absent.
- * Percent is always recomputed from that price and the same previous close.
+ * One price / open / percent for المتابعة and الرادار.
+ * The verified session close wins; a stale report/last-quotes row fills only when that close is absent.
+ * Displayed النسبة is ((close - open) / open) * 100 when both prints exist.
  */
 export function canonicalScreenQuote(
   bridge: LiveStockQuote | null | undefined,
@@ -100,9 +119,9 @@ export function canonicalScreenQuote(
   const reportCurrent = reportDate != null && reportDate >= active && reportPrice != null;
   /** A leftover bridge row from an earlier session yields to the confirmed close of the active session. */
   const bridgeCurrent = Boolean(positive(bridge?.price) && !bridgeLag);
-  const useReportClose = Boolean(!bridgeCurrent && reportCurrent);
-  const liveBridge = useReportClose ? null : bridge;
-  const price = positive(liveBridge?.price) ?? reportPrice;
+  const useReportClose = false;
+  const liveBridge = bridgeLag ? null : bridge;
+  const price = positive(liveBridge?.price);
   const reportAgrees = price != null && reportPrice != null && Math.abs(price - reportPrice) / price <= 0.0025;
   const reportPrev =
     (useReportClose || reportAgrees) && price != null && report?.change_percent != null && Number.isFinite(report.change_percent) && report.change_percent > -100
@@ -110,19 +129,21 @@ export function canonicalScreenQuote(
       : (useReportClose || reportAgrees) && price != null && report?.book_change != null && Number.isFinite(report.book_change) && report.book_change > -100
         ? price / (1 + report.book_change / 100)
         : null;
-  const prevClose = prevCloseFromQuote(liveBridge ?? null) ?? (reportPrev != null && reportPrev > 0 ? reportPrev : null);
-  const changePct =
+  const prevClose = consistentPrevClose(liveBridge ?? null) ?? (reportPrev != null && reportPrev > 0 ? reportPrev : null);
+  const priorClosePct =
     changeFromClose(price, prevClose) ??
     finite(liveBridge?.changePct) ??
     (useReportClose || reportAgrees ? finite(report?.change_percent) ?? finite(report?.book_change) : null);
-  const high = positive(liveBridge?.high) ?? positive(report?.session_high) ?? positive(report?.book_high);
-  const low = positive(liveBridge?.low) ?? positive(report?.session_low) ?? positive(report?.book_low);
-  const open = positive(liveBridge?.open) ?? positive(report?.session_open) ?? positive(report?.book_open);
+  const high = positive(liveBridge?.high) ?? (bridgeCurrent ? null : positive(report?.session_high) ?? positive(report?.book_high));
+  const low = positive(liveBridge?.low) ?? (bridgeCurrent ? null : positive(report?.session_low) ?? positive(report?.book_low));
+  const open = positive(liveBridge?.open) ?? (bridgeCurrent ? null : positive(report?.session_open) ?? positive(report?.book_open));
+  const changePct = changeFromOpen(price, open) ?? priorClosePct;
   const sessionDate = useReportClose ? reportDate : bridgeDate ?? reportDate;
   return {
     price,
     prevClose,
     changePct,
+    priorClosePct,
     high,
     low,
     open,
