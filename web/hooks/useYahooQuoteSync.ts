@@ -4,6 +4,7 @@ import { useEffect } from "react";
 
 import { liveFeedClientSnapshot } from "@/hooks/useLiveFeedQuotes";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
+import { isTasiLiveSession } from "@/lib/tasiClock";
 import {
   applyYahooSessionQuotes,
   buildQuoteSession,
@@ -21,11 +22,12 @@ function staleSymbols(): string[] {
   const watched = watchedQuoteSymbols();
   const wanted = watched.length ? watched : [...session.quoteMap.keys()];
   const stale: string[] = [];
+  const closed = !isTasiLiveSession();
   for (const symbol of wanted) {
     const quote = session.quoteMap.get(symbol);
-    if (!feed.live || !quote || quote.lag || quote.feed !== "TC") stale.push(symbol);
+    if (closed || !feed.live || !quote || quote.lag || quote.feed !== "TC") stale.push(symbol);
   }
-  return stale.slice(0, 24);
+  return stale.slice(0, 40);
 }
 
 async function hydrateYahooQuotes(force = false): Promise<void> {

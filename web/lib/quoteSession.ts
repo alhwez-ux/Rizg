@@ -2,6 +2,7 @@ import { liveFeedAgeMs } from "@/lib/liveFeed";
 import type { LiveStockQuote } from "@/lib/liveFeed";
 import { activeSessionDate, riyadhDateOf } from "@/lib/liquidityGuard";
 import { quoteLagsSession, quoteSessionDate } from "@/lib/canonicalScreenQuote";
+import { isTasiLiveSession } from "@/lib/tasiClock";
 import {
   CACHED_CLOSED_LABEL,
   feedSourceState,
@@ -145,6 +146,11 @@ function tickerChartUsable(quote: CanonicalQuote | null | undefined, feedLive: b
   return quote.feed === "TC" && (quote.source === "live" || quote.source === "cached_closed");
 }
 
+function quotePricesDisagree(left: number, right: number): boolean {
+  const gap = Math.abs(left - right);
+  return gap >= 0.015 || gap / Math.max(left, right) >= 0.004;
+}
+
 function positivePrice(value: number | null | undefined): number | null {
   return value != null && Number.isFinite(value) && value > 0 ? value : null;
 }
@@ -264,6 +270,12 @@ export function buildQuoteSession(feed: LiveFeedClientSnapshot | null | undefine
   for (const symbol of wanted) {
     const current = quoteMap.get(symbol) ?? null;
     const yahoo = yahooOverlay.get(symbol) ?? null;
+    const closedMismatch =
+      Boolean(current && yahoo && !yahoo.lag && !isTasiLiveSession(now) && quotePricesDisagree(current.price, yahoo.price));
+    if (closedMismatch && yahoo) {
+      quoteMap.set(symbol, yahoo);
+      continue;
+    }
     if (tickerChartUsable(current, live) && current) continue;
     if (yahoo && !yahoo.lag) {
       quoteMap.set(symbol, yahoo);
