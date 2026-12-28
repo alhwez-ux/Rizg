@@ -5,14 +5,15 @@ import { useEffect, useMemo, useState } from "react";
 import { CompanyName } from "@/components/CompanyName";
 import { FinancialGradeBadge } from "@/components/GradeBadge";
 import { DataSkeleton } from "@/components/DataSkeleton";
-import { PathBadge } from "@/components/PathBadge";
 import { ar } from "@/lib/ar";
 import { fetchDailyLiquidity, type DailyLiquidityRow, type LiquidityGrade } from "@/lib/dailyLiquidity";
 import { formatMoney, formatPercent, formatPrice, formatVolume } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useQuoteSession } from "@/hooks/useQuoteSession";
 import { sessionPollMs } from "@/lib/sessionPoll";
+import { canonicalCloseFields, watchQuoteSymbols } from "@/lib/quoteSession";
 
 const GRADE_TONE: Record<LiquidityGrade, string> = {
   A: "border-emerald-400/40 bg-emerald-500/15 text-emerald-200",
@@ -42,6 +43,7 @@ export function DailyLiquidityCard({
   const [late, setLate] = useState(false);
   const [filter, setFilter] = useState<LiquidityGrade | "all">("all");
   const { isConnected } = useConnectionGuard();
+  const quoteSession = useQuoteSession();
 
   const reveal = async () => {
     if (!isConnected) return;
@@ -98,6 +100,9 @@ export function DailyLiquidityCard({
       ),
     [filter, rows, shariahFilter],
   );
+  useEffect(() => {
+    watchQuoteSymbols(visible.map((row) => row.symbol));
+  }, [visible]);
 
   return (
     <section className="rounded-2xl border border-zinc-800/80 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
@@ -164,7 +169,11 @@ export function DailyLiquidityCard({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-800/60 text-sm">
-                    {visible.map((row) => (
+                    {visible.map((row) => {
+                      const fields = canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase()));
+                      const last = fields.price ?? row.last_price;
+                      const change = fields.changePct ?? row.price_change_pct;
+                      return (
                       <tr
                         key={row.symbol}
                         className="cursor-pointer transition-colors hover:bg-zinc-950/40"
@@ -198,23 +207,22 @@ export function DailyLiquidityCard({
                         >
                           {formatMoney(row.net_flow)}
                         </td>
-                        <td className="p-3 text-center font-mono font-semibold text-zinc-100" dir="ltr">
-                          {formatPrice(row.last_price)}
+                        <td className="p-3 text-center font-mono font-semibold tabular-nums text-zinc-100" dir="ltr">
+                          {formatPrice(last)}
                         </td>
                         <td
-                          className={`p-3 text-center font-mono ${signedClass(row.price_change_pct)}`}
+                          className={`p-3 text-center font-mono tabular-nums ${signedClass(change)}`}
                           dir="ltr"
+                          title={fields.priorClosePct != null ? formatPercent(fields.priorClosePct, 2) : undefined}
                         >
-                          <span className="inline-flex flex-col items-center gap-1">
-                            {formatPercent(row.price_change_pct)}
-                            <PathBadge price={row.last_price} change={row.price_change_pct} />
-                          </span>
+                          {formatPercent(change, 2)}
                         </td>
                         <td className="p-3 text-center font-mono text-zinc-200" dir="ltr">
                           {row.volume ? formatVolume(row.volume) : "—"}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

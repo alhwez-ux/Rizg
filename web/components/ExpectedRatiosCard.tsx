@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
+import { canonicalCloseFields, watchQuoteSymbols } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
@@ -95,6 +97,7 @@ export function ExpectedRatiosCard({
 }) {
   const { isConnected } = useConnectionGuard();
   const feed = useLiveFeedQuotes();
+  const quoteSession = useQuoteSession();
   const [pin, setPin] = useState<ExpectedRatioPin | null>(null);
   const [quotes, setQuotes] = useState<Map<string, number>>(() => new Map());
   const [lasts, setLasts] = useState<Map<string, number>>(() => new Map());
@@ -216,7 +219,7 @@ export function ExpectedRatiosCard({
     for (const row of pin.rows) {
       const live = watching || final ? quotes.get(row.symbol) : undefined;
       const peak = Math.max(pin.peaks?.[row.symbol] ?? 0, highs.get(row.symbol) ?? 0, live ?? 0) || null;
-      const last = lasts.get(row.symbol) ?? null;
+      const last = canonicalCloseFields(quoteSession.quoteMap.get(row.symbol)).price ?? lasts.get(row.symbol) ?? null;
       map.set(
         row.symbol,
         verificationStatus(row, peak, {
@@ -228,7 +231,7 @@ export function ExpectedRatiosCard({
       );
     }
     return map;
-  }, [final, highs, lasts, pin, quotes, watching]);
+  }, [final, highs, lasts, pin, quoteSession, quotes, watching]);
   const ranks = useMemo(
     () => new Map([...statuses].map(([symbol, status]) => [symbol, VERIFICATION_RANK[status]] as const)),
     [statuses],
@@ -236,6 +239,9 @@ export function ExpectedRatiosCard({
   const ratioRows = useMemo(() => orderExpectedRows(rows, ratioSort, ranks), [ranks, ratioSort, rows]);
   const nearRows = useMemo(() => orderExpectedRows(near, ratioSort, NO_RANKS), [near, ratioSort]);
   const surpriseRows = useMemo(() => orderSurpriseRows(surprises, surpriseSort), [surprises, surpriseSort]);
+  useEffect(() => {
+    watchQuoteSymbols([...rows, ...near, ...surprises].map((row) => row.symbol));
+  }, [near, rows, surprises]);
   const session = (pin?.sessionDate || payload?.sessionDate) ? arabicSessionDate(pin?.sessionDate || payload?.sessionDate || "") : "";
 
   return (
@@ -427,6 +433,9 @@ function RatioRowView({
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const name = shortCompanyName(row.name) || row.name;
+  const fields = canonicalCloseFields(useCanonicalQuote(row.symbol));
+  const closePrice = fields.price ?? row.closePrice;
+  const changePercent = fields.changePct ?? row.changePercent;
   const note = row.reboundBadge || row.badge || ar.expectedRatiosPriorBadge;
   const detail = [row.reason, reboundDetail(row)].filter(Boolean).join(" · ");
   return (
@@ -446,7 +455,7 @@ function RatioRowView({
         {row.symbol}
       </td>
       <td className={NUM} dir="ltr">
-        {formatPrice(row.closePrice)}
+        {formatPrice(closePrice)}
       </td>
       <td className={`${NUM} text-sky-100`} dir="ltr">
         {formatPrice(Number(row.triggerPrice))}
@@ -469,16 +478,16 @@ function RatioRowView({
             {TOP_CLOSE_BADGE}
           </p>
         ) : null}
-        {row.reboundBadge && row.changePercent != null ? (
-          <p dir="ltr" className={`mt-0.5 whitespace-nowrap font-mono text-[8px] font-bold tabular-nums sm:text-[10px] ${signedClass(row.changePercent)}`}>
-            {exactChange(row.changePercent)}
+        {row.reboundBadge && changePercent != null ? (
+          <p dir="ltr" className={`mt-0.5 whitespace-nowrap font-mono text-[8px] font-bold tabular-nums sm:text-[10px] ${signedClass(changePercent)}`} title={fields.priorClosePct != null ? exactChange(fields.priorClosePct) : undefined}>
+            {exactChange(changePercent)}
           </p>
         ) : null}
       </td>
-      <td data-verified={status} className={`${NUM} font-bold ${STATUS_TONE[status]}`} title={`مرجع ${formatPrice(row.closePrice)} · أعلى ${formatPrice(high ?? null)} · حالي ${formatPrice(last ?? null)}`}>
+      <td data-verified={status} className={`${NUM} font-bold ${STATUS_TONE[status]}`} title={`مرجع ${formatPrice(closePrice)} · أعلى ${formatPrice(high ?? null)} · حالي ${formatPrice(last ?? null)}`}>
         <p>{VERIFICATION_LABEL[status]}</p>
         <p className="mt-0.5 font-mono text-[8px] font-medium tabular-nums text-zinc-400 sm:text-[10px]" dir="ltr">
-          {formatPrice(row.closePrice)} · {gainLabel(high, row.closePrice)} · {gainLabel(last, row.closePrice)}
+          {formatPrice(closePrice)} · {gainLabel(high, closePrice)} · {gainLabel(last ?? fields.price, closePrice)}
         </p>
       </td>
     </tr>
@@ -493,6 +502,9 @@ function SurpriseRowView({
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const name = shortCompanyName(row.name) || row.name;
+  const fields = canonicalCloseFields(useCanonicalQuote(row.symbol));
+  const lastPrice = fields.price ?? row.lastPrice;
+  const changePercent = fields.changePct ?? row.changePercent;
   const liquidity = row.liquidityMultiple == null ? "—" : `${row.liquidityMultiple.toFixed(1)}×`;
   return (
     <tr data-surprise-row={row.symbol} className="bg-zinc-950/40">
@@ -511,10 +523,10 @@ function SurpriseRowView({
         {row.symbol}
       </td>
       <td className={`${NUM} text-amber-100`} dir="ltr">
-        {formatPrice(row.lastPrice)}
+        {formatPrice(lastPrice)}
       </td>
-      <td className={`${NUM} ${signedClass(row.changePercent)}`} dir="ltr">
-        {exactChange(row.changePercent)}
+      <td className={`${NUM} ${signedClass(changePercent)}`} dir="ltr" title={fields.priorClosePct != null ? exactChange(fields.priorClosePct) : undefined}>
+        {exactChange(changePercent)}
       </td>
       <td className={NUM} dir="ltr">
         {liquidity}

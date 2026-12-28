@@ -1,9 +1,14 @@
 "use client";
 
+import { useMemo } from "react";
+
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
+import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
 import { formatMoney, formatPercent, formatPrice, formatVolume } from "@/lib/liquidity";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { signedClass } from "@/lib/market-tone";
+import { canonicalCloseFields } from "@/lib/quoteSession";
 import { EXPLOSIVE_WATCH_FLAG, HIDDEN_ACCUM_FLAG, type UnderWatchRow } from "@/lib/underWatch";
 
 export function UnderWatchSection({
@@ -15,6 +20,8 @@ export function UnderWatchSection({
   loading?: boolean;
   onClose?: () => void;
 }) {
+  const symbols = useMemo(() => rows.map((row) => row.symbol), [rows]);
+  useTapeLastPrices(symbols);
   return (
     <section className="rounded-2xl border border-amber-500/25 bg-gradient-to-b from-amber-500/10 to-tape-panel/90 p-5 text-center shadow-[0_0_36px_rgba(245,158,11,0.08)] sm:p-6">
       <div className="mb-4 flex flex-col items-center gap-2">
@@ -86,6 +93,9 @@ export function UnderWatchBanner({
 
 function UnderWatchCard({ row }: { row: UnderWatchRow }) {
   const title = displayCompanyTitle(row.symbol, row.name);
+  const fields = canonicalCloseFields(useCanonicalQuote(row.symbol));
+  const price = fields.price ?? row.price;
+  const change = fields.changePct ?? row.change_percent;
   const explosive = row.explosive || row.flag === EXPLOSIVE_WATCH_FLAG;
   const hidden = row.hidden_accumulation || row.flag === HIDDEN_ACCUM_FLAG;
   return (
@@ -122,11 +132,11 @@ function UnderWatchCard({ row }: { row: UnderWatchRow }) {
       </div>
 
       <div className="mt-3 flex items-baseline justify-between gap-3">
-        <p dir="ltr" className="font-mono text-xl text-zinc-100">
-          {formatPrice(row.price)}
+        <p dir="ltr" className="font-mono text-xl tabular-nums text-zinc-100">
+          {formatPrice(price)}
         </p>
-        <p dir="ltr" className={`text-sm ${signedClass(row.change_percent)}`}>
-          {formatPercent(row.change_percent)}
+        <p dir="ltr" className={`text-sm tabular-nums ${signedClass(change)}`} title={fields.priorClosePct != null ? formatPercent(fields.priorClosePct, 2) : undefined}>
+          {formatPercent(change, 2)}
         </p>
       </div>
 

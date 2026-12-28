@@ -32,7 +32,9 @@ import {
 } from "@/lib/recommendations";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useQuoteSession } from "@/hooks/useQuoteSession";
 import { tapeShownChange, useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { canonicalCloseFields, entryCloseConflict, watchQuoteSymbols } from "@/lib/quoteSession";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
@@ -72,6 +74,10 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
   const [resolvedTick, setResolvedTick] = useState(0);
   const symbols = useMemo(() => rows.map((row) => row.symbol), [rows]);
   const liveLast = useTapeLastPrices(symbols);
+  const quoteSession = useQuoteSession();
+  useEffect(() => {
+    watchQuoteSymbols(symbols);
+  }, [symbols]);
 
   const mergeIncoming = useCallback((data: MarketRecommendation[]) => {
     const day = riyadhSessionDate();
@@ -188,7 +194,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       const key = row.symbol.toUpperCase();
       const last = liveLast.get(key);
       if (!sessionLive) {
-        if (recommendationResolved(row, row.close_price)) {
+        if (recommendationResolved(row, last ?? row.close_price)) {
           if (!completedRef.current.has(key)) {
             completedRef.current.add(key);
             changed = true;
@@ -212,17 +218,18 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
     for (const row of rows) {
       const key = row.symbol.toUpperCase();
       if (completedRef.current.has(key)) continue;
-      const last = liveLast.get(key);
+      const fields = canonicalCloseFields(quoteSession.quoteMap.get(key));
+      const last = fields.price ?? liveLast.get(key);
       const overlay =
         last == null
           ? { ...row, last_price: sessionLive ? null : row.last_price }
           : { ...row, last_price: last };
       const resolved = sessionLive
         ? overlay.last_price != null && recommendationResolved(overlay, overlay.last_price)
-        : recommendationResolved(overlay, overlay.close_price);
+        : recommendationResolved(overlay, last ?? overlay.close_price);
       if (resolved) continue;
-      if (!sessionLive && last != null && Math.abs(last - row.close_price) >= 0.005) {
-        const change = tapeShownChange(key);
+      if (last != null) {
+        const change = fields.changePct ?? tapeShownChange(key);
         next.push({
           ...overlay,
           close_price: last,
@@ -234,7 +241,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       next.push(overlay);
     }
     return next;
-  }, [closeLocked, rows, liveLast, resolvedTick, sessionLive]);
+  }, [closeLocked, rows, liveLast, quoteSession, resolvedTick, sessionLive]);
 
   useEffect(() => {
     if (!selected) return;
@@ -431,11 +438,16 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
                         {horizonLabel}
                       </span>
                     </td>
-                    <td className="p-3 font-bold" dir="ltr">
+                    <td className="p-3 font-bold tabular-nums" dir="ltr" title={row.change_percent != null ? formatPercent(row.change_percent, 2) : undefined}>
                       {formatPrice(sessionLive ? (row.last_price ?? null) : row.close_price)}
                       <StaleSnapshotBadge symbol={row.symbol} />
                     </td>
-                    <td className="p-3 text-zinc-200" dir="ltr">
+                    <td
+                      className="p-3 text-zinc-200 tabular-nums"
+                      dir="ltr"
+                      title={entryCloseConflict(row.entry_price, row.close_price, row.change_percent) ? "تعارض سعر الدخول مع الإغلاق النهائي" : undefined}
+                      data-entry-conflict={entryCloseConflict(row.entry_price, row.close_price, row.change_percent) ? "1" : undefined}
+                    >
                       {row.entry_price}
                     </td>
                     <td className="p-3 font-semibold num-up" dir="ltr">
@@ -599,6 +611,7 @@ function CloseRecoRow({
 }) {
   const name = shortCompanyName(row.name) || row.name;
   const change = row.change_percent != null && Number.isFinite(row.change_percent) ? row.change_percent : null;
+  const conflict = entryCloseConflict(row.entry_price, row.close_price, row.change_percent);
   return (
     <tr
       data-close-row={row.symbol}
@@ -622,22 +635,19 @@ function CloseRecoRow({
       <td className={CLOSE_NUM} dir="ltr">
         {row.symbol}
       </td>
-      <td className={CLOSE_CELL}>
+      <td className={CLOSE_CELL} title={change != null ? formatPercent(change, 2) : undefined}>
         <span dir="ltr" className="whitespace-nowrap font-mono font-bold tabular-nums">
           {formatPrice(row.close_price)}
         </span>
         <StaleSnapshotBadge symbol={row.symbol} />
-        {change != null ? (
-          <span dir="ltr" className={`mt-0.5 block whitespace-nowrap font-mono text-[8px] font-bold tabular-nums sm:text-[10px] ${signedClass(change)}`}>
-            {formatPercent(change)}
-          </span>
-        ) : null}
       </td>
       <td className={CLOSE_CELL}>
         <span
           data-entry-price
+          data-entry-conflict={conflict ? "1" : undefined}
+          title={conflict ? "تعارض سعر الدخول مع الإغلاق النهائي" : undefined}
           dir="ltr"
-          className={`inline-block max-w-full whitespace-nowrap rounded border px-0.5 font-mono text-[8px] font-black tabular-nums leading-tight sm:text-[10px] ${entryPriceClass}`}
+          className={`inline-block max-w-full whitespace-nowrap rounded border px-0.5 font-mono text-[8px] font-black tabular-nums leading-tight sm:text-[10px] ${conflict ? "border-amber-400/70 bg-amber-500/20 text-amber-100" : entryPriceClass}`}
         >
           {row.entry_price}
         </span>

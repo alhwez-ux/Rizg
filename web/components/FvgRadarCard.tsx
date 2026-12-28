@@ -5,7 +5,10 @@ import { useMemo, useState } from "react";
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useBosQuality } from "@/hooks/useBosQuality";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
+import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { canonicalCloseFields } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
 import { ar } from "@/lib/ar";
 import { fvgTargetNotice, type FvgRow } from "@/lib/fvgRadar";
@@ -55,6 +58,7 @@ export function FvgRadarCard({
     [rows, shariahFilter],
   );
   const tableRows = useMemo(() => orderFvgRows(filtered, sort), [filtered, sort]);
+  useTapeLastPrices(useMemo(() => filtered.map((row) => row.symbol), [filtered]));
 
   return (
     <section
@@ -137,10 +141,12 @@ function FvgRowView({
   bos?: boolean;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const notice = fvgTargetNotice(row);
+  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price ?? row.lastPrice;
+  const shown = shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
+  const notice = fvgTargetNotice(shown);
   const achieved = notice?.achieved === true;
   const name = shortCompanyName(row.name) || row.name;
-  const tone = fvgPriceTone(row);
+  const tone = fvgPriceTone(shown);
   return (
     <tr data-fvg-row={row.symbol} className="bg-zinc-950/40">
       <td className={CELL}>
@@ -159,7 +165,7 @@ function FvgRowView({
         {row.symbol}
       </td>
       <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`} dir="ltr">
-        {formatPrice(row.lastPrice)}
+        {formatPrice(shown.lastPrice)}
         <StaleSnapshotBadge symbol={row.symbol} />
       </td>
       <td className={CELL}>

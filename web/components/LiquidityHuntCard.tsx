@@ -6,6 +6,9 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { priceToneClass } from "@/components/priceToneClass";
 import { useLiquidityHunt } from "@/hooks/useLiquidityHunt";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
+import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { canonicalCloseFields, entryCloseConflict } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
 import { storeHuntEntryBuy } from "@/lib/liquidityHuntBuy";
 import { huntPriceTone, huntTargetNotice, type HuntRow } from "@/lib/liquidityHunt";
@@ -69,6 +72,7 @@ export function LiquidityHuntCard({
     const next = rows.filter((row) => passesShariahFilter(row.symbol, shariahFilter));
     return orderHuntRows(next, sort);
   }, [rows, shariahFilter, sort]);
+  useTapeLastPrices(useMemo(() => visible.map((row) => row.symbol), [visible]));
   const buy = (row: HuntRow) => {
     if (row.entry == null || !(row.entry > 0)) return;
     const status = storeHuntEntryBuy({
@@ -158,16 +162,19 @@ function HuntRowView({
   onOpen?: (company: { symbol: string; name: string }) => void;
   onBuy: () => void;
 }) {
+  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price ?? row.lastPrice;
+  const shown = shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
   const ready =
-    row.status === "entry" &&
-    row.entry != null &&
-    !row.targetHit &&
-    !row.stopHit &&
-    !(row.stop != null && row.lastPrice <= row.stop) &&
-    !(row.target != null && row.lastPrice >= row.target);
+    shown.status === "entry" &&
+    shown.entry != null &&
+    !shown.targetHit &&
+    !shown.stopHit &&
+    !(shown.stop != null && shown.lastPrice <= shown.stop) &&
+    !(shown.target != null && shown.lastPrice >= shown.target);
   const support = useConfirmedReading(`hunt-safe:${row.symbol}`, row.safeEntry ? "on" : "off");
-  const notice = huntTargetNotice(row);
-  const priceTone = huntPriceTone(row);
+  const notice = huntTargetNotice(shown);
+  const priceTone = huntPriceTone(shown);
+  const conflict = entryCloseConflict(shown.entry, shown.lastPrice, null);
   const name = shortCompanyName(row.name) || row.name;
   const lastBuy = useRef(0);
   const detail = notice
@@ -203,17 +210,19 @@ function HuntRowView({
           dir="ltr"
           className={`inline-block max-w-full rounded px-0.5 font-mono font-bold tabular-nums ${priceTone ? priceToneClass[priceTone] : "text-zinc-100"}`}
         >
-          {formatPrice(row.lastPrice)}
+          {formatPrice(shown.lastPrice)}
         </span>
       </td>
       <td className={CELL}>
         <span
           data-entry-price={row.entry == null ? undefined : ""}
+          data-entry-conflict={conflict ? "1" : undefined}
+          title={conflict ? "تعارض سعر الدخول مع الإغلاق النهائي" : undefined}
           dir="ltr"
           className={
             row.entry == null
               ? "font-mono text-zinc-500"
-              : `inline-block max-w-full rounded border px-0.5 font-mono font-black tabular-nums ${entryPriceClass}`
+              : `inline-block max-w-full rounded border px-0.5 font-mono font-black tabular-nums ${conflict ? "border-amber-400/70 bg-amber-500/20 text-amber-100" : entryPriceClass}`
           }
         >
           {row.entry != null ? (

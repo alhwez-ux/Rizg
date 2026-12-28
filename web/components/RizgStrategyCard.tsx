@@ -13,6 +13,8 @@ import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
+import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
+import { canonicalCloseFields, entryCloseConflict, watchQuoteSymbols } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
 import { apiFetch } from "@/lib/api";
 import {
@@ -126,6 +128,7 @@ export function RizgStrategyCard({
   const [heldKellSymbols, setHeldKellSymbols] = useState<Array<{ symbol: string; name: string }>>([]);
   const live = enabled && isConnected;
   const feed = useLiveFeedQuotes();
+  const quoteSession = useQuoteSession();
   const freshness = useQuoteFreshness();
   const liquidityBook = pinnedLiquidity ?? liquidity;
   const snapshotAsOf = useMemo(() => {
@@ -152,14 +155,20 @@ export function RizgStrategyCard({
   const tableRows = useMemo(() => orderStrategyRows(rows, sort), [rows, sort]);
   const readyGates = useMemo<ReadyGateBook>(() => {
     const quotes = new Map<string, ReadyQuote>();
-    if (feed.live) {
+    if (feed.live || quoteSession.quoteMap.size > 0) {
       for (const quote of feed.stocks) {
-        if (!(quote.price > 0)) continue;
+        const canonical = canonicalCloseFields(quoteSession.quoteMap.get(quote.symbol));
+        const price = canonical.price ?? quote.price;
+        if (!(price > 0)) continue;
         quotes.set(quote.symbol, {
-          price: quote.price,
+          price,
           turnover: quote.turnover,
           volume: quote.volume,
         });
+      }
+      for (const [symbol, quote] of quoteSession.quoteMap) {
+        if (quotes.has(symbol) || !(quote.price > 0) || quote.lag) continue;
+        quotes.set(symbol, { price: quote.price, turnover: null, volume: null });
       }
     }
     return {
@@ -170,7 +179,7 @@ export function RizgStrategyCard({
       turnoverAvg,
       sessionFraction: sessionTurnoverFraction(),
     };
-  }, [feed.live, feed.stocks, freshness.coverageIncomplete, rsiBook, turnoverAvg]);
+  }, [feed.live, feed.stocks, freshness.coverageIncomplete, quoteSession, rsiBook, turnoverAvg]);
   const earningsRows = useMemo(
     () =>
       buildEarningsDiscovery(rows, mergeEarningsPrints(ranks), liquidityBook, readyGates).filter((row) =>
@@ -178,6 +187,9 @@ export function RizgStrategyCard({
       ),
     [liquidityBook, ranks, readyGates, rows, shariahFilter],
   );
+  useEffect(() => {
+    watchQuoteSymbols([...rows, ...earningsRows].map((row) => row.symbol));
+  }, [earningsRows, rows]);
   const earningsMarked = useMemo(
     () =>
       earningsRows.map((row) =>
@@ -550,10 +562,14 @@ function StrategyRowView({
   gateReason?: string;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const tone = strategyPriceTone(row);
+  const canonical = useCanonicalQuote(row.symbol);
+  const shownPrice = canonicalCloseFields(canonical).price ?? row.price;
+  const shown = shownPrice === row.price ? row : { ...row, price: shownPrice };
+  const tone = strategyPriceTone(shown);
   const resolved = strategyCompanyName(row.symbol, row.name);
   const name = shortCompanyName(resolved) || resolved;
-  const status = phase ? entryStatusLabel({ ...row, phase }) : "";
+  const status = phase ? entryStatusLabel({ ...shown, phase }) : "";
+  const conflict = entryCloseConflict(row.entry, shownPrice, canonicalCloseFields(canonical).changePct);
   return (
     <tr
       data-strategy-row={mark === "strategy" ? row.symbol : undefined}
@@ -583,13 +599,15 @@ function StrategyRowView({
         <LtrNum value={row.symbol} />
       </td>
       <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`}>
-        <LtrNum value={formatPrice(row.price)} />
+        <LtrNum value={formatPrice(shown.price)} />
       </td>
       <td className={CELL}>
         <span
           data-entry-price
+          data-entry-conflict={conflict ? "1" : undefined}
+          title={conflict ? "تعارض سعر الدخول مع الإغلاق النهائي" : undefined}
           dir="ltr"
-          className={`inline-block max-w-full rounded border px-0.5 font-mono text-[9px] font-black tabular-nums leading-tight [unicode-bidi:isolate] sm:text-xs ${entryPriceClass}`}
+          className={`inline-block max-w-full rounded border px-0.5 font-mono text-[9px] font-black tabular-nums leading-tight [unicode-bidi:isolate] sm:text-xs ${conflict ? "border-amber-400/70 bg-amber-500/20 text-amber-100" : entryPriceClass}`}
         >
           {formatPrice(row.entry)}
         </span>

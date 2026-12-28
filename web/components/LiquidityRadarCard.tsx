@@ -13,10 +13,12 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { useHeldReport } from "@/hooks/useHeldReport";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
 import { canonicalScreenQuote } from "@/lib/canonicalScreenQuote";
 import { liveStockQuote } from "@/lib/liveFeedQuote";
+import { quoteMapBridge, watchQuoteSymbols } from "@/lib/quoteSession";
 import { useSymbolRegime } from "@/hooks/useSymbolRegime";
 import { type LiveRadarReport, type LiveRadarSignal } from "@/lib/liveRadar";
 import { useConfirmedReading } from "@/lib/readingHold";
@@ -129,10 +131,15 @@ export function LiquidityRadarCard({
   const { status } = useLiquiditySocket(wsUrlFor(symbol));
   const report = useHeldReport(symbol, data?.analysis ?? null);
   const liveFeed = useLiveFeedQuotes();
-  const bridge = liveStockQuote(liveFeed.stocks, symbol);
-  const screen = canonicalScreenQuote(bridge, report);
+  const canonical = useCanonicalQuote(symbol);
+  const tape = liveStockQuote(liveFeed.stocks, symbol);
+  const bridge = quoteMapBridge(canonical, tape);
+  const screen = canonicalScreenQuote(bridge, report, { feedAt: liveFeed.receivedAt });
   const shownPrice = screen.price;
   const shownChange = screen.changePct;
+  useEffect(() => {
+    watchQuoteSymbols([symbol]);
+  }, [symbol]);
   useEffect(() => {
     publishRadarShownPrice(symbol, shownPrice);
   }, [shownPrice, symbol]);

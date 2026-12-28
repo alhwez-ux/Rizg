@@ -7,7 +7,10 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { useReversalRadar } from "@/hooks/useReversalRadar";
+import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { canonicalCloseFields } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
@@ -60,6 +63,7 @@ export function ReversalRadarCard({
   const frameRows = useMemo(() => allowed.filter((row) => row.timeframe === frame), [allowed, frame]);
   const complete = useMemo(() => orderReversalRows(frameRows.filter((row) => reversalIsComplete(row)), sort), [frameRows, sort]);
   const near = useMemo(() => orderReversalRows(frameRows.filter((row) => !reversalIsComplete(row)), sort), [frameRows, sort]);
+  useTapeLastPrices(useMemo(() => allowed.map((row) => row.symbol), [allowed]));
 
   return (
     <section data-reversal-radar className="min-w-0 max-w-full touch-pan-y overflow-x-hidden rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-4 text-center text-zinc-100 shadow-glow sm:p-6">
@@ -184,10 +188,12 @@ function ReversalTableRow({
   row: ReversalRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const progress = reversalProgress(row);
+  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price ?? row.lastPrice;
+  const shown = shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
+  const progress = reversalProgress(shown);
   const pending = progress.total - progress.met;
-  const tone = reversalPriceTone(row);
-  const status = reversalStatus(row);
+  const tone = reversalPriceTone(shown);
+  const status = reversalStatus(shown);
   const name = shortCompanyName(row.name) || row.name;
   return (
     <tr data-reversal-row={row.symbol} data-near={reversalIsComplete(row) ? "no" : "yes"} className="bg-zinc-950/40">
@@ -207,17 +213,17 @@ function ReversalTableRow({
       </td>
       <td className={CELL}>
         <span data-price-tone={tone ?? "none"} dir="ltr" className={`inline-block max-w-full rounded px-0.5 font-mono font-bold tabular-nums ${tone ? priceToneClass[tone] : ""}`}>
-          {formatPrice(row.lastPrice)}
+          {formatPrice(shown.lastPrice)}
         </span>
         <StaleSnapshotBadge symbol={row.symbol} />
-        {row.entryReady ? (
+        {shown.entryReady ? (
           <span dir="ltr" className={`mt-0.5 inline-block max-w-full rounded border px-0.5 font-mono font-black tabular-nums ${entryPriceClass}`}>
-            {formatPrice(row.lastPrice)}
+            {formatPrice(shown.lastPrice)}
           </span>
         ) : null}
       </td>
       <td className={CELL}>
-        <span className={`font-bold ${row.entryReady ? "followed-up" : row.exitReady || row.stopHit ? "followed-down" : "text-amber-100"}`}>{status}</span>
+        <span className={`font-bold ${shown.entryReady ? "followed-up" : shown.exitReady || shown.stopHit ? "followed-down" : "text-amber-100"}`}>{status}</span>
       </td>
       <td className={NUM} dir="ltr">
         {row.rsi.toFixed(1)}

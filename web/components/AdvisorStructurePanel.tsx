@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
+import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
+import { canonicalCloseFields } from "@/lib/quoteSession";
 import { ar } from "@/lib/ar";
 import { isAudioUnlocked, playSoftCue, unlockAudio } from "@/lib/audio";
 import { listedNameFor, resolveListedLookup, searchListedCompanies, type ListedCompany } from "@/lib/listedCompanies";
@@ -101,7 +103,14 @@ export function AdvisorStructurePanel({ shariahFilter, muted }: { shariahFilter:
   }, [allowed, mode, symbol]);
 
   const report = radar.data?.analysis;
-  const live = mode === "index" ? index.quote.value : allowed ? report?.last_price ?? null : null;
+  const quoteSession = useQuoteSession();
+  const canonical = useCanonicalQuote(mode === "stock" && allowed ? symbol : "");
+  const live =
+    mode === "index"
+      ? quoteSession.tasiPrice ?? index.quote.value
+      : allowed
+        ? canonicalCloseFields(canonical).price ?? report?.last_price ?? null
+        : null;
   const swing = useMemo(() => {
     if (mode === "index") return frame === "daily" ? indexChartSwing() : chartSwing("session", [], { high: null, low: null }) ?? indexChartSwing();
     if (!allowed) return null;

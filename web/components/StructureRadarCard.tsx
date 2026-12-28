@@ -7,6 +7,8 @@ import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { useQuoteSession } from "@/hooks/useQuoteSession";
+import { canonicalCloseFields, watchQuoteSymbols } from "@/lib/quoteSession";
 import { useRisingValleyProbe, useRisingValleys } from "@/hooks/useRisingValleys";
 import { useVolumeRetestBars } from "@/hooks/useVolumeRetestBars";
 import { readFollowedCompanies } from "@/hooks/useMarketRadarList";
@@ -133,10 +135,11 @@ function buildRow(
   bars: DailyTurnoverBar[] | undefined,
   rv3: RisingValleySetup | null,
   fallbackName?: string,
+  canonicalPrice?: number | null,
 ): StructureRow {
   const setup = amd ?? fvg;
   const quote = liveStockQuote(feed.stocks, symbol);
-  const price = amd?.lastPrice ?? fvg?.lastPrice ?? bos?.lastPrice ?? quote?.price ?? rv3?.close ?? 0;
+  const price = canonicalPrice ?? amd?.lastPrice ?? fvg?.lastPrice ?? bos?.lastPrice ?? quote?.price ?? rv3?.close ?? 0;
   const retest = bars && bars.length > 0 ? evaluateVolumeRetest(bars, price > 0 ? price : null) : null;
   const bullish = bos ? bos.direction === "bullish" : setup != null || rv3 != null;
   const local = lastSuppressedReason(symbol);
@@ -275,6 +278,7 @@ export function StructureRadarCard({
   const [rv3LookupError, setRv3LookupError] = useState<string | null>(null);
   const [followed, setFollowed] = useState(() => (typeof window === "undefined" ? [] : readFollowedCompanies()));
   const feed = useLiveFeedQuotes();
+  const quoteSession = useQuoteSession();
   const fvg = useFvgRadar(true);
   const bos = useBosQuality(true);
   const amd = useAmdRadar(true);
@@ -339,9 +343,13 @@ export function StructureRadarCard({
         retestBars.get(symbol),
         rv3Book.setups.get(symbol) ?? null,
         followedNames.get(symbol),
+        canonicalCloseFields(quoteSession.quoteMap.get(symbol)).price,
       ),
     );
-  }, [maps, feed, retestBars, rv3Book.setups, followedNames]);
+  }, [maps, feed, quoteSession, retestBars, rv3Book.setups, followedNames]);
+  useEffect(() => {
+    watchQuoteSymbols(allRows.map((row) => row.symbol));
+  }, [allRows]);
 
   const prevReady = useRef(new Map<string, boolean>());
   const readyFiredAt = useRef(new Map<string, number>());

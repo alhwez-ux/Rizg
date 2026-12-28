@@ -5,6 +5,9 @@ import { useMemo, useState, type ReactNode } from "react";
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useCorrectionRadar } from "@/hooks/useCorrectionRadar";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
+import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { canonicalCloseFields } from "@/lib/quoteSession";
 import { ar } from "@/lib/ar";
 import {
   sortCorrectionRows,
@@ -83,6 +86,7 @@ export function CorrectionRadarCard({
     [filter, scoped],
   );
   const visible = useMemo(() => sortCorrectionRows(filtered, sort), [filtered, sort]);
+  useTapeLastPrices(useMemo(() => scoped.map((row) => row.symbol), [scoped]));
   const approachCount = scoped.filter((row) => row.signal_kind === "approach").length;
   const reboundCount = scoped.filter((row) => row.signal_kind === "rebound").length;
 
@@ -196,24 +200,7 @@ export function CorrectionRadarCard({
                 </thead>
                 <tbody className="block md:table-row-group">
                   {visible.map((row) => (
-                    <tr key={row.symbol} className="block border-b border-zinc-800/80 py-3 text-start md:table-row md:py-0 md:align-top">
-                      <td className="block pb-1 md:table-cell md:p-3">
-                        <button
-                          type="button"
-                          onClick={() => onOpenSymbol?.({ symbol: row.symbol, name: row.name })}
-                          className="max-w-full text-start"
-                        >
-                          <CompanyName symbol={row.symbol} name={row.name} align="start" />
-                        </button>
-                      </td>
-                      <td className="block whitespace-nowrap pb-2 font-mono text-sm tabular-nums text-zinc-100 md:table-cell md:p-3" dir="ltr">
-                        {formatPrice(row.last_price)}
-                      </td>
-                      <td className="block pb-2 md:table-cell md:p-3">
-                        <AlertBadge row={row} />
-                      </td>
-                      <td className="block text-xs leading-5 break-words text-zinc-400 md:table-cell md:p-3">{row.reasons.join(" · ")}</td>
-                    </tr>
+                    <CorrectionPriceRow key={row.symbol} row={row} onOpenSymbol={onOpenSymbol} />
                   ))}
                 </tbody>
               </table>
@@ -222,5 +209,35 @@ export function CorrectionRadarCard({
         </>
       )}
     </section>
+  );
+}
+
+function CorrectionPriceRow({
+  row,
+  onOpenSymbol,
+}: {
+  row: CorrectionRadarRow;
+  onOpenSymbol?: (company: { symbol: string; name: string }) => void;
+}) {
+  const last = canonicalCloseFields(useCanonicalQuote(row.symbol)).price ?? row.last_price;
+  return (
+    <tr key={row.symbol} className="block border-b border-zinc-800/80 py-3 text-start md:table-row md:py-0 md:align-top">
+      <td className="block pb-1 md:table-cell md:p-3">
+        <button
+          type="button"
+          onClick={() => onOpenSymbol?.({ symbol: row.symbol, name: row.name })}
+          className="max-w-full text-start"
+        >
+          <CompanyName symbol={row.symbol} name={row.name} align="start" />
+        </button>
+      </td>
+      <td className="block whitespace-nowrap pb-2 font-mono text-sm tabular-nums text-zinc-100 md:table-cell md:p-3" dir="ltr">
+        {formatPrice(last)}
+      </td>
+      <td className="block pb-2 md:table-cell md:p-3">
+        <AlertBadge row={row} />
+      </td>
+      <td className="block text-xs leading-5 break-words text-zinc-400 md:table-cell md:p-3">{row.reasons.join(" · ")}</td>
+    </tr>
   );
 }

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useYahooQuoteSync } from "@/hooks/useYahooQuoteSync";
-import { buildQuoteSession, subscribeYahooQuotes, type CanonicalQuote, type QuoteSessionStore } from "@/lib/quoteSession";
+import { buildQuoteSession, subscribeYahooQuotes, watchQuoteSymbols, type CanonicalQuote, type QuoteSessionStore } from "@/lib/quoteSession";
 
 export function useQuoteSession(): QuoteSessionStore {
   const feed = useLiveFeedQuotes();
@@ -17,5 +17,8 @@ export function useQuoteSession(): QuoteSessionStore {
 export function useCanonicalQuote(symbol: string): CanonicalQuote | null {
   const session = useQuoteSession();
   const ticker = symbol.trim().toUpperCase();
+  useEffect(() => {
+    if (ticker) watchQuoteSymbols([ticker]);
+  }, [ticker]);
   return session.quoteMap.get(ticker) ?? null;
 }

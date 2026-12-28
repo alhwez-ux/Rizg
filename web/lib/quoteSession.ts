@@ -1,7 +1,7 @@
 import { liveFeedAgeMs } from "@/lib/liveFeed";
 import type { LiveStockQuote } from "@/lib/liveFeed";
 import { activeSessionDate, riyadhDateOf } from "@/lib/liquidityGuard";
-import { quoteLagsSession, quoteSessionDate } from "@/lib/canonicalScreenQuote";
+import { changeFromOpen, quoteLagsSession, quoteSessionDate } from "@/lib/canonicalScreenQuote";
 import { isPostCloseSession, isTasiLiveSession } from "@/lib/tasiClock";
 import {
   CACHED_CLOSED_LABEL,
@@ -440,6 +440,40 @@ export function buildQuoteSession(feed: LiveFeedClientSnapshot | null | undefine
 
 export function quotePrice(store: QuoteSessionStore, symbol: string): number | null {
   return store.quoteMap.get(symbol.trim().toUpperCase())?.price ?? lastValidQuote(symbol)?.price ?? null;
+}
+
+export function canonicalCloseFields(quote: CanonicalQuote | null | undefined): {
+  price: number | null;
+  open: number | null;
+  changePct: number | null;
+  priorClosePct: number | null;
+} {
+  if (!quote || !(quote.price > 0) || quote.lag) {
+    return { price: null, open: null, changePct: null, priorClosePct: null };
+  }
+  const open = quote.open != null && quote.open > 0 ? quote.open : null;
+  return {
+    price: quote.price,
+    open,
+    changePct: changeFromOpen(quote.price, open) ?? quote.changePct,
+    priorClosePct: quote.changePct,
+  };
+}
+
+export function entryCloseConflict(
+  entry: number | string | null | undefined,
+  close: number | null | undefined,
+  changePct: number | null | undefined,
+  pathChange: number | null | undefined = changePct,
+): boolean {
+  const entryPrice = typeof entry === "number" ? entry : Number(entry);
+  if (close != null && close > 0 && Number.isFinite(entryPrice) && entryPrice > 0) {
+    if (Math.abs(entryPrice - close) / close >= 0.08) return true;
+  }
+  if (changePct != null && pathChange != null && Number.isFinite(changePct) && Number.isFinite(pathChange)) {
+    if (changePct !== 0 && pathChange !== 0 && Math.sign(changePct) !== Math.sign(pathChange)) return true;
+  }
+  return false;
 }
 
 export function canonicalLiveQuote(feed: LiveFeedClientSnapshot, symbol: string): LiveStockQuote | null {

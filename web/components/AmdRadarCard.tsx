@@ -7,6 +7,9 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useAmdRadar } from "@/hooks/useAmdRadar";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
+import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { canonicalCloseFields } from "@/lib/quoteSession";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { LossFlag } from "@/components/LossFlag";
 import { amdTargetNotice, type AmdRow, type AmdTargetKind } from "@/lib/amdRadar";
@@ -54,6 +57,7 @@ export function AmdRadarCard({
     [rows, shariahFilter],
   );
   const tableRows = useMemo(() => orderAmdRows(filtered, sort), [filtered, sort]);
+  useTapeLastPrices(useMemo(() => filtered.map((row) => row.symbol), [filtered]));
 
   return (
     <section
@@ -139,11 +143,13 @@ function AmdRowView({
   bos?: boolean;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const notice = amdTargetNotice(row);
+  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price ?? row.lastPrice;
+  const shown = shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
+  const notice = amdTargetNotice(shown);
   const achieved = notice?.achieved === true;
   const ready = row.status === "entry";
   const name = shortCompanyName(row.name) || row.name;
-  const tone = amdPriceTone(row);
+  const tone = amdPriceTone(shown);
   const hint = targetHint(row.targetKind, row.rr);
   return (
     <tr data-amd-row={row.symbol} className="bg-zinc-950/40">
@@ -171,7 +177,7 @@ function AmdRowView({
         {row.symbol}
       </td>
       <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`} dir="ltr">
-        {formatPrice(row.lastPrice)}
+        {formatPrice(shown.lastPrice)}
         <StaleSnapshotBadge symbol={row.symbol} />
       </td>
       <td className={CELL}>
