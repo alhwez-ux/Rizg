@@ -1,11 +1,15 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
+
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { useQuoteSession } from "@/hooks/useQuoteSession";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
+import { canonicalCloseFields, watchQuoteSymbols } from "@/lib/quoteSession";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
-import type { WeeklyGiftPick, WeeklyGiftResponse } from "@/lib/weeklyGift";
+import { orderWeeklyGiftPicks, type WeeklyGiftPick, type WeeklyGiftResponse } from "@/lib/weeklyGift";
 
 const MONTHS = [
   "يناير",
@@ -22,6 +26,8 @@ const MONTHS = [
   "ديسمبر",
 ];
 
+const SEARCH_AFTER = 6;
+
 export function WeeklyGiftCard({
   payload,
   loading,
@@ -33,12 +39,26 @@ export function WeeklyGiftCard({
   error?: string | null;
   shariahFilter?: ShariahFilter;
 }) {
-  const picks = (payload?.picks ?? []).filter((pick) => passesShariahFilter(pick.symbol, shariahFilter));
+  const quoteSession = useQuoteSession();
+  const [query, setQuery] = useState("");
+  const picks = useMemo(
+    () => orderWeeklyGiftPicks((payload?.picks ?? []).filter((pick) => passesShariahFilter(pick.symbol, shariahFilter))),
+    [payload?.picks, shariahFilter],
+  );
   const watch = payload?.watch && passesShariahFilter(payload.watch.symbol, shariahFilter) ? payload.watch : null;
   const session = payload?.sessionDate ? arabicSessionDate(payload.sessionDate) : "";
   const next = payload?.nextSessionDate ? arabicSessionDate(payload.nextSessionDate) : "";
   const noConsensus = !picks.length && Boolean(watch);
   const empty = payload?.message || ar.weeklyGiftEmpty;
+  const needle = query.trim();
+  const visible = useMemo(() => {
+    if (!needle) return picks;
+    return picks.filter((pick) => pick.symbol.includes(needle) || pick.name.includes(needle));
+  }, [needle, picks]);
+
+  useEffect(() => {
+    watchQuoteSymbols([...picks.map((pick) => pick.symbol), watch?.symbol].filter((symbol): symbol is string => Boolean(symbol)));
+  }, [picks, watch?.symbol]);
 
   return (
     <section
@@ -62,16 +82,36 @@ export function WeeklyGiftCard({
             {session ? ` · ${ar.weeklyGiftClose} ${session}` : ""}
             {next ? ` · ${ar.weeklyGiftNext} ${next}` : ""}
           </p>
+          {picks.length ? (
+            <p className="mt-2 inline-flex min-h-10 items-center rounded-full border border-amber-300/40 bg-amber-400/10 px-3 text-[11px] font-bold tabular-nums text-amber-100">
+              {ar.weeklyGiftCount}: {picks.length}
+            </p>
+          ) : null}
         </div>
       </div>
+      {picks.length >= SEARCH_AFTER ? (
+        <label className="mb-4 block">
+          <span className="sr-only">{ar.weeklyGiftSearch}</span>
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={ar.weeklyGiftSearch}
+            className="min-h-11 w-full rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 text-sm text-zinc-100 outline-none ring-amber-400/40 placeholder:text-zinc-500 focus:ring-2"
+          />
+        </label>
+      ) : null}
       {error && !picks.length && !watch ? (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm leading-relaxed text-rose-200">{error}</p>
       ) : loading && !picks.length && !watch ? (
         <DataSkeleton kind="grid" rows={1} />
       ) : picks.length ? (
         <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {picks.map((pick) => (
-            <GiftBody key={pick.symbol} pick={pick} />
+          {visible.map((pick) => (
+            <GiftBody
+              key={pick.symbol}
+              pick={pick}
+              unsynced={giftCloseUnsynced(pick.closePrice, canonicalCloseFields(quoteSession.quoteMap.get(pick.symbol)).price)}
+            />
           ))}
         </div>
       ) : noConsensus && watch ? (
@@ -80,7 +120,11 @@ export function WeeklyGiftCard({
             {ar.weeklyGiftNoConsensus}
           </p>
           <p className="text-xs font-bold text-amber-200">{ar.weeklyGiftWatch}</p>
-          <GiftBody pick={watch} watch />
+          <GiftBody
+            pick={watch}
+            watch
+            unsynced={giftCloseUnsynced(watch.closePrice, canonicalCloseFields(quoteSession.quoteMap.get(watch.symbol)).price)}
+          />
         </div>
       ) : (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-sm leading-relaxed text-zinc-300">{empty}</p>
@@ -90,7 +134,7 @@ export function WeeklyGiftCard({
   );
 }
 
-function GiftBody({ pick, watch = false }: { pick: WeeklyGiftPick; watch?: boolean }) {
+function GiftBody({ pick, watch = false, unsynced = false }: { pick: WeeklyGiftPick; watch?: boolean; unsynced?: boolean }) {
   const checks = pick.checks.length
     ? pick.checks
     : [
@@ -121,6 +165,11 @@ function GiftBody({ pick, watch = false }: { pick: WeeklyGiftPick; watch?: boole
           <p className="mt-1 break-words text-[11px] font-bold text-zinc-300">
             {ar.weeklyGiftConsensus} {pick.consensusLabel || `${pick.consensusMet}/${pick.consensusTotal || 6}`}
           </p>
+          {unsynced ? (
+            <p className="mt-1 text-[11px] font-bold text-amber-200" title={ar.weeklyGiftUnsynced}>
+              {ar.weeklyGiftUnsynced}
+            </p>
+          ) : null}
         </div>
       </div>
       <div className="flex flex-wrap gap-1">
@@ -174,6 +223,12 @@ function Level({ label, value, tone = "text-zinc-50" }: { label: string; value: 
       <p className={`mt-1 break-words text-lg font-bold ${tone}`}>{value}</p>
     </div>
   );
+}
+
+function giftCloseUnsynced(closePrice: number, canonical: number | null): boolean {
+  if (canonical == null || !(canonical > 0) || !(closePrice > 0)) return false;
+  const gap = Math.abs(canonical - closePrice);
+  return gap >= 0.015 || gap / closePrice >= 0.004;
 }
 
 function arabicSessionDate(iso: string): string {

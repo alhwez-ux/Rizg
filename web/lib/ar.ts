@@ -880,6 +880,9 @@ export const ar = {
   weeklyGiftTarget2: "الهدف 2",
   weeklyGiftTarget3: "الهدف 3",
   weeklyGiftStop: "وقف الخسارة",
+  weeklyGiftCount: "عدد المرشحين المؤهلين",
+  weeklyGiftSearch: "بحث في المرشحين",
+  weeklyGiftUnsynced: "غير متزامن",
   expectedRatiosTitle: "النسب المتوقعة",
   expectedRatiosHint:
     "بعد الإغلاق: الأسهم بأكبر سيولة داخلة مع زخم واتجاه EMA 10/20 وحجم نسبي. يُسمح بتحديث قبل 10:00 ثم تُثبَّت الرموز حتى 15:00، مع متابعة التحقق لحظياً.",

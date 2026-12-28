@@ -68,6 +68,7 @@ export function parseWeeklyGift(payload: unknown): WeeklyGiftResponse {
     picks.push(pick);
   }
   const watch = parsePick(body.watch);
+  const ordered = orderWeeklyGiftPicks(picks);
   return {
     success: body.success !== false,
     active: body.active !== false,
@@ -81,10 +82,19 @@ export function parseWeeklyGift(payload: unknown): WeeklyGiftResponse {
     scannedAt: String(body.scanned_at ?? ""),
     consensusMin: Number.isFinite(Number(body.consensus_min)) ? Number(body.consensus_min) : 4,
     consensusTotal: Number.isFinite(Number(body.consensus_total)) ? Number(body.consensus_total) : 6,
-    picks,
-    pick: picks[0] ?? null,
-    watch: picks.length ? null : watch,
+    picks: ordered,
+    pick: ordered[0] ?? null,
+    watch: ordered.length ? null : watch,
   };
+}
+
+/** Stable board order: consensus first, then ticker. Live quotes never reshuffle this. */
+export function orderWeeklyGiftPicks(picks: WeeklyGiftPick[]): WeeklyGiftPick[] {
+  return [...picks].sort(
+    (left, right) =>
+      right.consensusMet - left.consensusMet ||
+      left.symbol.localeCompare(right.symbol),
+  );
 }
 
 export async function fetchWeeklyGift(pureOnly = false): Promise<WeeklyGiftResponse | null> {

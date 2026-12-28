@@ -31,7 +31,6 @@ CLV_MIN = 0.55
 MAX_EXTENSION = 0.06
 STOP_CAP = 0.06
 TARGET_CAPS = (0.04, 0.07, 0.10)
-MAX_PICKS = 4
 CONSENSUS_TOTAL = 6
 CONSENSUS_MIN = 4
 KELL_MIN_BARS = 30
@@ -94,7 +93,7 @@ def scan_weekly_gift(
     full.sort(key=lambda row: (-float(row["score"]), str(row["symbol"])))
     watch_row = None
     if full:
-        chosen = full[:MAX_PICKS]
+        chosen = full
         message = ""
     elif scored:
         scored.sort(key=lambda row: (-int(row["consensus_met"]), -float(row["score"]), str(row["symbol"])))

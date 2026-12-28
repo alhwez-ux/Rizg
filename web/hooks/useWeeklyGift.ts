@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { fetchDailySeries } from "@/lib/dailySeries";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
-import { fetchWeeklyGift, type WeeklyGiftPick, type WeeklyGiftResponse } from "@/lib/weeklyGift";
+import { fetchWeeklyGift, orderWeeklyGiftPicks, type WeeklyGiftPick, type WeeklyGiftResponse } from "@/lib/weeklyGift";
 import { giftHasServerConsensus, scoreGiftFromSeries } from "@/lib/weeklyGiftConsensus";
 
 const REFRESH_MS = 5 * 60_000;
@@ -67,12 +67,10 @@ async function withClientConsensus(payload: WeeklyGiftResponse): Promise<WeeklyG
     names.map(async (pick) => scoreGiftFromSeries(pick, await fetchDailySeries(pick.symbol))),
   );
   const bySymbol = new Map(scored.map((pick) => [pick.symbol, pick]));
-  const picks = payload.picks
-    .map((pick) => bySymbol.get(pick.symbol) ?? pick)
-    .filter((pick) => pick.qualified);
-  const leftover = scored
-    .filter((pick) => !pick.qualified)
-    .sort((left, right) => right.consensusMet - left.consensusMet || left.symbol.localeCompare(right.symbol));
+  const picks = orderWeeklyGiftPicks(
+    payload.picks.map((pick) => bySymbol.get(pick.symbol) ?? pick).filter((pick) => pick.qualified),
+  );
+  const leftover = orderWeeklyGiftPicks(scored.filter((pick) => !pick.qualified));
   const watch = picks.length ? null : leftover[0] ?? payload.watch;
   return {
     ...payload,
