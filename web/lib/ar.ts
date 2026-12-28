@@ -791,6 +791,8 @@ export const ar = {
   apiStatusChecking: "جارٍ فحص الاتصال",
   lastUpdate: "آخر تحديث",
   lastUpdateWaiting: "آخر تحديث: بانتظار أول قراءة",
+  missingFromSource: "غير متوفر من المصدر",
+  sessionDrawdown: "من قمة الجلسة",
   panelError: "تعذر عرض هذا القسم",
   panelErrorHint: "انقطع الجلب أو تأخر. أعد المحاولة دون مغادرة الشاشة.",
   panelRetry: "إعادة المحاولة",

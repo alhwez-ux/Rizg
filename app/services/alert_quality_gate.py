@@ -1,0 +1,225 @@
+"""Price, liquidity, and fallback-exit checks for live-session alerts.
+
+Entry notices still need a verified quote. When depth, MFI, or block fields are
+missing, a sharp reversal must not stay silent: the fallback exit rule fires
+from the session high, a swing reversal, or a stop-loss break on elevated volume.
+Critical fallback exits bypass suppression that only exists because those depth
+fields are blank.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+ALERT_MAX_QUOTE_AGE_S = 180.0
+ENTRY_MIN_VOLUME_RATIO = 1.5
+EXIT_MIN_VOLUME_RATIO = 1.5
+SWING_REVERSAL_PCT = 5.5
+
+WARN_TITLE = "تحذير خروج سيولة"
+CRITICAL_TITLE = "خروج سيولة طارئ · بيانات عمق ناقصة"
+
+# Early / critical drawdown from the session high, percent.
+TIER_DRAWDOWN = {
+    "large": (3.0, 5.0),
+    "mid": (4.5, 7.0),
+    "high_vol": (5.5, 8.5),
+}
+
+LARGE_CAP = frozenset(
+    {
+        "1010",
+        "1020",
+        "1030",
+        "1050",
+        "1060",
+        "1080",
+        "1120",
+        "1140",
+        "1150",
+        "1180",
+        "1211",
+        "2010",
+        "2020",
+        "2082",
+        "2222",
+        "2280",
+        "2290",
+        "2330",
+        "2350",
+        "2380",
+        "4030",
+        "4200",
+        "5110",
+        "7010",
+        "7020",
+        "8010",
+        "8210",
+    }
+)
+
+STALE_SNAPSHOT = "STALE_SNAPSHOT"
+PRICE_MISSING = "PRICE_MISSING"
+PREV_CLOSE_MISSING = "PREV_CLOSE_MISSING"
+FEED_STALE = "FEED_STALE"
+FLOW_MISSING = "FLOW_MISSING"
+NEGATIVE_FLOW = "NEGATIVE_FLOW"
+THIN_LIQUIDITY = "THIN_LIQUIDITY"
+
+
+def _number(value: Any) -> float | None:
+    if value is None or value == "" or value == "—":
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
+def _blank(value: Any) -> bool:
+    if value is None or value == "" or value == "—":
+        return True
+    if isinstance(value, str) and not value.strip():
+        return True
+    return False
+
+
+def depth_fields_missing(row: dict[str, Any] | None) -> bool:
+    """True when the tape has no usable depth, MFI, or block reading."""
+
+    data = row or {}
+    depth_keys = (
+        "mfi",
+        "institutional_mfi",
+        "retail_mfi",
+        "bid",
+        "ask",
+        "block_trades",
+        "block_side",
+        "book_pressure",
+    )
+    present = 0
+    missing = 0
+    for key in depth_keys:
+        if key not in data:
+            missing += 1
+            continue
+        if _blank(data.get(key)):
+            missing += 1
+        else:
+            present += 1
+    return present == 0 or missing >= 4
+
+
+def liquidity_tier(symbol: str, price: float | None, high: float | None, low: float | None) -> str:
+    ticker = str(symbol or "").strip().upper()
+    if ticker in LARGE_CAP:
+        return "large"
+    span = None
+    if high is not None and low is not None and high > 0 and high >= low:
+        span = (high - low) / high * 100.0
+    if (price is not None and price < 10.0) or (span is not None and span >= SWING_REVERSAL_PCT):
+        return "high_vol"
+    return "mid"
+
+
+def session_drawdown_pct(price: float | None, high: float | None) -> float | None:
+    if price is None or high is None or high <= 0 or price <= 0:
+        return None
+    if price > high:
+        return 0.0
+    return (high - price) / high * 100.0
+
+
+def fallback_liquidity_exit(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Warn or critical exit when depth is missing and price reverses hard.
+
+    Returns None when the fallback should stay quiet.
+    """
+
+    data = row or {}
+    if not depth_fields_missing(data):
+        return None
+    price = _number(data.get("last_price") or data.get("price"))
+    high = _number(data.get("session_high") or data.get("high") or data.get("book_high"))
+    low = _number(data.get("session_low") or data.get("low") or data.get("book_low"))
+    opened = _number(data.get("session_open") or data.get("open") or data.get("book_open"))
+    if price is None or price <= 0 or high is None or high <= 0:
+        return None
+    symbol = str(data.get("symbol") or "").strip().upper()
+    tier = liquidity_tier(symbol, price, high, low)
+    warn_pct, critical_pct = TIER_DRAWDOWN[tier]
+    drawdown = session_drawdown_pct(price, high) or 0.0
+    swing = drawdown
+    reversed_from_high = high > (opened or 0) or high > price
+    stop = _number(data.get("stop_loss") or data.get("suggested_exit"))
+    rvol = _number(data.get("volume_ratio") or data.get("liquidity_flow") or data.get("rvol"))
+    stop_break = stop is not None and price <= stop and rvol is not None and rvol >= EXIT_MIN_VOLUME_RATIO
+    critical = drawdown >= critical_pct or stop_break
+    warning = drawdown >= warn_pct or (reversed_from_high and swing >= SWING_REVERSAL_PCT)
+    if not critical and not warning:
+        return None
+    title = CRITICAL_TITLE if critical else WARN_TITLE
+    reason = (
+        f"تراجع {drawdown:.2f}٪ من قمة الجلسة {high:.2f}"
+        if not stop_break
+        else f"كسر وقف {stop:.2f} مع تضاعف حجم {rvol:.2f}×"
+    )
+    return {
+        "id": f"{'exit-critical' if critical else 'exit-warn'}-{symbol}",
+        "kind": "trap",
+        "symbol": symbol,
+        "name": data.get("name") or symbol,
+        "title": title,
+        "message": f"{reason} · السعر {price:.2f}",
+        "last_price": price,
+        "alert_price": price,
+        "reason": reason,
+        "fallback_exit": True,
+        "critical_exit": critical,
+        "drawdown_pct": round(drawdown, 2),
+        "depth_missing": True,
+        "liquidity_state": "absent",
+    }
+
+
+def fallback_exit_allowed(notice: dict[str, Any] | None, facts: dict[str, Any] | None = None) -> bool:
+    """Critical missing-depth exits skip FLOW_MISSING / blank-depth suppression."""
+
+    row = notice or {}
+    if row.get("fallback_exit") is not True:
+        return False
+    price = _number((facts or {}).get("price") if facts else None) or _number(row.get("last_price") or row.get("alert_price"))
+    prev_close = _number((facts or {}).get("prev_close") if facts else None)
+    if price is None or price <= 0:
+        return False
+    if facts and facts.get("is_stale_snapshot") is True:
+        return False
+    if prev_close is not None and prev_close <= 0:
+        return False
+    age = _number((facts or {}).get("age_sec") if facts else None)
+    if age is not None and age > ALERT_MAX_QUOTE_AGE_S:
+        return False
+    return True
+
+
+def suppress_reason_for_exit(notice: dict[str, Any] | None, facts: dict[str, Any] | None = None) -> str | None:
+    """Hold a fallback exit only for a bad quote, never for missing depth/flow."""
+
+    row = notice or {}
+    if not fallback_exit_allowed(row, facts) and row.get("fallback_exit") is True:
+        snapshot = facts or {}
+        if snapshot.get("is_stale_snapshot") is True:
+            return STALE_SNAPSHOT
+        price = _number(snapshot.get("price") or row.get("last_price"))
+        if price is None or price <= 0:
+            return PRICE_MISSING
+        prev_close = _number(snapshot.get("prev_close"))
+        if prev_close is None or prev_close <= 0:
+            return PREV_CLOSE_MISSING
+        age = _number(snapshot.get("age_sec"))
+        if age is None or age > ALERT_MAX_QUOTE_AGE_S:
+            return FEED_STALE
+        return FEED_STALE
+    return None

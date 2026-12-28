@@ -21,6 +21,8 @@ export const CAUTIOUS_ENTRY = "دخول حذر";
 export const WATCH_ONLY = "مراقبة";
 export const CAUTIOUS_EXIT = "خروج حذر";
 export const FULL_EXIT = "خروج كلي";
+export const LIQUIDITY_EXIT_WARN = "تحذير خروج سيولة";
+export const LIQUIDITY_EXIT_CRITICAL = "خروج سيولة طارئ · بيانات عمق ناقصة";
 
 export type AlertBlockReason =
   | "FEED_STALE"
@@ -99,7 +101,17 @@ export function priceMismatch(screenPrice: number | null | undefined, canonicalP
 }
 
 function isExitAlert(alert: MarketAlert): boolean {
-  return alert.kind === "trap" || alert.title.includes(FULL_EXIT) || alert.title.includes(CAUTIOUS_EXIT);
+  return (
+    alert.kind === "trap" ||
+    alert.title.includes(FULL_EXIT) ||
+    alert.title.includes(CAUTIOUS_EXIT) ||
+    alert.title.includes(LIQUIDITY_EXIT_WARN) ||
+    alert.title.includes(LIQUIDITY_EXIT_CRITICAL)
+  );
+}
+
+function isCriticalFallbackExit(alert: MarketAlert): boolean {
+  return alert.title.includes(LIQUIDITY_EXIT_CRITICAL);
 }
 
 function isEntryAlert(alert: MarketAlert): boolean {
@@ -164,6 +176,12 @@ export function alertEligibility(input: EligibilityInput): Eligibility {
 
   let shown = alert;
   let downgrade: AlertDowngradeReason | null = null;
+
+  if (isCriticalFallbackExit(alert)) {
+    seen.add(key);
+    input.cooldown?.set(cooldownKey, { at: now.getTime(), price: firedPrice });
+    return { ok: true, alert: shown, downgrade };
+  }
 
   if (isEntryAlert(alert)) {
     /** Negative or flat net flow never fires a top-priority entry; feeds without buy/sell prints report flow as 0. */

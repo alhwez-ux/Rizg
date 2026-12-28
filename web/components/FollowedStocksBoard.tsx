@@ -29,6 +29,7 @@ import { sectorRankForSymbol } from "@/lib/sectorOrder";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { readFiredSurges, SURGE_EVENT } from "@/lib/surgeSession";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
+import { canonicalScreenQuote } from "@/lib/canonicalScreenQuote";
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
 import { classifyRankingRows, type FinancialGrade } from "@/lib/rankingGrade";
@@ -69,7 +70,7 @@ function useGridLines(): [boolean, () => void] {
 }
 
 function money(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return "—";
+  if (value == null || !Number.isFinite(value)) return ar.missingFromSource;
   return formatPrice(value);
 }
 
@@ -327,10 +328,11 @@ function FollowedStockRow({
   const dash = pending ? "…" : "—";
   /** Price cells follow the canonical 127.0.0.1:4000 quote and never wait for the analysis report. */
   const pricePending = pending && !bridge;
-  const openPrice = positivePrice(bridge?.open) ?? shownOpen(company.symbol, report);
-  const currentPrice = positivePrice(bridge?.price) ?? positivePrice(report?.last_price);
+  const screen = canonicalScreenQuote(bridge, report);
+  const openPrice = screen.open ?? shownOpen(company.symbol, report);
+  const currentPrice = screen.price;
   const highPrice =
-    positivePrice(bridge?.high) ??
+    screen.high ??
     shownExtreme(
       company.symbol,
       [positivePrice(report?.session_high), positivePrice(report?.book_high), currentPrice],
@@ -339,7 +341,7 @@ function FollowedStockRow({
       "high",
     );
   const lowPrice =
-    positivePrice(bridge?.low) ??
+    screen.low ??
     shownExtreme(
       company.symbol,
       [positivePrice(report?.session_low), positivePrice(report?.book_low), currentPrice],
@@ -348,7 +350,8 @@ function FollowedStockRow({
       "low",
     );
   /** Change is always against the previous session close; a bare open-to-last move is never shown as the change. */
-  const changePercent = finitePercent(bridge?.changePct) ?? finitePercent(report?.change_percent);
+  const changePercent = finitePercent(screen.changePct);
+  const drawdownPct = screen.drawdownPct;
   const quoteTitle = quoteStamp(report?.quoted_at);
   const quoteGate = symbolQuoteGate({
     bridge,
@@ -485,7 +488,12 @@ function FollowedStockRow({
         ) : null}
       </td>
       <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(changeTone)}`} title={quoteTitle}>
-        <span dir="ltr">{pricePending ? dash : formatPercent(changePercent, 2)}</span>
+        <span dir="ltr">{pricePending ? dash : changePercent == null ? ar.missingFromSource : formatPercent(changePercent, 2)}</span>
+        {drawdownPct != null && drawdownPct > 0 ? (
+          <span className="mt-0.5 block text-[10px] font-semibold text-rose-200" dir="ltr">
+            {ar.sessionDrawdown} -{drawdownPct.toFixed(2)}%
+          </span>
+        ) : null}
       </td>
       <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
         <span dir="ltr">{pricePending ? dash : money(highPrice)}</span>

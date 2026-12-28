@@ -13,7 +13,10 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { useHeldReport } from "@/hooks/useHeldReport";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
+import { canonicalScreenQuote } from "@/lib/canonicalScreenQuote";
+import { liveStockQuote } from "@/lib/liveFeedQuote";
 import { useSymbolRegime } from "@/hooks/useSymbolRegime";
 import { type LiveRadarReport, type LiveRadarSignal } from "@/lib/liveRadar";
 import { useConfirmedReading } from "@/lib/readingHold";
@@ -125,9 +128,14 @@ export function LiquidityRadarCard({
   const { data, loading, delayed, settling, refresh } = useLiveRadar(symbol);
   const { status } = useLiquiditySocket(wsUrlFor(symbol));
   const report = useHeldReport(symbol, data?.analysis ?? null);
+  const liveFeed = useLiveFeedQuotes();
+  const bridge = liveStockQuote(liveFeed.stocks, symbol);
+  const screen = canonicalScreenQuote(bridge, report);
+  const shownPrice = screen.price;
+  const shownChange = screen.changePct;
   useEffect(() => {
-    publishRadarShownPrice(symbol, report?.last_price);
-  }, [report?.last_price, symbol]);
+    publishRadarShownPrice(symbol, shownPrice);
+  }, [shownPrice, symbol]);
   useEffect(() => () => clearRadarShownPrice(symbol), [symbol]);
   const regime = useSymbolRegime(
     `${symbol}#report`,
@@ -136,7 +144,7 @@ export function LiquidityRadarCard({
           netFlow: report.net_flow,
           buyVolume: report.buy_volume,
           sellVolume: report.sell_volume,
-          price: report.last_price,
+          price: shownPrice,
         }
       : null,
   );
@@ -149,8 +157,8 @@ export function LiquidityRadarCard({
     return () => window.removeEventListener(SHARIAH_ASSIGNMENTS_EVENT, refresh);
   }, []);
   const dossier = useMemo(
-    () => buildStockDossier(symbol, report?.last_price ?? null, report, fundamentals),
-    [fundamentals, report, shariahTick, symbol],
+    () => buildStockDossier(symbol, shownPrice, report, fundamentals),
+    [fundamentals, report, shariahTick, shownPrice, symbol],
   );
   const title = displayCompanyTitle(symbol, symbolName);
   const techAllowed = technicalAllowed(symbol, title || symbolName, shariahFilter);
@@ -159,20 +167,20 @@ export function LiquidityRadarCard({
       setTechOpen(false);
       return;
     }
-    noteSessionPrint(symbol, report?.last_price);
-  }, [report?.last_price, symbol, techAllowed]);
+    noteSessionPrint(symbol, shownPrice);
+  }, [shownPrice, symbol, techAllowed]);
   useEffect(() => () => clearSessionPrints(symbol), [symbol]);
   const techReadout = useMemo(() => {
     if (!techOpen || !techAllowed || !report) return null;
     return buildTechnicalReadout({
       symbol,
       name: title || symbolName,
-      last: report.last_price,
+      last: shownPrice,
       vwap: report.session_vwap ?? report.vwap,
-      open: report.session_open ?? null,
-      high: report.session_high ?? null,
-      low: report.session_low ?? null,
-      changePercent: report.change_percent,
+      open: screen.open ?? report.session_open ?? null,
+      high: screen.high ?? report.session_high ?? null,
+      low: screen.low ?? report.session_low ?? null,
+      changePercent: shownChange,
       atr: report.atr,
       volumeRatio: report.volume_ratio ?? null,
       buyVolume: report.buy_volume,
@@ -182,16 +190,16 @@ export function LiquidityRadarCard({
       ichimoku: report.ichimoku_trend ?? null,
       closes: sessionPrints(symbol).map((close) => ({ close })),
     });
-  }, [report, shariahFilter, symbol, symbolName, techAllowed, techOpen, title]);
+  }, [report, screen.high, screen.low, screen.open, shariahFilter, shownChange, shownPrice, symbol, symbolName, techAllowed, techOpen, title]);
   const quoteMode: QuoteMode | undefined =
     toQuoteMode(report?.quote_mode) ??
-    (report?.live_quote ? "live" : report?.last_price ? "last_close" : "waiting");
+    (report?.live_quote ? "live" : shownPrice ? "last_close" : "waiting");
   const inSession =
     report?.session_phase === "preopen" || report?.session_phase === "open" || report?.session_phase === "auction";
   const live = quoteMode === "live" && status === "live";
   const statusLabel = live
     ? ar.liveRadarLive
-    : inSession && report?.last_price
+    : inSession && shownPrice
       ? ar.lastPrice
       : quoteMode === "last_close"
         ? ar.liveRadarLastClose
@@ -209,7 +217,7 @@ export function LiquidityRadarCard({
         symbol,
         report
           ? {
-              lastPrice: report.last_price,
+              lastPrice: shownPrice,
               vwap: report.session_vwap ?? report.vwap,
               bid: report.bid,
               atr: report.atr,
@@ -221,7 +229,7 @@ export function LiquidityRadarCard({
               volumeRatio: report.volume_ratio,
               buyRatio: report.buy_ratio,
               netFlow: report.net_flow,
-              changePercent: report.change_percent,
+              changePercent: shownChange,
             }
           : null,
       ),
@@ -275,11 +283,18 @@ export function LiquidityRadarCard({
         <div className="inline-flex items-baseline gap-2 whitespace-nowrap">
           <p className="text-[10px] text-zinc-500">{priceLabel}</p>
           <p dir="ltr" className="font-mono text-xl font-semibold tabular-nums text-zinc-50">
-            {report ? priceText(report.last_price) : "—"}
+            {shownPrice != null ? priceText(shownPrice) : ar.missingFromSource}
           </p>
-          {report?.change_percent != null && Number.isFinite(report.change_percent) ? (
-            <p dir="ltr" className={`font-mono text-xs tabular-nums ${signedClass(report.change_percent)}`}>
-              {formatPercent(report.change_percent, 2)}
+          {shownChange != null && Number.isFinite(shownChange) ? (
+            <p dir="ltr" className={`font-mono text-xs tabular-nums ${signedClass(shownChange)}`}>
+              {formatPercent(shownChange, 2)}
+            </p>
+          ) : (
+            <p className="text-[11px] text-zinc-500">{ar.missingFromSource}</p>
+          )}
+          {screen.drawdownPct != null && screen.drawdownPct > 0 ? (
+            <p dir="ltr" className="font-mono text-[11px] tabular-nums text-rose-200">
+              {ar.sessionDrawdown} -{screen.drawdownPct.toFixed(2)}%
             </p>
           ) : null}
           <RetryButton onRetry={retry} />
@@ -289,13 +304,13 @@ export function LiquidityRadarCard({
             <>
               <GuidanceBadge report={report} symbol={symbol} />
               <DataCompletenessBadge symbol={symbol} report={report} />
-              <PathBadge price={report.last_price} vwap={report.session_vwap} change={report.change_percent} />
+              <PathBadge price={shownPrice} vwap={report.session_vwap} change={shownChange} />
               <ContinuationBadge
-                price={report.last_price}
+                price={shownPrice}
                 vwap={report.session_vwap}
-                high={report.session_high}
-                low={report.session_low}
-                change={report.change_percent}
+                high={screen.high ?? report.session_high}
+                low={screen.low ?? report.session_low}
+                change={shownChange}
               />
             </>
           ) : null}
@@ -372,10 +387,10 @@ export function LiquidityRadarCard({
         <SessionPathStrip
           quoteMode={report.quote_mode}
           phase={report.session_phase}
-          price={report.last_price}
+          price={shownPrice}
           vwap={report.session_vwap ?? report.vwap}
-          high={report.session_high}
-          low={report.session_low}
+          high={screen.high ?? report.session_high}
+          low={screen.low ?? report.session_low}
         />
       ) : null}
 
@@ -388,7 +403,7 @@ export function LiquidityRadarCard({
           <DataSkeleton kind="card" />
         </div>
       ) : report ? (
-        <ReportBody report={report} source={data?.source} dossier={dossier} companyName={title || symbolName} />
+        <ReportBody report={report} source={data?.source} dossier={dossier} companyName={title || symbolName} shownPrice={shownPrice} />
       ) : (
         <p className="mt-4 text-center text-sm text-zinc-500 sm:mt-5 sm:text-start">{ar.liveRadarWaiting}</p>
       )}
@@ -567,12 +582,12 @@ function PlanCell({
 }
 
 function priceText(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return ar.dossierMissing;
+  if (value == null || !Number.isFinite(value)) return ar.missingFromSource;
   return formatPrice(value);
 }
 
 function dashText(value: string): string {
-  return value === "—" ? ar.dossierMissing : value;
+  return value === "—" ? ar.missingFromSource : value;
 }
 
 function RetryButton({ onRetry, className }: { onRetry: () => void; className?: string }) {
@@ -608,18 +623,22 @@ function ReportBody({
   source,
   dossier,
   companyName,
+  shownPrice,
 }: {
   report: LiveRadarReport;
   source?: string;
   dossier: StockDossier;
   companyName?: string;
+  shownPrice: number | null;
 }) {
-  const positive = report.net_flow > 0;
-  const negative = report.net_flow < 0;
+  const flowMissing = report.flow_verified !== true && (report.net_flow == null || report.net_flow === 0);
+  const positive = !flowMissing && report.net_flow > 0;
+  const negative = !flowMissing && report.net_flow < 0;
+  const blocksMissing = report.block_trades == null || (report.block_trades === 0 && report.mfi == null && report.institutional_mfi == null);
 
   return (
     <>
-      <DossierStrip dossier={dossier} price={report.last_price} companyName={companyName} />
+      <DossierStrip dossier={dossier} price={shownPrice} companyName={companyName} />
 
       <div className="mt-2 space-y-2">
         {report.trap ? (
@@ -631,7 +650,7 @@ function ReportBody({
         <div className="flex flex-wrap items-stretch gap-1.5">
           <Metric
             label={ar.netFlow}
-            value={formatMoney(report.net_flow)}
+            value={flowMissing ? ar.missingFromSource : formatMoney(report.net_flow)}
             tone={positive ? "up" : negative ? "down" : "flat"}
           />
           <Metric label={ar.atr} value={priceText(report.atr)} />
@@ -665,22 +684,22 @@ function ReportBody({
             <span dir="ltr">
               {report.institutional_mfi != null || report.mfi != null
                 ? `${Math.round(report.institutional_mfi ?? report.mfi ?? 0)}%`
-                : ar.dossierMissing}
+                : ar.missingFromSource}
             </span>
           </span>
           <span>
             MFI أفراد{" "}
-            <span dir="ltr">{report.retail_mfi != null ? `${Math.round(report.retail_mfi)}%` : ar.dossierMissing}</span>
+            <span dir="ltr">{report.retail_mfi != null ? `${Math.round(report.retail_mfi)}%` : ar.missingFromSource}</span>
           </span>
           <span>
             تضاعف الحجم{" "}
             <span dir="ltr">
-              {report.volume_ratio != null ? `${report.volume_ratio.toFixed(2)}×` : ar.dossierMissing}
+              {report.volume_ratio != null ? `${report.volume_ratio.toFixed(2)}×` : ar.missingFromSource}
             </span>
           </span>
           <span>
             صفقات بلوك{" "}
-            <span dir="ltr">{report.block_trades ?? 0}</span>
+            <span dir="ltr">{blocksMissing ? ar.missingFromSource : report.block_trades}</span>
           </span>
         </p>
 

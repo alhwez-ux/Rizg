@@ -1,0 +1,104 @@
+import type { LiveStockQuote } from "@/lib/liveFeed";
+import type { LiveRadarReport } from "@/lib/liveRadar";
+
+export const MISSING_FROM_SOURCE = "غير متوفر من المصدر";
+
+export interface CanonicalScreenQuote {
+  price: number | null;
+  prevClose: number | null;
+  changePct: number | null;
+  high: number | null;
+  low: number | null;
+  open: number | null;
+  drawdownPct: number | null;
+}
+
+function positive(value: number | null | undefined): number | null {
+  return value != null && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function finite(value: number | null | undefined): number | null {
+  return value != null && Number.isFinite(value) ? value : null;
+}
+
+/** Previous close behind a canonical print. Change amount wins over a stale percent. */
+export function prevCloseFromQuote(
+  quote: Pick<LiveStockQuote, "price" | "change" | "changePct"> | null | undefined,
+): number | null {
+  if (!quote || !(quote.price > 0)) return null;
+  if (quote.change != null && Number.isFinite(quote.change)) {
+    const previous = quote.price - quote.change;
+    return previous > 0 ? previous : null;
+  }
+  if (quote.changePct != null && Number.isFinite(quote.changePct) && quote.changePct > -100) {
+    const previous = quote.price / (1 + quote.changePct / 100);
+    return previous > 0 ? previous : null;
+  }
+  return null;
+}
+
+export function changeFromClose(price: number | null, prevClose: number | null): number | null {
+  if (price == null || prevClose == null || !(price > 0) || !(prevClose > 0)) return null;
+  return ((price - prevClose) / prevClose) * 100;
+}
+
+export function drawdownFromHigh(price: number | null, high: number | null): number | null {
+  if (price == null || high == null || !(price > 0) || !(high > 0)) return null;
+  if (price >= high) return 0;
+  return ((high - price) / high) * 100;
+}
+
+/**
+ * One price / previous-close / percent for المتابعة and الرادار.
+ * The 127.0.0.1:4000 bridge print wins; the report fills only when the bridge row is absent.
+ * Percent is always recomputed from that price and the same previous close.
+ */
+export function canonicalScreenQuote(
+  bridge: LiveStockQuote | null | undefined,
+  report: Pick<
+    LiveRadarReport,
+    | "last_price"
+    | "change_percent"
+    | "session_high"
+    | "session_low"
+    | "session_open"
+    | "book_high"
+    | "book_low"
+    | "book_open"
+    | "book_change"
+  > | null | undefined,
+): CanonicalScreenQuote {
+  const price = positive(bridge?.price) ?? positive(report?.last_price);
+  const reportPrice = positive(report?.last_price);
+  const reportAgrees = price != null && reportPrice != null && Math.abs(price - reportPrice) / price <= 0.0025;
+  const reportPrev =
+    reportAgrees && price != null && report?.change_percent != null && Number.isFinite(report.change_percent) && report.change_percent > -100
+      ? price / (1 + report.change_percent / 100)
+      : reportAgrees && price != null && report?.book_change != null && Number.isFinite(report.book_change) && report.book_change > -100
+        ? price / (1 + report.book_change / 100)
+        : null;
+  const prevClose = prevCloseFromQuote(bridge ?? null) ?? (reportPrev != null && reportPrev > 0 ? reportPrev : null);
+  const changePct =
+    changeFromClose(price, prevClose) ??
+    finite(bridge?.changePct) ??
+    (reportAgrees ? finite(report?.change_percent) ?? finite(report?.book_change) : null);
+  const high = positive(bridge?.high) ?? positive(report?.session_high) ?? positive(report?.book_high);
+  const low = positive(bridge?.low) ?? positive(report?.session_low) ?? positive(report?.book_low);
+  const open = positive(bridge?.open) ?? positive(report?.session_open) ?? positive(report?.book_open);
+  return {
+    price,
+    prevClose,
+    changePct,
+    high,
+    low,
+    open,
+    drawdownPct: drawdownFromHigh(price, high),
+  };
+}
+
+export function missingFieldText(value: number | string | null | undefined, pending = false): string {
+  if (pending) return "…";
+  if (value == null || value === "" || value === "—") return MISSING_FROM_SOURCE;
+  if (typeof value === "number" && !Number.isFinite(value)) return MISSING_FROM_SOURCE;
+  return String(value);
+}

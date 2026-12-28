@@ -4,6 +4,8 @@ import { sessionAlertTitle } from "@/lib/closeAlertGate";
 import { companyIdentity, displayCompanyTitle } from "@/lib/listedCompanies";
 import { parseQuoteGate, type QuoteGate } from "@/lib/quoteGate";
 import { isBlockedSymbol, isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
+import { liveFeedClientSnapshot } from "@/hooks/useLiveFeedQuotes";
+import { fallbackLiquidityExitAlerts, mergeFallbackLiquidityExits } from "@/lib/liquidityExitFallback";
 
 export { alertMessageLine, formatAlertStamp };
 
@@ -167,7 +169,10 @@ export function parseLiveAlert(row: LiveAlertRow, now: () => Date = () => new Da
     row.is_stale_snapshot === true
       ? { ...reasoned, isStaleSnapshot: true, ...(row.read_date ? { readDate: String(row.read_date) } : {}) }
       : reasoned;
-  if (kind !== "surge") return noted;
+  if (kind !== "surge") {
+    const exitPrice = finitePrice(row.alert_price ?? row.last_price);
+    return exitPrice != null ? { ...noted, alertPrice: exitPrice } : noted;
+  }
   const alertPrice = finitePrice(row.alert_price ?? row.last_price);
   const targetPrice = finitePrice(row.target_price);
   const multiple = finitePrice(row.liquidity_multiple);
@@ -240,12 +245,14 @@ export async function collectSurgeQuotes(): Promise<SurgeQuote[]> {
 }
 
 export async function collectLiveAlerts(): Promise<MarketAlert[]> {
+  let rows: MarketAlert[] = [];
   try {
     const response = await apiFetch("/api/v1/tickchart/alerts");
     const payload = (await response.json().catch(() => null)) as { data?: LiveAlertRow[] } | null;
-    if (!response.ok || !payload) return [];
-    return parseLiveAlerts(payload.data);
+    if (response.ok && payload) rows = parseLiveAlerts(payload.data);
   } catch {
-    return [];
+    rows = [];
   }
+  if (typeof window === "undefined") return rows;
+  return mergeFallbackLiquidityExits(rows, fallbackLiquidityExitAlerts(liveFeedClientSnapshot()));
 }

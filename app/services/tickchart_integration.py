@@ -31,6 +31,7 @@ from app.services.shariah import company_name_for, is_debt_instrument, is_prohib
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
 from app.services.tickchart_tape import SymbolTape, parse_book_levels
 from app.services.explosive_momentum import evaluate_explosive, inputs_from_snapshot
+from app.services.alert_quality_gate import fallback_liquidity_exit
 from app.services.last_quotes import TICKERCHART_SOURCE, LastQuoteBook
 from app.services.under_watch import UnderWatchService
 from app.services.watchlist import WatchlistService
@@ -1023,8 +1024,10 @@ class TickChartFeed:
             "net_flow": net_flow,
             "low": stored.get("low"),
             "high": stored.get("high"),
+            "session_open": stored.get("open"),
             "session_low": stored.get("low"),
             "session_high": stored.get("high"),
+            "volume_ratio": stored.get("volume_ratio") or stored.get("liquidity_flow"),
             "inflow": None if net_flow is None else max(net_flow, 0.0),
             "outflow": None if net_flow is None else max(-net_flow, 0.0),
             "live": _session_book_mode(self._quotes, ticker) == "live",
@@ -1211,8 +1214,13 @@ class TickChartFeed:
                     "value_traded": value,
                     "net_flow": net_flow,
                     "session_vwap": report.get("session_vwap") or report.get("vwap"),
+                    "session_open": report.get("session_open"),
                     "session_low": report.get("session_low"),
                     "session_high": report.get("session_high"),
+                    "stop_loss": report.get("stop_loss"),
+                    "volume_ratio": report.get("volume_ratio"),
+                    "bid": report.get("bid"),
+                    "ask": report.get("ask"),
                     "inflow": report.get("inflow") or max(float(net_flow), 0.0),
                     "outflow": report.get("outflow") or max(-float(net_flow), 0.0),
                     "mfi": report.get("mfi"),
@@ -1220,6 +1228,7 @@ class TickChartFeed:
                     "retail_mfi": report.get("retail_mfi"),
                     "trap": report.get("trap"),
                     "signal": report.get("signal"),
+                    "exit": report.get("exit"),
                     "block_trades": report.get("block_trades"),
                     "ichimoku_trend": report.get("ichimoku_trend"),
                     "ichimoku_signal": report.get("ichimoku_signal"),
@@ -2885,6 +2894,26 @@ class TickChartFeed:
                         "name": row["name"],
                         "title": "فخ سيولة لحظي",
                         "message": trap.get("label") or "",
+                    }
+                )
+                seen.add(str(row["symbol"]))
+                continue
+            fallback = fallback_liquidity_exit(row)
+            if fallback is not None:
+                items.append(fallback)
+                seen.add(str(row["symbol"]))
+                continue
+            if signal == "exit" or row.get("exit"):
+                items.append(
+                    {
+                        "id": f"exit-{row['symbol']}",
+                        "kind": "trap",
+                        "symbol": row["symbol"],
+                        "name": row["name"],
+                        "title": "خروج سيولة",
+                        "message": f"إشارة خروج على {row['name']} ({row['symbol']})",
+                        "last_price": row.get("last_price"),
+                        "alert_price": row.get("last_price"),
                     }
                 )
                 seen.add(str(row["symbol"]))
