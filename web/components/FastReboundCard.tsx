@@ -71,7 +71,11 @@ export function FastReboundCard({
   const symbols = useMemo(() => (enabled ? rows.map((row) => row.symbol) : []), [enabled, rows]);
   const livePrices = useTapeLastPrices(symbols);
   const priced = useMemo(
-    () => rows.map((row) => applyFastReboundLivePrice(row, livePrices.get(row.symbol))),
+    () =>
+      rows.map((row) => {
+        const quote = livePrices.get(row.symbol);
+        return quote == null ? { ...row, lastPrice: Number.NaN } : applyFastReboundLivePrice(row, quote);
+      }),
     [livePrices, rows],
   );
   const quoted = useMemo(() => holdFastReboundLevels(locks, priced).rows, [locks, priced]);

@@ -219,7 +219,7 @@ export function ExpectedRatiosCard({
     for (const row of pin.rows) {
       const live = watching || final ? quotes.get(row.symbol) : undefined;
       const peak = Math.max(pin.peaks?.[row.symbol] ?? 0, highs.get(row.symbol) ?? 0, live ?? 0) || null;
-      const last = canonicalCloseFields(quoteSession.quoteMap.get(row.symbol)).price ?? lasts.get(row.symbol) ?? null;
+      const last = canonicalCloseFields(quoteSession.quoteMap.get(row.symbol)).price;
       map.set(
         row.symbol,
         verificationStatus(row, peak, {
@@ -434,8 +434,8 @@ function RatioRowView({
 }) {
   const name = shortCompanyName(row.name) || row.name;
   const fields = canonicalCloseFields(useCanonicalQuote(row.symbol));
-  const closePrice = fields.price ?? row.closePrice;
-  const changePercent = fields.changePct ?? row.changePercent;
+  const closePrice = fields.price;
+  const changePercent = fields.changePct;
   const note = row.reboundBadge || row.badge || ar.expectedRatiosPriorBadge;
   const detail = [row.reason, reboundDetail(row)].filter(Boolean).join(" · ");
   return (
@@ -479,7 +479,7 @@ function RatioRowView({
           </p>
         ) : null}
         {row.reboundBadge && changePercent != null ? (
-          <p dir="ltr" className={`mt-0.5 whitespace-nowrap font-mono text-[8px] font-bold tabular-nums sm:text-[10px] ${signedClass(changePercent)}`} title={fields.priorClosePct != null ? exactChange(fields.priorClosePct) : undefined}>
+          <p dir="ltr" className={`mt-0.5 whitespace-nowrap font-mono text-[8px] font-bold tabular-nums sm:text-[10px] ${signedClass(changePercent)}`} title={fields.openPct != null ? `من الافتتاح ${exactChange(fields.openPct)}` : undefined}>
             {exactChange(changePercent)}
           </p>
         ) : null}
@@ -487,7 +487,7 @@ function RatioRowView({
       <td data-verified={status} className={`${NUM} font-bold ${STATUS_TONE[status]}`} title={`مرجع ${formatPrice(closePrice)} · أعلى ${formatPrice(high ?? null)} · حالي ${formatPrice(last ?? null)}`}>
         <p>{VERIFICATION_LABEL[status]}</p>
         <p className="mt-0.5 font-mono text-[8px] font-medium tabular-nums text-zinc-400 sm:text-[10px]" dir="ltr">
-          {formatPrice(closePrice)} · {gainLabel(high, closePrice)} · {gainLabel(last ?? fields.price, closePrice)}
+          {formatPrice(closePrice)} · {closePrice != null ? gainLabel(high, closePrice) : "—"} · {closePrice != null ? gainLabel(last ?? fields.price, closePrice) : "—"}
         </p>
       </td>
     </tr>
@@ -503,8 +503,8 @@ function SurpriseRowView({
 }) {
   const name = shortCompanyName(row.name) || row.name;
   const fields = canonicalCloseFields(useCanonicalQuote(row.symbol));
-  const lastPrice = fields.price ?? row.lastPrice;
-  const changePercent = fields.changePct ?? row.changePercent;
+  const lastPrice = fields.price;
+  const changePercent = fields.changePct;
   const liquidity = row.liquidityMultiple == null ? "—" : `${row.liquidityMultiple.toFixed(1)}×`;
   return (
     <tr data-surprise-row={row.symbol} className="bg-zinc-950/40">
@@ -525,7 +525,7 @@ function SurpriseRowView({
       <td className={`${NUM} text-amber-100`} dir="ltr">
         {formatPrice(lastPrice)}
       </td>
-      <td className={`${NUM} ${signedClass(changePercent)}`} dir="ltr" title={fields.priorClosePct != null ? exactChange(fields.priorClosePct) : undefined}>
+      <td className={`${NUM} ${signedClass(changePercent)}`} dir="ltr" title={fields.openPct != null ? `من الافتتاح ${exactChange(fields.openPct)}` : undefined}>
         {exactChange(changePercent)}
       </td>
       <td className={NUM} dir="ltr">

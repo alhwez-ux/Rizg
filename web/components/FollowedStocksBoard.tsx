@@ -23,7 +23,7 @@ import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
 import { lastSuppressedReason } from "@/lib/alertEligibility";
 import { liveStockQuote } from "@/lib/liveFeedQuote";
-import { quoteMapBridge, watchQuoteSymbols, type CanonicalQuote } from "@/lib/quoteSession";
+import { quoteDisplayReady, quoteMapBridge, watchQuoteSymbols, type CanonicalQuote } from "@/lib/quoteSession";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate } from "@/lib/quoteGate";
 import { ar } from "@/lib/ar";
@@ -32,7 +32,7 @@ import { sectorRankForSymbol } from "@/lib/sectorOrder";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { readFiredSurges, SURGE_EVENT } from "@/lib/surgeSession";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
-import { canonicalScreenQuote } from "@/lib/canonicalScreenQuote";
+import { canonicalScreenQuote, outsideDailyBand } from "@/lib/canonicalScreenQuote";
 import { fallbackExitForQuote, LIQUIDITY_EXIT_CRITICAL } from "@/lib/liquidityExitFallback";
 import { PriceZoneFilterChips, PriceZoneHint } from "@/components/PriceZoneHint";
 import {
@@ -333,7 +333,8 @@ function FollowedStockRow({
   const liveFeed = useLiveFeedQuotes();
   /** The 127.0.0.1:4000 store stays canonical when stale; the header freshness badge carries the stale/closed tag. */
   const tape = liveStockQuote(liveFeed.stocks, company.symbol);
-  const bridge = quoteMapBridge(mapped, tape);
+  const verified = quoteDisplayReady(mapped);
+  const bridge = verified ? quoteMapBridge(mapped, tape) : null;
   const screen = canonicalScreenQuote(bridge, report, { feedAt: liveFeed.receivedAt });
   useEffect(() => {
     publishRadarShownPrice(company.symbol, screen.price ?? bridge?.price ?? null);
@@ -344,43 +345,47 @@ function FollowedStockRow({
     ? company.symbolName.trim()
     : shortCompanyName(displayCompanyTitle(company.symbol, company.symbolName) || company.symbolName || company.symbol);
   const pending = loading && !report;
-  const dash = pending ? "…" : "—";
-  /** Price cells follow the canonical 127.0.0.1:4000 quote and never wait for the analysis report. */
-  const pricePending = pending && !bridge;
-  const openPrice = screen.open ?? shownOpen(company.symbol, report);
-  const currentPrice = screen.price;
-  const highPrice =
-    screen.high ??
-    shownExtreme(
-      company.symbol,
-      [positivePrice(report?.session_high), positivePrice(report?.book_high), currentPrice],
-      currentPrice,
-      heldHighs,
-      "high",
-    );
-  const lowPrice =
-    screen.low ??
-    shownExtreme(
-      company.symbol,
-      [positivePrice(report?.session_low), positivePrice(report?.book_low), currentPrice],
-      currentPrice,
-      heldLows,
-      "low",
-    );
-  /** Displayed النسبة is open-relative; the prior-close percent stays in the tooltip only. */
+  const dash = "—";
+  /** Price cells stay on — until the verified quoteMap close resolves. */
+  const pricePending = !verified;
+  const openPrice = verified ? screen.open ?? shownOpen(company.symbol, report) : null;
+  const currentPrice = verified ? screen.price : null;
+  const highPrice = verified
+    ? screen.high ??
+      shownExtreme(
+        company.symbol,
+        [positivePrice(report?.session_high), positivePrice(report?.book_high), currentPrice],
+        currentPrice,
+        heldHighs,
+        "high",
+      )
+    : null;
+  const lowPrice = verified
+    ? screen.low ??
+      shownExtreme(
+        company.symbol,
+        [positivePrice(report?.session_low), positivePrice(report?.book_low), currentPrice],
+        currentPrice,
+        heldLows,
+        "low",
+      )
+    : null;
+  /** Displayed النسبة is official day-over-day; open-relative stays in the tooltip only. */
   const changePercent = finitePercent(screen.changePct);
   const priorClosePct = finitePercent(screen.priorClosePct);
+  const openPct = finitePercent(screen.openPct);
   const drawdownPct = screen.drawdownPct;
   const drawdownTitle =
     drawdownPct != null && drawdownPct > 0 ? `${ar.sessionDrawdown} -${drawdownPct.toFixed(2)}%` : null;
   const priorCloseTitle =
-    priorClosePct != null ? `${ar.followedColChange} ${formatPercent(priorClosePct, 2)}` : null;
+    openPct != null ? `من الافتتاح ${formatPercent(openPct, 2)}` : priorClosePct != null ? `${ar.followedColChange} ${formatPercent(priorClosePct, 2)}` : null;
   const quoteTitle = [
     mapped?.feed ?? "TC",
     quoteStamp(mapped?.asOf ?? report?.quoted_at),
     priorCloseTitle,
     drawdownTitle,
-    screen.lag ? ar.priorCloseUnsynced : null,
+    screen.lag || !verified ? "غير متزامن" : null,
+    outsideDailyBand(changePercent, company.symbol) ? "مراجعة مرجع" : null,
   ]
     .filter(Boolean)
     .join(" · ") || undefined;
@@ -536,14 +541,22 @@ function FollowedStockRow({
         <PriceZoneHint reading={pricePending ? readPriceZone(null, []) : zone} override={criticalAlert}>
           <span dir="ltr" data-followed-price={currentPrice ?? ""}>{pricePending ? dash : money(currentPrice)}</span>
         </PriceZoneHint>
-        {screen.lag ? (
+        {screen.lag || !verified ? (
           <span
             data-quote-lag={company.symbol}
             data-quote-session={screen.sessionDate ?? ""}
-            title={ar.priorCloseUnsynced}
+            title="غير متزامن"
             className="ms-1 inline-block max-w-[7.5rem] truncate align-middle text-[9px] font-bold leading-none text-amber-200"
           >
-            {ar.priorCloseUnsynced}
+            غير متزامن
+          </span>
+        ) : outsideDailyBand(changePercent, company.symbol) ? (
+          <span
+            data-quote-band={company.symbol}
+            title="مراجعة مرجع"
+            className="ms-1 inline-block max-w-[7.5rem] truncate align-middle text-[9px] font-bold leading-none text-amber-200"
+          >
+            مراجعة مرجع
           </span>
         ) : quoteGate ? (
           <span

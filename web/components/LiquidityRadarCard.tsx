@@ -18,7 +18,7 @@ import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
 import { canonicalScreenQuote } from "@/lib/canonicalScreenQuote";
 import { liveStockQuote } from "@/lib/liveFeedQuote";
-import { quoteMapBridge, watchQuoteSymbols } from "@/lib/quoteSession";
+import { quoteDisplayReady, quoteMapBridge, watchQuoteSymbols } from "@/lib/quoteSession";
 import { useSymbolRegime } from "@/hooks/useSymbolRegime";
 import { type LiveRadarReport, type LiveRadarSignal } from "@/lib/liveRadar";
 import { useConfirmedReading } from "@/lib/readingHold";
@@ -133,10 +133,11 @@ export function LiquidityRadarCard({
   const liveFeed = useLiveFeedQuotes();
   const canonical = useCanonicalQuote(symbol);
   const tape = liveStockQuote(liveFeed.stocks, symbol);
-  const bridge = quoteMapBridge(canonical, tape);
+  const verified = quoteDisplayReady(canonical);
+  const bridge = verified ? quoteMapBridge(canonical, tape) : null;
   const screen = canonicalScreenQuote(bridge, report, { feedAt: liveFeed.receivedAt });
-  const shownPrice = screen.price;
-  const shownChange = screen.changePct;
+  const shownPrice = verified ? screen.price : null;
+  const shownChange = verified ? screen.changePct : null;
   useEffect(() => {
     watchQuoteSymbols([symbol]);
   }, [symbol]);
@@ -290,15 +291,21 @@ export function LiquidityRadarCard({
         <div className="inline-flex items-baseline gap-2 whitespace-nowrap">
           <p className="text-[10px] text-zinc-500">{priceLabel}</p>
           <p dir="ltr" className="font-mono text-xl font-semibold tabular-nums text-zinc-50">
-            {shownPrice != null ? priceText(shownPrice) : ar.missingFromSource}
+            {shownPrice != null ? priceText(shownPrice) : "—"}
           </p>
           {shownChange != null && Number.isFinite(shownChange) ? (
             <p
               dir="ltr"
               title={
-                screen.drawdownPct != null && screen.drawdownPct > 0
-                  ? `${ar.sessionDrawdown} -${screen.drawdownPct.toFixed(2)}%`
-                  : undefined
+                [
+                  screen.openPct != null ? `من الافتتاح ${formatPercent(screen.openPct, 2)}` : null,
+                  screen.drawdownPct != null && screen.drawdownPct > 0
+                    ? `${ar.sessionDrawdown} -${screen.drawdownPct.toFixed(2)}%`
+                    : null,
+                  !verified ? "غير متزامن" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || undefined
               }
               className={`font-mono text-xs tabular-nums ${signedClass(shownChange)}`}
             >

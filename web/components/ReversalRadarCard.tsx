@@ -188,8 +188,8 @@ function ReversalTableRow({
   row: ReversalRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price ?? row.lastPrice;
-  const shown = shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
+  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price;
+  const shown = shownPrice == null ? { ...row, lastPrice: Number.NaN } : shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
   const progress = reversalProgress(shown);
   const pending = progress.total - progress.met;
   const tone = reversalPriceTone(shown);

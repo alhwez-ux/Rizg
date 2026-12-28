@@ -219,7 +219,7 @@ function CorrectionPriceRow({
   row: CorrectionRadarRow;
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
-  const last = canonicalCloseFields(useCanonicalQuote(row.symbol)).price ?? row.last_price;
+  const last = canonicalCloseFields(useCanonicalQuote(row.symbol)).price;
   return (
     <tr key={row.symbol} className="block border-b border-zinc-800/80 py-3 text-start md:table-row md:py-0 md:align-top">
       <td className="block pb-1 md:table-cell md:p-3">

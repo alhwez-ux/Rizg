@@ -16,14 +16,25 @@ function isStandalone(): boolean {
   return window.matchMedia("(display-mode: standalone)").matches || navigatorWithStandalone.standalone === true;
 }
 
+function isIosSafari(): boolean {
+  if (typeof window === "undefined") return false;
+  const ua = window.navigator.userAgent;
+  const iOS = /iPad|iPhone|iPod/.test(ua) || (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
+  const webkit = /WebKit/.test(ua);
+  const other = /CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+  return iOS && webkit && !other;
+}
+
 export function InstallAppButton({ compact = false }: { compact?: boolean } = {}) {
   const pathname = usePathname();
   const [prompt, setPrompt] = useState<InstallPrompt | null>(null);
   const [installed, setInstalled] = useState(false);
   const [showHint, setShowHint] = useState(false);
+  const [iosHint, setIosHint] = useState(false);
 
   useEffect(() => {
     setInstalled(isStandalone());
+    setIosHint(isIosSafari());
     if (pathname === "/login") return;
     if ("serviceWorker" in navigator) {
       void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined);
@@ -58,8 +69,10 @@ export function InstallAppButton({ compact = false }: { compact?: boolean } = {}
     if (choice.outcome === "accepted") setInstalled(true);
   };
 
+  const hint = iosHint ? ar.installIosHint : ar.installHint;
+
   return (
-    <div className={compact ? "flex" : "flex flex-col items-center"}>
+    <div className={compact ? "relative flex" : "flex flex-col items-center"}>
       <button
         type="button"
         onClick={() => void onClick()}
@@ -67,8 +80,8 @@ export function InstallAppButton({ compact = false }: { compact?: boolean } = {}
         title={ar.installApp}
         className={
           compact
-            ? "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-zinc-700 bg-zinc-950 text-zinc-200 transition hover:border-emerald-400 hover:text-emerald-200"
-            : "inline-flex h-10 items-center gap-2 rounded-full border border-zinc-700 bg-zinc-950/70 px-3 text-xs font-semibold text-zinc-200 transition hover:border-emerald-400 hover:text-emerald-200"
+            ? "inline-flex h-11 min-h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-zinc-700 bg-zinc-950 text-zinc-200 transition hover:border-emerald-400 hover:text-emerald-200"
+            : "inline-flex h-11 min-h-11 items-center gap-2 rounded-full border border-zinc-700 bg-zinc-950/70 px-3 text-xs font-semibold text-zinc-200 transition hover:border-emerald-400 hover:text-emerald-200"
         }
       >
         <InstallIcon />
@@ -78,11 +91,11 @@ export function InstallAppButton({ compact = false }: { compact?: boolean } = {}
         <p
           className={
             compact
-              ? "fixed start-3 top-16 z-40 max-w-xs rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-start text-[11px] leading-relaxed text-zinc-400"
+              ? "fixed start-3 top-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] z-40 max-w-xs rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-start text-[11px] leading-relaxed text-zinc-400"
               : "mt-2 max-w-xs text-start text-[11px] leading-relaxed text-zinc-400"
           }
         >
-          {ar.installHint}
+          {hint}
         </p>
       ) : null}
     </div>

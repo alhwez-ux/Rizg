@@ -9,6 +9,7 @@ export interface CanonicalScreenQuote {
   prevClose: number | null;
   changePct: number | null;
   priorClosePct: number | null;
+  openPct: number | null;
   high: number | null;
   low: number | null;
   open: number | null;
@@ -64,7 +65,7 @@ export function changeFromClose(price: number | null, prevClose: number | null):
   return ((price - prevClose) / prevClose) * 100;
 }
 
-/** Displayed النسبة is open-relative whenever both the session close and open exist. */
+/** Open-relative ((close - open) / open) * 100 for the tooltip / secondary hint. */
 export function changeFromOpen(price: number | null, open: number | null): number | null {
   if (price == null || open == null || !(price > 0) || !(open > 0)) return null;
   return ((price - open) / open) * 100;
@@ -91,7 +92,8 @@ export function drawdownFromHigh(price: number | null, high: number | null): num
 /**
  * One price / open / percent for المتابعة and الرادار.
  * The verified session close wins; a stale report/last-quotes row fills only when that close is absent.
- * Displayed النسبة is ((close - open) / open) * 100 when both prints exist.
+ * Displayed النسبة is the official day-over-day change ((close - prevClose) / prevClose) * 100.
+ * Open-relative ((close - open) / open) * 100 stays on openPct for the tooltip.
  */
 export function canonicalScreenQuote(
   bridge: LiveStockQuote | null | undefined,
@@ -137,13 +139,15 @@ export function canonicalScreenQuote(
   const high = positive(liveBridge?.high) ?? (bridgeCurrent ? null : positive(report?.session_high) ?? positive(report?.book_high));
   const low = positive(liveBridge?.low) ?? (bridgeCurrent ? null : positive(report?.session_low) ?? positive(report?.book_low));
   const open = positive(liveBridge?.open) ?? (bridgeCurrent ? null : positive(report?.session_open) ?? positive(report?.book_open));
-  const changePct = changeFromOpen(price, open) ?? priorClosePct;
+  const openPct = changeFromOpen(price, open);
+  const changePct = priorClosePct;
   const sessionDate = useReportClose ? reportDate : bridgeDate ?? reportDate;
   return {
     price,
     prevClose,
     changePct,
     priorClosePct,
+    openPct,
     high,
     low,
     open,
@@ -151,6 +155,14 @@ export function canonicalScreenQuote(
     sessionDate,
     lag: quoteLagsSession(sessionDate, now),
   };
+}
+
+/** Main-market Tadawul band is ±10%. Nomu (9xxx) and missing prints stay exempt. */
+export function outsideDailyBand(changePct: number | null | undefined, symbol?: string | null): boolean {
+  if (changePct == null || !Number.isFinite(changePct)) return false;
+  const ticker = String(symbol ?? "").trim();
+  if (/^9\d{3}$/.test(ticker)) return false;
+  return Math.abs(changePct) > 10.05;
 }
 
 export function missingFieldText(value: number | string | null | undefined, pending = false): string {

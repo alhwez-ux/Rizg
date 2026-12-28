@@ -171,8 +171,8 @@ export function DailyLiquidityCard({
                   <tbody className="divide-y divide-zinc-800/60 text-sm">
                     {visible.map((row) => {
                       const fields = canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase()));
-                      const last = fields.price ?? row.last_price;
-                      const change = fields.changePct ?? row.price_change_pct;
+                      const last = fields.price;
+                      const change = fields.changePct;
                       return (
                       <tr
                         key={row.symbol}
@@ -213,7 +213,7 @@ export function DailyLiquidityCard({
                         <td
                           className={`p-3 text-center font-mono tabular-nums ${signedClass(change)}`}
                           dir="ltr"
-                          title={fields.priorClosePct != null ? formatPercent(fields.priorClosePct, 2) : undefined}
+                          title={fields.openPct != null ? `من الافتتاح ${formatPercent(fields.openPct, 2)}` : undefined}
                         >
                           {formatPercent(change, 2)}
                         </td>

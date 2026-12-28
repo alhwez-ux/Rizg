@@ -143,8 +143,8 @@ function AmdRowView({
   bos?: boolean;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price ?? row.lastPrice;
-  const shown = shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
+  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price;
+  const shown = shownPrice == null ? { ...row, lastPrice: Number.NaN } : shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
   const notice = amdTargetNotice(shown);
   const achieved = notice?.achieved === true;
   const ready = row.status === "entry";

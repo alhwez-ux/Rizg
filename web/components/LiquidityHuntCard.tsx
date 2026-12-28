@@ -162,8 +162,8 @@ function HuntRowView({
   onOpen?: (company: { symbol: string; name: string }) => void;
   onBuy: () => void;
 }) {
-  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price ?? row.lastPrice;
-  const shown = shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
+  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price;
+  const shown = shownPrice == null ? { ...row, lastPrice: Number.NaN } : shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
   const ready =
     shown.status === "entry" &&
     shown.entry != null &&

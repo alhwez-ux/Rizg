@@ -109,7 +109,7 @@ export function AdvisorStructurePanel({ shariahFilter, muted }: { shariahFilter:
     mode === "index"
       ? quoteSession.tasiPrice ?? index.quote.value
       : allowed
-        ? canonicalCloseFields(canonical).price ?? report?.last_price ?? null
+        ? canonicalCloseFields(canonical).price
         : null;
   const swing = useMemo(() => {
     if (mode === "index") return frame === "daily" ? indexChartSwing() : chartSwing("session", [], { high: null, low: null }) ?? indexChartSwing();

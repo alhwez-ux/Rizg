@@ -652,7 +652,7 @@ function DashboardShell() {
     () =>
       watchSnapshot.map((row) => ({
         ...row,
-        price: watchPrices.get(row.symbol.toUpperCase()) ?? row.price,
+        price: watchPrices.get(row.symbol.toUpperCase()) ?? null,
       })),
     [watchPrices, watchSnapshot],
   );
@@ -662,8 +662,26 @@ function DashboardShell() {
   const [railFolded, setRailFolded] = useState(false);
   const [navClock, setNavClock] = useState(() => Date.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNavClock(Date.now()), 15_000);
-    return () => window.clearInterval(timer);
+    let timer = 0;
+    const tick = () => {
+      if (document.visibilityState === "hidden") return;
+      setNavClock(Date.now());
+    };
+    const arm = () => {
+      window.clearInterval(timer);
+      if (document.visibilityState === "hidden") return;
+      timer = window.setInterval(tick, 60_000);
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") setNavClock(Date.now());
+      arm();
+    };
+    arm();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
   const recoNavLabel = recommendationsNavLabel(new Date(navClock));
   const preOpenReco = recoNavLabel === "توصيات ما قبل الافتتاح";

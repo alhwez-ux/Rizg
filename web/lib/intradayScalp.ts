@@ -155,7 +155,7 @@ export function holdScalpLevels(
     const key = scalpSetupKey(row);
     const prior = previous.get(row.symbol);
     const quote = livePrices?.get(row.symbol);
-    const price = quote != null && Number.isFinite(quote) && quote > 0 ? quote : row.lastPrice;
+    const price = quote != null && Number.isFinite(quote) && quote > 0 ? quote : livePrices ? Number.NaN : row.lastPrice;
     const lock = nextScalpLock(prior, row, key, price);
     locks.set(row.symbol, lock);
     return { ...row, lastPrice: price, entry: lock.entry, target: lock.target, stop: lock.stop };

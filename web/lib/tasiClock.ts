@@ -89,6 +89,97 @@ export function isSurgeSession(moment: Date = new Date()): boolean {
   return phase === "preopen" || phase === "open" || phase === "auction";
 }
 
-export function recommendationsNavLabel(moment: Date = new Date()): "توصيات ما قبل الافتتاح" | "توصيات الاغلاق" {
-  return tasiSessionPhase(moment) === "preopen" ? "توصيات ما قبل الافتتاح" : "توصيات الاغلاق";
+export type RecommendationWindowId = "postclose" | "preopen" | "launch" | "session";
+
+export interface RecommendationWindow {
+  id: RecommendationWindowId;
+  label: "توصيات ما بعد الإغلاق" | "توصيات ما قبل الافتتاح" | "انطلاق التوصيات (نشط)" | "جلسة التداول";
+  nextLabel: "ما قبل الافتتاح" | "الانطلاق" | "ما بعد الإغلاق";
+  countdownKind: "next" | "ends";
+  remainingMs: number;
+}
+
+function riyadhMinutes(moment: Date): { weekday: number; minutes: number; riyadh: Date } {
+  const riyadh = nowRiyadh(moment);
+  return {
+    weekday: riyadh.getUTCDay(),
+    minutes: riyadh.getUTCHours() * 60 + riyadh.getUTCMinutes(),
+    riyadh,
+  };
+}
+
+function msUntilRiyadh(moment: Date, hour: number, minute: number, dayOffset = 0): number {
+  const { riyadh } = riyadhMinutes(moment);
+  const target = Date.UTC(riyadh.getUTCFullYear(), riyadh.getUTCMonth(), riyadh.getUTCDate() + dayOffset, hour, minute, 0, 0);
+  return Math.max(0, target - riyadh.getTime());
+}
+
+function nextWeekdayOffset(weekday: number, minutes: number, targetMinutes: number): number {
+  if (weekday === 5) return 2;
+  if (weekday === 6) return 1;
+  if (minutes >= targetMinutes) {
+    if (weekday === 4) return 3;
+    return 1;
+  }
+  return 0;
+}
+
+/** Recommendation windows in Asia/Riyadh, independent of the TASI auction clock. */
+export function recommendationWindow(moment: Date = new Date()): RecommendationWindow {
+  const { weekday, minutes } = riyadhMinutes(moment);
+  const weekend = weekday === 5 || weekday === 6;
+  if (weekend || minutes >= 15 * 60 + 30 || minutes < 9 * 60) {
+    const dayOffset = weekend || minutes >= 15 * 60 + 30 ? nextWeekdayOffset(weekday, minutes, 9 * 60) : 0;
+    return {
+      id: "postclose",
+      label: "توصيات ما بعد الإغلاق",
+      nextLabel: "ما قبل الافتتاح",
+      countdownKind: "next",
+      remainingMs: msUntilRiyadh(moment, 9, 0, dayOffset),
+    };
+  }
+  if (minutes < 9 * 60 + 30) {
+    return {
+      id: "preopen",
+      label: "توصيات ما قبل الافتتاح",
+      nextLabel: "الانطلاق",
+      countdownKind: "next",
+      remainingMs: msUntilRiyadh(moment, 9, 30),
+    };
+  }
+  if (minutes < 10 * 60 + 15) {
+    return {
+      id: "launch",
+      label: "انطلاق التوصيات (نشط)",
+      nextLabel: "الانطلاق",
+      countdownKind: "ends",
+      remainingMs: msUntilRiyadh(moment, 10, 15),
+    };
+  }
+  return {
+    id: "session",
+    label: "جلسة التداول",
+    nextLabel: "ما بعد الإغلاق",
+    countdownKind: "next",
+    remainingMs: msUntilRiyadh(moment, 15, 30),
+  };
+}
+
+export function formatRecommendationCountdown(remainingMs: number): string {
+  const totalMin = Math.max(0, Math.ceil(remainingMs / 60_000));
+  const hours = Math.floor(totalMin / 60);
+  const minutes = totalMin % 60;
+  if (hours > 0) return `${hours}س ${minutes}د`;
+  return `${minutes}د`;
+}
+
+export function recommendationWindowLine(moment: Date = new Date()): string {
+  const window = recommendationWindow(moment);
+  const clock = formatRecommendationCountdown(window.remainingMs);
+  if (window.countdownKind === "ends") return `${window.label} · ينتهي خلال ${clock}`;
+  return `${window.label} · التالي ${window.nextLabel} خلال ${clock}`;
+}
+
+export function recommendationsNavLabel(moment: Date = new Date()): RecommendationWindow["label"] {
+  return recommendationWindow(moment).label;
 }

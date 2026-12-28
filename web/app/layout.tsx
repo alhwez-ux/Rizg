@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
-import { Cairo } from "next/font/google";
+import { Cairo, Tajawal } from "next/font/google";
 
 import { AppUpdateGuard } from "@/components/AppUpdateGuard";
+import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { StreamBootstrap } from "@/components/StreamBootstrap";
 import { ConnectionGuardProvider } from "@/hooks/useConnectionGuard";
 import { SESSION_COOKIE } from "@/lib/auth/config";
@@ -17,6 +18,14 @@ const cairo = Cairo({
   subsets: ["arabic", "latin"],
   weight: ["400", "500", "600", "700"],
   display: "swap",
+  variable: "--font-cairo",
+});
+
+const tajawal = Tajawal({
+  subsets: ["arabic", "latin"],
+  weight: ["400", "500", "700"],
+  display: "swap",
+  variable: "--font-tajawal",
 });
 
 export const metadata: Metadata = {
@@ -45,7 +54,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0B0F19",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#0B0F19" },
+    { media: "(prefers-color-scheme: light)", color: "#e8eef5" },
+  ],
   colorScheme: "dark light",
 };
 
@@ -57,7 +72,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const authenticated = await readSessionToken(token, await currentSessionEpoch());
   return (
     <html lang="ar" dir="rtl" data-theme="dark" suppressHydrationWarning>
-      <body className={`${cairo.className} min-h-screen antialiased`}>
+      <body className={`${cairo.variable} ${tajawal.variable} ${cairo.className} min-h-screen antialiased`}>
         <script
           dangerouslySetInnerHTML={{
             __html: THEME_BOOTSTRAP,
@@ -68,6 +83,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             __html: `(() => {var b=${JSON.stringify(CLIENT_BUILD)};var k="rizg-build";try{var u=new URL(location.href);var q=u.searchParams.get("v");var p=localStorage.getItem(k);if(p===b&&q===b)return;var go=function(){try{localStorage.setItem(k,b);}catch(e){}u.searchParams.set("v",b);location.replace(u.pathname+u.search);};var jobs=[];if(window.caches){jobs.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x);}));}));}Promise.all(jobs).then(go).catch(go);}catch(e){}})();`,
           }}
         />
+        <ServiceWorkerRegister />
         <StreamBootstrap enabled={authenticated} />
         <ConnectionGuardProvider>
           <AppUpdateGuard />

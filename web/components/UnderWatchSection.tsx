@@ -94,8 +94,8 @@ export function UnderWatchBanner({
 function UnderWatchCard({ row }: { row: UnderWatchRow }) {
   const title = displayCompanyTitle(row.symbol, row.name);
   const fields = canonicalCloseFields(useCanonicalQuote(row.symbol));
-  const price = fields.price ?? row.price;
-  const change = fields.changePct ?? row.change_percent;
+  const price = fields.price;
+  const change = fields.changePct;
   const explosive = row.explosive || row.flag === EXPLOSIVE_WATCH_FLAG;
   const hidden = row.hidden_accumulation || row.flag === HIDDEN_ACCUM_FLAG;
   return (
@@ -135,7 +135,7 @@ function UnderWatchCard({ row }: { row: UnderWatchRow }) {
         <p dir="ltr" className="font-mono text-xl tabular-nums text-zinc-100">
           {formatPrice(price)}
         </p>
-        <p dir="ltr" className={`text-sm tabular-nums ${signedClass(change)}`} title={fields.priorClosePct != null ? formatPercent(fields.priorClosePct, 2) : undefined}>
+        <p dir="ltr" className={`text-sm tabular-nums ${signedClass(change)}`} title={fields.openPct != null ? `من الافتتاح ${formatPercent(fields.openPct, 2)}` : undefined}>
           {formatPercent(change, 2)}
         </p>
       </div>

@@ -24,9 +24,9 @@ function OpportunityCard({
 }) {
   const canonical = useCanonicalQuote(row.symbol);
   const fields = canonicalCloseFields(canonical);
-  const last = fields.price ?? row.last_price;
-  const close = fields.price ?? row.confirm_close ?? row.last_price;
-  const change = fields.changePct ?? row.change_percent;
+  const last = fields.price;
+  const close = fields.price;
+  const change = fields.changePct;
   const conflict = entryCloseConflict(row.entry_price, close, change);
   if (!isValidLongPlan(row.entry_price, row.target_price, row.stop_loss)) return null;
   return (

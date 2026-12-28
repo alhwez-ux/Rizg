@@ -1,7 +1,7 @@
 import { liveFeedAgeMs } from "@/lib/liveFeed";
 import type { LiveStockQuote } from "@/lib/liveFeed";
 import { activeSessionDate, riyadhDateOf } from "@/lib/liquidityGuard";
-import { changeFromOpen, quoteLagsSession, quoteSessionDate } from "@/lib/canonicalScreenQuote";
+import { changeFromClose, changeFromOpen, outsideDailyBand, quoteLagsSession, quoteSessionDate } from "@/lib/canonicalScreenQuote";
 import { isPostCloseSession, isTasiLiveSession } from "@/lib/tasiClock";
 import {
   CACHED_CLOSED_LABEL,
@@ -18,6 +18,7 @@ export interface CanonicalQuote {
   symbol: string;
   price: number;
   changePct: number | null;
+  prevClose: number | null;
   open: number | null;
   high: number | null;
   low: number | null;
@@ -117,6 +118,16 @@ function isVerifiedClose(quote: CanonicalQuote | null | undefined): boolean {
   return isYahooQuote(quote) || quote.source === "live" || quote.source === "cached_closed";
 }
 
+/** After close, wait for Yahoo before painting so a stale TickerChart snapshot cannot flash. */
+export function quoteDisplayReady(quote: CanonicalQuote | null | undefined, now: Date = new Date()): quote is CanonicalQuote {
+  if (!quote || !(quote.price > 0) || quote.lag) return false;
+  if (!isPostCloseSession(now)) return isVerifiedClose(quote) || quote.feed === "TC";
+  const yahoo = yahooOverlay.get(quote.symbol.trim().toUpperCase());
+  if (!yahoo || yahoo.lag || !(yahoo.price > 0)) return false;
+  if (isYahooQuote(quote)) return true;
+  return isVerifiedClose(quote) && !quotePricesDisagree(quote.price, yahoo.price);
+}
+
 function quoteTime(quote: Pick<CanonicalQuote, "asOf"> | null | undefined): number {
   const at = Date.parse(String(quote?.asOf ?? ""));
   return Number.isFinite(at) ? at : 0;
@@ -176,6 +187,14 @@ function pickSessionClose(
     const verifiedYahoo = yahoo && !yahoo.lag ? yahoo : held && isYahooQuote(held) && !held.lag ? held : null;
     const verifiedTape = tape && !tape.lag && tape.feed === "TC" ? tape : null;
     if (verifiedTape && verifiedYahoo && quotePricesDisagree(verifiedTape.price, verifiedYahoo.price)) return verifiedYahoo;
+    if (verifiedTape && verifiedYahoo) {
+      return {
+        ...verifiedTape,
+        changePct: verifiedYahoo.changePct ?? verifiedTape.changePct,
+        prevClose: verifiedYahoo.prevClose ?? verifiedTape.prevClose,
+        open: verifiedYahoo.open ?? verifiedTape.open,
+      };
+    }
     if (verifiedTape) return verifiedTape;
     if (verifiedYahoo) return verifiedYahoo;
   }
@@ -187,6 +206,7 @@ export function applyYahooSessionQuotes(
     symbol: string;
     price: number;
     changePct?: number | null;
+    prevClose?: number | null;
     open?: number | null;
     high?: number | null;
     low?: number | null;
@@ -205,7 +225,8 @@ export function applyYahooSessionQuotes(
     const quote: CanonicalQuote = {
       symbol: ticker,
       price,
-      changePct: row.changePct ?? null,
+      changePct: row.changePct ?? changeFromClose(price, positivePrice(row.prevClose ?? null)),
+      prevClose: positivePrice(row.prevClose ?? null),
       open: positivePrice(row.open ?? null),
       high: positivePrice(row.high ?? null),
       low: positivePrice(row.low ?? null),
@@ -314,6 +335,12 @@ function quoteFromStock(
     symbol: String(row.symbol ?? "").trim().toUpperCase(),
     price,
     changePct: row.changePct ?? null,
+    prevClose:
+      row.changePct != null && Number.isFinite(row.changePct) && row.changePct > -100
+        ? positivePrice(price / (1 + row.changePct / 100))
+        : row.change != null && Number.isFinite(row.change)
+          ? positivePrice(price - row.change)
+          : null,
     open: positivePrice(row.open),
     high: positivePrice(row.high),
     low: positivePrice(row.low),
@@ -357,6 +384,7 @@ export function rememberExternalQuote(
     symbol: ticker,
     price: last,
     changePct,
+    prevClose: prior?.prevClose ?? null,
     open: prior?.open ?? null,
     high: prior?.high ?? null,
     low: prior?.low ?? null,
@@ -439,24 +467,36 @@ export function buildQuoteSession(feed: LiveFeedClientSnapshot | null | undefine
 }
 
 export function quotePrice(store: QuoteSessionStore, symbol: string): number | null {
-  return store.quoteMap.get(symbol.trim().toUpperCase())?.price ?? lastValidQuote(symbol)?.price ?? null;
+  const quote = store.quoteMap.get(symbol.trim().toUpperCase());
+  if (!quoteDisplayReady(quote) || !quote) return null;
+  return quote.price;
 }
 
 export function canonicalCloseFields(quote: CanonicalQuote | null | undefined): {
   price: number | null;
   open: number | null;
+  prevClose: number | null;
   changePct: number | null;
   priorClosePct: number | null;
+  openPct: number | null;
+  unsynced: boolean;
+  outOfBand: boolean;
 } {
-  if (!quote || !(quote.price > 0) || quote.lag) {
-    return { price: null, open: null, changePct: null, priorClosePct: null };
+  if (!quoteDisplayReady(quote)) {
+    return { price: null, open: null, prevClose: null, changePct: null, priorClosePct: null, openPct: null, unsynced: true, outOfBand: false };
   }
   const open = quote.open != null && quote.open > 0 ? quote.open : null;
+  const prevClose = quote.prevClose != null && quote.prevClose > 0 ? quote.prevClose : null;
+  const official = changeFromClose(quote.price, prevClose) ?? quote.changePct;
   return {
     price: quote.price,
     open,
-    changePct: changeFromOpen(quote.price, open) ?? quote.changePct,
-    priorClosePct: quote.changePct,
+    prevClose,
+    changePct: official,
+    priorClosePct: official,
+    openPct: changeFromOpen(quote.price, open),
+    unsynced: false,
+    outOfBand: outsideDailyBand(official, quote.symbol),
   };
 }
 

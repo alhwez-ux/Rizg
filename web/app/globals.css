@@ -69,12 +69,50 @@ body {
   box-sizing: border-box;
 }
 html {
-  scroll-padding-top: 3.75rem;
+  scroll-padding-top: calc(3.75rem + env(safe-area-inset-top));
 }
 
 body {
   background: var(--rizg-page);
   color: var(--rizg-fg);
+  font-family: var(--font-cairo), var(--font-tajawal), Cairo, Tajawal, sans-serif;
+  font-variant-numeric: tabular-nums;
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+}
+
+[data-sticky-bar] {
+  top: env(safe-area-inset-top);
+}
+
+@media (max-width: 768px) {
+  [data-header-frame="controls"] {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: center;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    gap: 0.35rem !important;
+  }
+  [data-header-frame="controls"] button,
+  [data-section-rail] > button,
+  [data-sticky-bar] button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  [data-section-panel],
+  [data-close-reco],
+  [data-close-table] {
+    max-width: 100%;
+    min-width: 0;
+  }
+  [data-close-reco] {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
 .path-up {

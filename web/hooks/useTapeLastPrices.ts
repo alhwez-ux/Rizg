@@ -46,8 +46,8 @@ function pricesFromSession(wanted: Set<string>): Map<string, number> {
   const session = buildQuoteSession(liveFeedClientSnapshot());
   const next = new Map<string, number>();
   for (const symbol of wanted) {
-    const quote = session.quoteMap.get(symbol);
-    if (quote && quote.price > 0) next.set(symbol, quote.price);
+    const price = canonicalCloseFields(session.quoteMap.get(symbol)).price;
+    if (price != null && price > 0) next.set(symbol, price);
   }
   return next;
 }

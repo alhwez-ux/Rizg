@@ -1169,6 +1169,7 @@ export const ar = {
   themeNight: "وضع ليلي",
   installApp: "تثبيت التطبيق",
   installHint: "على الآيفون: مشاركة ثم إضافة إلى الشاشة الرئيسية. على الحاسب: من قائمة المتصفح اختر تثبيت رزق.",
+  installIosHint: "أضف إلى الشاشة الرئيسية",
   underWatchTitle: "الشركات تحت المراقبة",
   underWatchFlag: "تحت المراقبة",
   underWatchExplosive: "تحت المراقبة - انفجار محتمل",

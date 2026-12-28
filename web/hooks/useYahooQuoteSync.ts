@@ -9,6 +9,7 @@ import {
   applyYahooSessionQuotes,
   buildQuoteSession,
   clearQuoteOverrides,
+  clearStaleQuoteOverrides,
   subscribeWatchedQuotes,
   watchedQuoteSymbols,
   watchQuoteSymbols,
@@ -63,6 +64,7 @@ async function fetchYahooBatch(symbols: string[]): Promise<void> {
             symbol,
             price,
             changePct: row.changePct == null ? null : Number(row.changePct),
+            prevClose: row.prevClose == null ? null : Number(row.prevClose),
             open: row.open == null ? null : Number(row.open),
             high: row.high == null ? null : Number(row.high),
             low: row.low == null ? null : Number(row.low),
@@ -81,6 +83,7 @@ async function fetchYahooBatch(symbols: string[]): Promise<void> {
 
 async function hydrateYahooQuotes(force = false): Promise<void> {
   if (force) clearQuoteOverrides();
+  else clearStaleQuoteOverrides();
   const symbols = force ? [...new Set([...watchedQuoteSymbols(), ...staleSymbols()])] : staleSymbols();
   for (const batch of chunkSymbols(symbols)) {
     await fetchYahooBatch(batch);

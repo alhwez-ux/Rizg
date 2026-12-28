@@ -66,7 +66,11 @@ export function PullbackDipCard({
   const symbols = useMemo(() => (enabled ? rows.map((row) => row.symbol) : []), [enabled, rows]);
   const livePrices = useTapeLastPrices(symbols);
   const priced = useMemo(
-    () => rows.map((row) => applyPullbackLivePrice(row, livePrices.get(row.symbol))),
+    () =>
+      rows.map((row) => {
+        const quote = livePrices.get(row.symbol);
+        return quote == null ? { ...row, lastPrice: Number.NaN } : applyPullbackLivePrice(row, quote);
+      }),
     [livePrices, rows],
   );
   const quoted = useMemo(() => holdPullbackLevels(locks, priced).rows, [locks, priced]);

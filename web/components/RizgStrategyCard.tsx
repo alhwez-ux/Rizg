@@ -158,8 +158,8 @@ export function RizgStrategyCard({
     if (feed.live || quoteSession.quoteMap.size > 0) {
       for (const quote of feed.stocks) {
         const canonical = canonicalCloseFields(quoteSession.quoteMap.get(quote.symbol));
-        const price = canonical.price ?? quote.price;
-        if (!(price > 0)) continue;
+        const price = canonical.price;
+        if (price == null || !(price > 0)) continue;
         quotes.set(quote.symbol, {
           price,
           turnover: quote.turnover,
@@ -563,8 +563,8 @@ function StrategyRowView({
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const canonical = useCanonicalQuote(row.symbol);
-  const shownPrice = canonicalCloseFields(canonical).price ?? row.price;
-  const shown = shownPrice === row.price ? row : { ...row, price: shownPrice };
+  const shownPrice = canonicalCloseFields(canonical).price;
+  const shown = shownPrice == null ? { ...row, price: Number.NaN } : shownPrice === row.price ? row : { ...row, price: shownPrice };
   const tone = strategyPriceTone(shown);
   const resolved = strategyCompanyName(row.symbol, row.name);
   const name = shortCompanyName(resolved) || resolved;

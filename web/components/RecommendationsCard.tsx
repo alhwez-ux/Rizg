@@ -33,8 +33,10 @@ import {
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useQuoteSession } from "@/hooks/useQuoteSession";
-import { tapeShownChange, useTapeLastPrices } from "@/hooks/useTapeLastPrices";
-import { canonicalCloseFields, entryCloseConflict, watchQuoteSymbols } from "@/lib/quoteSession";
+import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { canonicalCloseFields, entryCloseConflict, quoteMapBridge, watchQuoteSymbols } from "@/lib/quoteSession";
+import { fallbackExitForQuote } from "@/lib/liquidityExitFallback";
+import { formatRecommendationCountdown, recommendationWindow } from "@/lib/tasiClock";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
@@ -75,9 +77,32 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
   const symbols = useMemo(() => rows.map((row) => row.symbol), [rows]);
   const liveLast = useTapeLastPrices(symbols);
   const quoteSession = useQuoteSession();
+  const [windowClock, setWindowClock] = useState(() => Date.now());
   useEffect(() => {
     watchQuoteSymbols(symbols);
   }, [symbols]);
+  useEffect(() => {
+    let timer = 0;
+    const tick = () => {
+      if (document.visibilityState === "hidden") return;
+      setWindowClock(Date.now());
+    };
+    const arm = () => {
+      window.clearInterval(timer);
+      if (document.visibilityState === "hidden") return;
+      timer = window.setInterval(tick, 60_000);
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") setWindowClock(Date.now());
+      arm();
+    };
+    arm();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
 
   const mergeIncoming = useCallback((data: MarketRecommendation[]) => {
     const day = riyadhSessionDate();
@@ -194,7 +219,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       const key = row.symbol.toUpperCase();
       const last = liveLast.get(key);
       if (!sessionLive) {
-        if (recommendationResolved(row, last ?? row.close_price)) {
+        if (last != null && recommendationResolved(row, last)) {
           if (!completedRef.current.has(key)) {
             completedRef.current.add(key);
             changed = true;
@@ -213,35 +238,32 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
   }, [closeLocked, rows, liveLast, sessionLive]);
 
   const priced = useMemo(() => {
-    if (closeLocked) return rows;
     const next: MarketRecommendation[] = [];
     for (const row of rows) {
       const key = row.symbol.toUpperCase();
-      if (completedRef.current.has(key)) continue;
+      if (!closeLocked && completedRef.current.has(key)) continue;
       const fields = canonicalCloseFields(quoteSession.quoteMap.get(key));
-      const last = fields.price ?? liveLast.get(key);
-      const overlay =
-        last == null
-          ? { ...row, last_price: sessionLive ? null : row.last_price }
-          : { ...row, last_price: last };
-      const resolved = sessionLive
-        ? overlay.last_price != null && recommendationResolved(overlay, overlay.last_price)
-        : recommendationResolved(overlay, last ?? overlay.close_price);
-      if (resolved) continue;
+      const last = fields.price;
+      const overlay = { ...row, last_price: last };
+      if (!closeLocked) {
+        const resolved = sessionLive
+          ? overlay.last_price != null && recommendationResolved(overlay, overlay.last_price)
+          : recommendationResolved(overlay, last ?? overlay.close_price);
+        if (resolved) continue;
+      }
       if (last != null) {
-        const change = fields.changePct ?? tapeShownChange(key);
         next.push({
           ...overlay,
           close_price: last,
           last_price: last,
-          change_percent: change ?? overlay.change_percent,
+          change_percent: fields.changePct,
         });
         continue;
       }
-      next.push(overlay);
+      next.push({ ...overlay, close_price: Number.NaN, last_price: null, change_percent: null });
     }
     return next;
-  }, [closeLocked, rows, liveLast, quoteSession, resolvedTick, sessionLive]);
+  }, [closeLocked, rows, quoteSession, resolvedTick, sessionLive]);
 
   useEffect(() => {
     if (!selected) return;
@@ -249,8 +271,33 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
     if (!stillVisible) setSelected(null);
   }, [priced, selected]);
 
+  const outflowRows = useMemo(() => {
+    return priced.filter((row) => {
+      if (!passesShariahFilter(row.symbol, shariahFilter)) return false;
+      const quote = quoteSession.quoteMap.get(row.symbol.trim().toUpperCase()) ?? null;
+      const fields = canonicalCloseFields(quote);
+      const bridge = quoteMapBridge(quote, null);
+      const fallback = bridge ? fallbackExitForQuote(bridge) : null;
+      const net = row.net_flow;
+      const heavyOut = net != null && net < 0 && Math.abs(net) >= 1_000_000;
+      const weakMfi = row.mfi != null && row.mfi <= 35 && (fields.changePct ?? 0) < 0;
+      const missingDepth = row.mfi == null && (row.net_flow == null || row.volume_ratio == null);
+      return heavyOut || weakMfi || Boolean(fallback) || (missingDepth && (fields.changePct ?? 0) <= -2);
+    });
+  }, [priced, quoteSession, shariahFilter]);
+  const entryRows = useMemo(() => {
+    const blocked = new Set(outflowRows.map((row) => row.symbol.trim().toUpperCase()));
+    return priced.filter((row) => {
+      const key = row.symbol.trim().toUpperCase();
+      if (blocked.has(key)) return false;
+      const fields = canonicalCloseFields(quoteSession.quoteMap.get(key));
+      if (fields.unsynced || fields.outOfBand) return false;
+      if (entryCloseConflict(row.entry_price, fields.price, fields.changePct)) return false;
+      return true;
+    });
+  }, [outflowRows, priced, quoteSession]);
   const visible = useMemo(() => {
-    const filtered = (filter === "all" ? priced : priced.filter((row) => row.signal_kind === filter)).filter((row) =>
+    const filtered = (filter === "all" ? entryRows : entryRows.filter((row) => row.signal_kind === filter)).filter((row) =>
       passesShariahFilter(row.symbol, shariahFilter),
     );
     const copy = [...filtered];
@@ -265,7 +312,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       return (left.confidence_score - right.confidence_score) * direction;
     });
     return copy;
-  }, [filter, priced, shariahFilter, sortDir, sortKey]);
+  }, [entryRows, filter, shariahFilter, sortDir, sortKey]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -300,6 +347,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
             {title}
           </h2>
           <p className="mt-1 text-xs text-zinc-500">{hint}</p>
+          <RecommendationWindowBar now={windowClock} />
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2">
           <span
@@ -439,7 +487,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
                       </span>
                     </td>
                     <td className="p-3 font-bold tabular-nums" dir="ltr" title={row.change_percent != null ? formatPercent(row.change_percent, 2) : undefined}>
-                      {formatPrice(sessionLive ? (row.last_price ?? null) : row.close_price)}
+                      {formatPrice(sessionLive ? (row.last_price ?? null) : Number.isFinite(row.close_price) ? row.close_price : null)}
                       <StaleSnapshotBadge symbol={row.symbol} />
                     </td>
                     <td
@@ -465,6 +513,26 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
         </div>
       )}
 
+      {outflowRows.length > 0 ? (
+        <div data-outflow-warn className="mt-5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-center">
+          <p className="text-sm font-bold text-rose-100">خروج سيولة عالٍ — تحذير</p>
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
+            {outflowRows.map((row) => (
+              <button
+                key={row.symbol}
+                type="button"
+                onClick={() => setSelected(row)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full border border-rose-400/40 bg-zinc-950/50 px-3 text-xs font-semibold text-rose-50"
+              >
+                <span dir="ltr" className="font-mono tabular-nums">{row.symbol}</span>
+                <span>{shortCompanyName(row.name) || row.name}</span>
+                <span dir="ltr" className="font-mono tabular-nums">{Number.isFinite(row.close_price) ? formatPrice(row.close_price) : "—"}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {selected ? (
         <div className="mt-5 space-y-4 border-t border-zinc-800 pt-5">
           <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-4 text-xs text-zinc-400">
@@ -475,6 +543,21 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
         </div>
       ) : null}
     </section>
+  );
+}
+
+function RecommendationWindowBar({ now }: { now: number }) {
+  const window = recommendationWindow(new Date(now));
+  const clock = formatRecommendationCountdown(window.remainingMs);
+  const pill =
+    window.countdownKind === "ends" ? `ينتهي ${clock}` : `التالي ${window.nextLabel} ${clock}`;
+  return (
+    <p dir="rtl" className="mt-2 flex max-w-full flex-nowrap items-center justify-center gap-2 overflow-hidden text-[11px] font-semibold text-zinc-300">
+      <span className="whitespace-nowrap">{window.label}</span>
+      <span className="rounded-full border border-zinc-700 bg-zinc-950/70 px-2 py-0.5 font-mono text-[11px] tabular-nums text-sky-100" dir="rtl">
+        {pill}
+      </span>
+    </p>
   );
 }
 
@@ -523,6 +606,11 @@ function CloseBoards({
   const liquidity = rows.filter((row) => !accumulation.includes(row));
   return (
     <div data-close-reco className="grid min-w-0 gap-5">
+      {accumulation.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-zinc-800 px-3 py-3 text-center text-xs text-zinc-500">
+          لا توجد أسماء في الأكثر تجميعاً لأن التدفق الخارج أو ضعف السيولة أخرج المرشحين من هذا الجانب.
+        </p>
+      ) : null}
       <style>{`
         [data-close-table] { width: 100%; max-width: 100%; table-layout: fixed; }
         [data-close-table] th, [data-close-table] td { max-width: 0; overflow: hidden; text-align: center; vertical-align: middle; }
@@ -637,7 +725,7 @@ function CloseRecoRow({
       </td>
       <td className={CLOSE_CELL} title={change != null ? formatPercent(change, 2) : undefined}>
         <span dir="ltr" className="whitespace-nowrap font-mono font-bold tabular-nums">
-          {formatPrice(row.close_price)}
+          {Number.isFinite(row.close_price) ? formatPrice(row.close_price) : "—"}
         </span>
         <StaleSnapshotBadge symbol={row.symbol} />
       </td>

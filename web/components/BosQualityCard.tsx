@@ -6,6 +6,8 @@ import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { EntryPriceMark, entryPriceClass } from "@/components/EntryPriceMark";
 import { useBosQuality } from "@/hooks/useBosQuality";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
+import { canonicalCloseFields } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
 import { ar } from "@/lib/ar";
 import type { BosDirection, BosRow } from "@/lib/bosQuality";
@@ -151,11 +153,13 @@ function BosRowView({
   row: BosRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const bullish = row.direction === "bullish";
+  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price;
+  const shown = shownPrice == null ? { ...row, lastPrice: Number.NaN } : { ...row, lastPrice: shownPrice };
+  const bullish = shown.direction === "bullish";
   const tone = bullish ? "followed-up" : "followed-down";
-  const name = shortCompanyName(row.name) || row.name;
-  const targets = bosTargets(row);
-  const priceTone = bosPriceTone({ ...row, target1: targets?.target1 ?? null });
+  const name = shortCompanyName(shown.name) || shown.name;
+  const targets = bosTargets(shown);
+  const priceTone = bosPriceTone({ ...shown, target1: targets?.target1 ?? null });
   return (
     <tr data-bos-row={row.symbol} className="bg-zinc-950/40">
       <td data-bos-name className={CELL}>
@@ -173,7 +177,7 @@ function BosRowView({
         {row.symbol}
       </td>
       <td data-price-tone={priceTone ?? "none"} className={`${NUM} ${priceTone ? priceToneClass[priceTone] : ""}`} dir="ltr">
-        {formatPrice(row.lastPrice)}
+        {formatPrice(shown.lastPrice)}
         <StaleSnapshotBadge symbol={row.symbol} />
       </td>
       <td className={CELL}>
@@ -216,8 +220,10 @@ function BosCard({
   row: BosRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const bullish = row.direction === "bullish";
-  const cardTargets = bosTargets(row);
+  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price;
+  const shown = shownPrice == null ? { ...row, lastPrice: Number.NaN } : { ...row, lastPrice: shownPrice };
+  const bullish = shown.direction === "bullish";
+  const cardTargets = bosTargets(shown);
   const targetTone = bullish ? "followed-up" : "followed-down";
   return (
     <article className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4 text-center">
@@ -240,7 +246,7 @@ function BosCard({
       <p className="text-xs text-zinc-400">
         {ar.bosLast}{" "}
         <span dir="ltr" className="font-mono font-bold text-zinc-100">
-          {formatPrice(row.lastPrice)}
+          {formatPrice(shown.lastPrice)}
         </span>{" "}
         <StaleSnapshotBadge symbol={row.symbol} />
       </p>
