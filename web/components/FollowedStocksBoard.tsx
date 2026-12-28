@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, typ
 import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { LossFlag } from "@/components/LossFlag";
-import { followedGuidance, GUIDANCE_WATCH } from "@/lib/followedGuidance";
+import { followedGuidance, GUIDANCE_CAUTIOUS_EXIT, GUIDANCE_FULL_EXIT, GUIDANCE_WATCH } from "@/lib/followedGuidance";
 import { useConfirmedReading } from "@/lib/readingHold";
 import {
   compareFollowedMetrics,
@@ -30,6 +30,15 @@ import { shortCompanyName } from "@/lib/shortCompanyName";
 import { readFiredSurges, SURGE_EVENT } from "@/lib/surgeSession";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import { canonicalScreenQuote } from "@/lib/canonicalScreenQuote";
+import { PriceZoneFilterChips, PriceZoneHint } from "@/components/PriceZoneHint";
+import {
+  matchesPriceZoneFilter,
+  readPriceZone,
+  resistanceLevel,
+  supportLevel,
+  type PriceZoneFilter,
+  type PriceZoneReading,
+} from "@/lib/priceZone";
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
 import { classifyRankingRows, type FinancialGrade } from "@/lib/rankingGrade";
@@ -292,6 +301,7 @@ function FollowedStockRow({
   addPlacement = "always",
   inlineRemove = false,
   onMetrics,
+  onZone,
 }: {
   company: FollowedCompany;
   grade: FinancialGrade | null;
@@ -304,6 +314,7 @@ function FollowedStockRow({
   addPlacement?: "always" | "mobile";
   inlineRemove?: boolean;
   onMetrics: (symbol: string, metrics: FollowedSortMetrics) => void;
+  onZone: (symbol: string, zone: PriceZoneReading["zone"]) => void;
 }) {
   const [armed, setArmed] = useState(startDelay <= 0);
   useEffect(() => {
@@ -369,9 +380,26 @@ function FollowedStockRow({
   const ichimoku = useConfirmedReading(`cloud:${company.symbol}`, rawIchimoku);
   const rawGuidance = report ? followedGuidance(report) : null;
   const guidance = useConfirmedReading(`guide:${company.symbol}`, rawGuidance);
+  const stopped = currentPrice != null && report?.stop_loss != null && currentPrice <= report.stop_loss;
+  const exiting = guidance === GUIDANCE_FULL_EXIT || guidance === GUIDANCE_CAUTIOUS_EXIT || report?.exit === true;
+  const zone = stopped || exiting
+    ? readPriceZone(currentPrice, [])
+    : readPriceZone(currentPrice, [
+        supportLevel(currentPrice, screen.low ?? report?.session_low, "قاع الجلسة"),
+        supportLevel(currentPrice, report?.book_low, "دعم التأرجح"),
+        supportLevel(currentPrice, report?.stop_loss, "وقف الخسارة"),
+        supportLevel(currentPrice, report?.session_vwap ?? report?.vwap, "متوسط الجلسة"),
+        resistanceLevel(currentPrice, screen.high ?? report?.session_high, "قمة الجلسة"),
+        resistanceLevel(currentPrice, report?.book_high, "مقاومة التأرجح"),
+        resistanceLevel(currentPrice, report?.target_price, "الهدف"),
+        resistanceLevel(currentPrice, report?.session_vwap ?? report?.vwap, "متوسط الجلسة"),
+      ]);
   useEffect(() => {
     onMetrics(company.symbol, { grade, change: changePercent, ichimoku, guidance });
   }, [changePercent, company.symbol, grade, guidance, ichimoku, onMetrics]);
+  useEffect(() => {
+    onZone(company.symbol, zone.zone);
+  }, [company.symbol, onZone, zone.zone]);
   const namePress = useRef(0);
   const priceTone = percentTone(changePercent);
   const changeTone = priceTone;
@@ -473,7 +501,9 @@ function FollowedStockRow({
         <span dir="ltr">{pricePending ? dash : money(openPrice)}</span>
       </td>
       <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(priceTone)}`} title={quoteTitle}>
-        <span dir="ltr" data-followed-price={currentPrice ?? ""}>{pricePending ? dash : money(currentPrice)}</span>
+        <PriceZoneHint reading={pricePending ? readPriceZone(null, []) : zone}>
+          <span dir="ltr" data-followed-price={currentPrice ?? ""}>{pricePending ? dash : money(currentPrice)}</span>
+        </PriceZoneHint>
         {quoteGate ? (
           <span
             data-quote-gate={company.symbol}
@@ -631,8 +661,11 @@ export function FollowedStocksBoard({
   const closeHeader = sessionLive ? ar.followedLive : ar.followedColClose;
   const [sort, setSort] = useState<FollowedSort | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [zoneFilter, setZoneFilter] = useState<PriceZoneFilter>("all");
   const metricsRef = useRef(new Map<string, FollowedSortMetrics>());
+  const zonesRef = useRef(new Map<string, PriceZoneReading["zone"]>());
   const [metricVersion, setMetricVersion] = useState(0);
+  const [zoneVersion, setZoneVersion] = useState(0);
   const frame = useRef(0);
   const reportMetrics = useCallback((symbol: string, metrics: FollowedSortMetrics) => {
     const key = symbol.trim().toUpperCase();
@@ -654,19 +687,31 @@ export function FollowedStocksBoard({
     });
   }, []);
   useEffect(() => () => window.cancelAnimationFrame(frame.current), []);
+  const reportZone = useCallback((symbol: string, zone: PriceZoneReading["zone"]) => {
+    const key = symbol.trim().toUpperCase();
+    if (zonesRef.current.get(key) === zone) return;
+    zonesRef.current.set(key, zone);
+    setZoneVersion((value) => value + 1);
+  }, []);
   const ordered = useMemo(() => {
     const indexed = companies.map((company, index) => ({ company, index }));
-    if (!sort) return indexed;
-    return [...indexed].sort((left, right) => {
-      const compared = compareFollowedMetrics(
-        sort.column,
-        sort.dir,
-        metricsForSort(left.company.symbol, metricsRef.current.get(left.company.symbol.trim().toUpperCase())),
-        metricsForSort(right.company.symbol, metricsRef.current.get(right.company.symbol.trim().toUpperCase())),
-      );
-      return compared || left.index - right.index;
+    const ranked = !sort
+      ? indexed
+      : [...indexed].sort((left, right) => {
+          const compared = compareFollowedMetrics(
+            sort.column,
+            sort.dir,
+            metricsForSort(left.company.symbol, metricsRef.current.get(left.company.symbol.trim().toUpperCase())),
+            metricsForSort(right.company.symbol, metricsRef.current.get(right.company.symbol.trim().toUpperCase())),
+          );
+          return compared || left.index - right.index;
+        });
+    if (zoneFilter === "all" || mobileColumns !== "followed") return ranked;
+    return ranked.filter(({ company }) => {
+      const zone = zonesRef.current.get(company.symbol.trim().toUpperCase());
+      return zone == null || matchesPriceZoneFilter(zone, zoneFilter);
     });
-  }, [companies, metricVersion, sort]);
+  }, [companies, metricVersion, mobileColumns, sort, zoneFilter, zoneVersion]);
   const gesture = useRef({ x: 0, y: 0, moved: false });
   const notePointer = (event: ReactPointerEvent) => {
     gesture.current = { x: event.clientX, y: event.clientY, moved: false };
@@ -696,6 +741,16 @@ export function FollowedStocksBoard({
         <p className="text-center text-sm text-zinc-500">{emptyLabel}</p>
       ) : (
         <div className="w-full min-w-0 max-w-full overflow-x-hidden">
+          {mobileColumns === "followed" ? (
+            <div className="mb-2 flex justify-center">
+              <PriceZoneFilterChips value={zoneFilter} onChange={setZoneFilter} />
+            </div>
+          ) : null}
+          {mobileColumns === "followed" && zoneFilter !== "all" && ordered.length === 0 ? (
+            <p className="mb-2 text-center text-sm text-zinc-500">
+              {zoneFilter === "support" ? "لا توجد أسماء عند دعم ضمن النطاق" : "لا توجد أسماء عند مقاومة ضمن النطاق"}
+            </p>
+          ) : null}
           {confirmClear && onRemoveAll ? (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
               <div
@@ -825,6 +880,7 @@ export function FollowedStocksBoard({
                   addPlacement={addPlacement}
                   inlineRemove={mobileColumns === "followed"}
                   onMetrics={reportMetrics}
+                  onZone={reportZone}
                 />
               ))}
             </tbody>

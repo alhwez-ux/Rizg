@@ -8,7 +8,18 @@ import { entryPriceClass } from "@/components/EntryPriceMark";
 import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { tapeShownChange, useTapeLastPrices } from "@/hooks/useTapeLastPrices";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useIntradayScalp } from "@/hooks/useIntradayScalp";
+import { PriceZoneFilterChips, PriceZoneHint } from "@/components/PriceZoneHint";
+import { liveStockQuote } from "@/lib/liveFeedQuote";
+import {
+  emaLevel,
+  matchesPriceZoneFilter,
+  readPriceZone,
+  resistanceLevel,
+  supportLevel,
+  type PriceZoneFilter,
+} from "@/lib/priceZone";
 import { useLeaderBars } from "@/hooks/useLeaderReadings";
 import {
   INTRADAY_WINDOW_LABEL,
@@ -62,6 +73,8 @@ export function IntradayScalpCard({
   const [signalWindow, setSignalWindow] = useState<IntradayWindow>(() => intradayWindow());
   const [scoreTip, setScoreTip] = useState<string | null>(null);
   const [sortMode, setSortMode] = useState<ScalpSortMode>("inflow");
+  const [zoneFilter, setZoneFilter] = useState<PriceZoneFilter>("all");
+  const liveFeed = useLiveFeedQuotes();
   useEffect(() => {
     if (!leader) return;
     setSignalWindow(intradayWindow());
@@ -87,6 +100,10 @@ export function IntradayScalpCard({
     };
     return [...ranked].sort((a, b) => rank(b) - rank(a) || b.score - a.score);
   }, [held, leader, readings, sortMode]);
+  const zoned = useMemo(() => {
+    if (zoneFilter === "all") return visible;
+    return visible.filter((row) => matchesPriceZoneFilter(scalpPriceZone(row, liveStockQuote(liveFeed.stocks, row.symbol)).zone, zoneFilter));
+  }, [liveFeed.stocks, visible, zoneFilter]);
   useEffect(() => {
     setLocks((current) => {
       const next = holdScalpLevels(current, scoped, livePrices).locks;
@@ -118,6 +135,7 @@ export function IntradayScalpCard({
               </button>
             ))}
           </span>
+          <PriceZoneFilterChips value={zoneFilter} onChange={setZoneFilter} />
           <button
             type="button"
             role="switch"
@@ -167,13 +185,19 @@ export function IntradayScalpCard({
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
       ) : loading && visible.length === 0 ? (
         <DataSkeleton kind="table" rows={4} />
-      ) : visible.length === 0 ? (
+      ) : zoned.length === 0 ? (
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-center text-sm text-zinc-500">
-          {payload?.sessionPhase && payload.sessionPhase !== "open" ? payload.hint || ar.scalpClosed : ar.scalpEmpty}
+          {visible.length === 0
+            ? payload?.sessionPhase && payload.sessionPhase !== "open"
+              ? payload.hint || ar.scalpClosed
+              : ar.scalpEmpty
+            : zoneFilter === "support"
+              ? "لا توجد أسماء عند دعم ضمن النطاق"
+              : "لا توجد أسماء عند مقاومة ضمن النطاق"}
         </p>
       ) : (
         <div className="grid min-w-0 grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          {visible.map((row) => (
+          {zoned.map((row) => (
             <article key={row.symbol} data-scalp-row={row.symbol} className="flex h-full min-w-0 flex-col rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
               <div className="flex items-start justify-between gap-3">
                 <button
@@ -240,7 +264,7 @@ export function IntradayScalpCard({
                   {formatRr(row)}
                 </span>
               </p>
-              <ScalpPrice row={row} />
+              <ScalpPrice row={row} quote={liveStockQuote(liveFeed.stocks, row.symbol)} />
               {leader ? <LeaderLine reading={readings.get(row.symbol)} loaded={leaderBars.has(row.symbol)} /> : null}
 
               <dl className="mt-4 grid min-w-0 grid-cols-3 gap-2 text-center">
@@ -293,17 +317,36 @@ function ScoreTip({
   );
 }
 
-function ScalpPrice({ row }: { row: IntradayScalpRow }) {
+function scalpPriceZone(row: IntradayScalpRow, quote: ReturnType<typeof liveStockQuote>) {
+  const last = row.lastPrice;
+  const stopped = Number.isFinite(row.stop) && row.stop > 0 && last <= row.stop;
+  if (stopped) {
+    return readPriceZone(last, []);
+  }
+  return readPriceZone(last, [
+    supportLevel(last, row.stop, "وقف الخسارة"),
+    supportLevel(last, quote?.low, "قاع الجلسة"),
+    resistanceLevel(last, row.target, "هدف المضاربة"),
+    resistanceLevel(last, quote?.high, "قمة الجلسة"),
+    emaLevel(last, row.ema10, "EMA10"),
+    emaLevel(last, row.ema20, "EMA20"),
+  ]);
+}
+
+function ScalpPrice({ row, quote }: { row: IntradayScalpRow; quote: ReturnType<typeof liveStockQuote> }) {
   const tone = scalpPriceTone(row);
+  const zone = scalpPriceZone(row, quote);
   return (
     <>
+    <PriceZoneHint reading={zone} className="mt-3 w-full justify-center">
     <p
       data-price-tone={tone ?? "none"}
       dir="ltr"
-      className={`mt-3 max-w-full rounded-lg px-2 py-1 text-center font-mono text-sm font-bold tabular-nums ${tone ? priceToneClass[tone] : "text-zinc-100"}`}
+      className={`max-w-full rounded-lg px-2 py-1 text-center font-mono text-sm font-bold tabular-nums ${tone ? priceToneClass[tone] : "text-zinc-100"}`}
     >
       {formatPrice(row.lastPrice)}
     </p>
+    </PriceZoneHint>
     <StaleSnapshotBadge symbol={row.symbol} />
     </>
   );
