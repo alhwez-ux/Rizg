@@ -37,10 +37,14 @@ import {
   RIZG_SWING_REFERENCE,
   buildStrategyRows,
   parseLiquidityBook,
+  strategyCompanyName,
   strategyPriceTone,
+  strategySnapshotAgeMs,
+  strategySnapshotStale,
   type LiquidityPrint,
   type StrategyRow,
 } from "@/lib/rizgStrategy";
+import { formatRelativeAgo } from "@/lib/relativeTime";
 import { nextStrategySort, orderStrategyRows, type StrategySort, type StrategySortColumn } from "@/lib/rizgStrategyTableSort";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
@@ -91,6 +95,15 @@ export function RizgStrategyCard({
   const feed = useLiveFeedQuotes();
   const freshness = useQuoteFreshness();
   const liquidityBook = pinnedLiquidity ?? liquidity;
+  const snapshotAsOf = useMemo(() => {
+    const stamps = [bos.payload?.scannedAt, fvg.payload?.scannedAt, amd.payload?.scannedAt, freshness.stocksStamp, feed.receivedAt]
+      .map((value) => (value ? Date.parse(value) : Number.NaN))
+      .filter((value) => Number.isFinite(value));
+    if (stamps.length === 0) return null;
+    return new Date(Math.min(...stamps)).toISOString();
+  }, [amd.payload?.scannedAt, bos.payload?.scannedAt, feed.receivedAt, freshness.stocksStamp, fvg.payload?.scannedAt]);
+  const snapshotStale = strategySnapshotStale(snapshotAsOf);
+  const snapshotAge = strategySnapshotAgeMs(snapshotAsOf);
   const rows = useMemo(
     () =>
       buildStrategyRows({
@@ -98,8 +111,10 @@ export function RizgStrategyCard({
         fvg: fvg.rows,
         amd: amd.rows,
         liquidity: liquidityBook,
+        shariahFilter,
+        snapshotAsOf,
       }).filter((row) => passesShariahFilter(row.symbol, shariahFilter)),
-    [amd.rows, bos.rows, fvg.rows, liquidityBook, shariahFilter],
+    [amd.rows, bos.rows, fvg.rows, liquidityBook, shariahFilter, snapshotAsOf],
   );
   const tableRows = useMemo(() => orderStrategyRows(rows, sort), [rows, sort]);
   const readyGates = useMemo<ReadyGateBook>(() => {
@@ -130,10 +145,17 @@ export function RizgStrategyCard({
       ),
     [liquidityBook, ranks, readyGates, rows, shariahFilter],
   );
+  const earningsMarked = useMemo(
+    () =>
+      earningsRows.map((row) =>
+        snapshotStale && !row.stale ? { ...row, stale: true, note: `${row.note} · لقطة قديمة` } : row,
+      ),
+    [earningsRows, snapshotStale],
+  );
   const rsiSymbols = useMemo(() => earningsRows.map((row) => row.symbol).join(","), [earningsRows]);
   const filteredEarnings = useMemo(
-    () => earningsRows.filter((row) => matchesEntryFilter(row.phase, earningsFilter)),
-    [earningsFilter, earningsRows],
+    () => earningsMarked.filter((row) => matchesEntryFilter(row.phase, earningsFilter)),
+    [earningsFilter, earningsMarked],
   );
   const earningsTable = useMemo(
     () => orderStrategyRows(filteredEarnings, earningsSort) as EarningsRow[],
@@ -145,7 +167,7 @@ export function RizgStrategyCard({
     const names = new Map<string, string>();
     const remember = (symbol: string, name: string) => {
       if (!passesShariahFilter(symbol, shariahFilter) || names.has(symbol)) return;
-      names.set(symbol, name);
+      names.set(symbol, strategyCompanyName(symbol, name));
     };
     for (const row of rows) remember(row.symbol, row.name);
     for (const row of earningsRows) remember(row.symbol, row.name);
@@ -258,6 +280,17 @@ export function RizgStrategyCard({
       <div className="mb-4 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">استراتيجية رزق</h2>
         <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{REFERENCE}</p>
+        {snapshotAsOf ? (
+          <p
+            data-strategy-asof={snapshotAsOf}
+            className={`mx-auto mt-2 inline-flex max-w-full rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+              snapshotStale ? "border-amber-500/50 bg-amber-500/10 text-amber-200" : "border-zinc-700 text-zinc-400"
+            }`}
+          >
+            asOf {snapshotAge != null ? formatRelativeAgo(snapshotAge) : snapshotAsOf}
+            {snapshotStale ? " · لقطة الجلسة قديمة" : ""}
+          </p>
+        ) : null}
         <div className="mx-auto mt-3 flex max-w-full flex-wrap items-center justify-center gap-1.5">
           <button
             type="button"
@@ -350,7 +383,7 @@ export function RizgStrategyCard({
       {mode === "swing" ? (
         <EarningsBoard
           rows={earningsTable}
-          total={earningsRows.length}
+          total={earningsMarked.length}
           filter={earningsFilter}
           sort={earningsSort}
           onFilter={setEarningsFilter}
@@ -485,7 +518,8 @@ function StrategyRowView({
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const tone = strategyPriceTone(row);
-  const name = shortCompanyName(row.name) || row.name;
+  const resolved = strategyCompanyName(row.symbol, row.name);
+  const name = shortCompanyName(resolved) || resolved;
   const status = phase ? entryStatusLabel({ ...row, phase }) : "";
   return (
     <tr
@@ -493,18 +527,24 @@ function StrategyRowView({
       data-earnings-row={mark === "earnings" ? row.symbol : undefined}
       data-entry-phase={phase}
       data-entry-gate={gateReason || undefined}
+      data-stale={row.stale ? "1" : undefined}
       className="bg-zinc-950/40"
     >
       <td className={CELL}>
         <button
           type="button"
-          title={row.name}
-          onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
+          title={resolved}
+          onClick={() => onOpen?.({ symbol: row.symbol, name: resolved })}
           className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
         >
           {name}
           <LossFlag symbol={row.symbol} />
         </button>
+        {row.stale ? (
+          <p className="mt-0.5 text-[9px] font-semibold text-amber-200" title="لقطة الجلسة قديمة">
+            لقطة قديمة
+          </p>
+        ) : null}
       </td>
       <td className={NUM} dir="ltr">
         {row.symbol}

@@ -8,9 +8,9 @@ import {
 } from "@/lib/entryReadyGate";
 import { TASI_MARKET } from "@/lib/marketData";
 import type { RankingRow } from "@/lib/rankingMatrix";
-import { planSwing, type LiquidityPrint, type StrategyRow } from "@/lib/rizgStrategy";
+import { planSwing, strategyCompanyName, type LiquidityPrint, type StrategyRow } from "@/lib/rizgStrategy";
 import { isFundName } from "@/lib/purification";
-import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol } from "@/lib/shariah";
+import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter } from "@/lib/shariah";
 
 export type EarningsFilter = "all" | "ready" | "near";
 export type EntryPhase = "ready" | "near" | "other";
@@ -92,7 +92,7 @@ export function mergeEarningsPrints(ranks: RankingRow[]): EarningsPrint[] {
     const prior = snapshot.get(symbol);
     prints.push({
       symbol,
-      name: rank.name || prior?.name || symbol,
+      name: strategyCompanyName(symbol, rank.name || prior?.name || symbol),
       profitGrowth: firstNumber(rank.profit_growth, prior?.profit_growth),
       netIncome: firstNumber(rank.net_income, prior?.net_income),
       dividendYield: firstNumber(rank.dividend_yield, prior?.dividend_yield),
@@ -108,7 +108,7 @@ export function mergeEarningsPrints(ranks: RankingRow[]): EarningsPrint[] {
     if (seen.has(prior.symbol)) continue;
     prints.push({
       symbol: prior.symbol,
-      name: prior.name,
+      name: strategyCompanyName(prior.symbol, prior.name),
       profitGrowth: prior.profit_growth,
       netIncome: prior.net_income,
       dividendYield: prior.dividend_yield,
@@ -173,7 +173,7 @@ function swingFromPrint(print: EarningsPrint, liquidity: ReadonlyMap<string, Liq
   if (!(high > low) || !(low > 0) || (high - low) / low < 0.01) return null;
   const tape = liquidity?.get(print.symbol);
   if (tape && ((tape.value ?? 0) <= 0 && (tape.inflow ?? 0) <= 0 && (tape.outflow ?? 0) > 0)) return null;
-  return planSwing(print.symbol, print.name, price, low, high, "أرباح وامتداد");
+  return planSwing(print.symbol, strategyCompanyName(print.symbol, print.name), price, low, high, "أرباح وامتداد");
 }
 
 function earningsNote(print: EarningsPrint, plan: StrategyRow): string {
@@ -186,7 +186,11 @@ function earningsNote(print: EarningsPrint, plan: StrategyRow): string {
 }
 
 function allowed(symbol: string, name: string): boolean {
-  if (isUnlistedSymbol(symbol) || isBlockedSymbol(symbol, null, name) || isDebtInstrument(symbol, name) || isFundName(name)) return false;
+  const resolved = strategyCompanyName(symbol, name);
+  if (isUnlistedSymbol(symbol) || isBlockedSymbol(symbol, null, resolved) || isDebtInstrument(symbol, resolved) || isFundName(resolved)) {
+    return false;
+  }
+  if (!passesShariahFilter(symbol, "all")) return false;
   return /^[1-8]\d{3}$/.test(symbol);
 }
 

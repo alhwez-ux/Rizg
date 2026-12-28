@@ -2,8 +2,10 @@ import type { AmdRow } from "@/lib/amdRadar";
 import type { BosRow } from "@/lib/bosQuality";
 import { priceChasedEntry } from "@/lib/entryReadyGate";
 import type { FvgRow } from "@/lib/fvgRadar";
+import { companyIdentity } from "@/lib/listedCompanies";
 import { isFundName } from "@/lib/purification";
-import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol } from "@/lib/shariah";
+import type { QuoteGate } from "@/lib/quoteGate";
+import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 /** The published 52-week upward swing the strategy is calibrated on. */
 export const RIZG_SWING_REFERENCE = {
@@ -48,6 +50,8 @@ export interface StrategyRow {
   confirm: string;
   liquidity: "strong" | "pending";
   note: string;
+  quoteGate?: QuoteGate | null;
+  stale?: boolean;
 }
 
 export interface StrategySources {
@@ -55,6 +59,33 @@ export interface StrategySources {
   fvg: FvgRow[];
   amd: AmdRow[];
   liquidity?: ReadonlyMap<string, LiquidityPrint>;
+  shariahFilter?: ShariahFilter;
+  snapshotAsOf?: string | null;
+}
+
+/** Snapshot older than this is treated as hours-stale. */
+export const STRATEGY_STALE_MS = 3 * 60 * 60 * 1000;
+
+export function strategyCompanyName(symbol: string, name?: string | null): string {
+  return companyIdentity(symbol, name).name;
+}
+
+export function strategySnapshotAgeMs(asOf: string | null | undefined, now = Date.now()): number | null {
+  if (!asOf) return null;
+  const at = Date.parse(asOf);
+  if (!Number.isFinite(at)) return null;
+  return Math.max(0, now - at);
+}
+
+export function strategySnapshotStale(asOf: string | null | undefined, now = Date.now()): boolean {
+  const age = strategySnapshotAgeMs(asOf, now);
+  return age != null && age >= STRATEGY_STALE_MS;
+}
+
+export function strategyQuoteStale(gate: QuoteGate | null | undefined): boolean {
+  if (!gate) return false;
+  if (gate.alert_suppressed_reason === "FEED_STALE") return true;
+  return gate.age_sec != null && gate.age_sec * 1000 >= STRATEGY_STALE_MS;
 }
 
 /** Same retracement and extension ratios as the 1.62 → 2.72 reference swing. */
@@ -118,32 +149,36 @@ export function buildStrategyRows(sources: StrategySources): StrategyRow[] {
   const amd = new Map(sources.amd.map((row) => [row.symbol, row]));
   const used = new Set<string>();
   const rows: StrategyRow[] = [];
+  const filter = sources.shariahFilter ?? "all";
+  const snapshotStale = strategySnapshotStale(sources.snapshotAsOf);
 
   for (const row of sources.bos) {
-    if (row.direction !== "bullish" || !allowed(row.symbol, row.name)) continue;
+    if (row.direction !== "bullish" || !allowed(row.symbol, row.name, filter)) continue;
     const frame = swingFramework(row.sweep, Math.max(row.bos, row.bosClose));
-    const built = frame ? planRow(row.symbol, row.name, row.lastPrice, frame, row.sweep, confirmLabel(true, fvg.has(row.symbol), false)) : null;
+    const built = frame
+      ? planRow(row.symbol, row.name, row.lastPrice, frame, row.sweep, confirmLabel(true, fvg.has(row.symbol), false), row.quoteGate, snapshotStale)
+      : null;
     if (!built || !acceptLiquidity(sources.liquidity, row.symbol, built)) continue;
     rows.push(built);
     used.add(row.symbol);
   }
 
   for (const row of sources.amd) {
-    if (used.has(row.symbol) || !allowed(row.symbol, row.name)) continue;
+    if (used.has(row.symbol) || !allowed(row.symbol, row.name, filter)) continue;
     const low = Math.min(row.rangeLow, row.sweep);
     const frame = swingFramework(low, row.rangeHigh);
-    const built = frame ? planRow(row.symbol, row.name, row.lastPrice, frame, row.sweep, "سحب + AMD") : null;
+    const built = frame ? planRow(row.symbol, row.name, row.lastPrice, frame, row.sweep, "سحب + AMD", row.quoteGate, snapshotStale) : null;
     if (!built || !acceptLiquidity(sources.liquidity, row.symbol, built)) continue;
     rows.push(built);
     used.add(row.symbol);
   }
 
   for (const row of sources.fvg) {
-    if (used.has(row.symbol) || !allowed(row.symbol, row.name)) continue;
+    if (used.has(row.symbol) || !allowed(row.symbol, row.name, filter)) continue;
     const low = row.stop != null && row.stop < row.fvgLow ? row.stop : row.fvgLow;
     const high = Math.max(row.fvgHigh, row.target ?? 0, row.lastPrice);
     const frame = swingFramework(low, high);
-    const built = frame ? planRow(row.symbol, row.name, row.lastPrice, frame, low, "FVG") : null;
+    const built = frame ? planRow(row.symbol, row.name, row.lastPrice, frame, low, "FVG", row.quoteGate, snapshotStale) : null;
     if (!built || !acceptLiquidity(sources.liquidity, row.symbol, built)) continue;
     rows.push(built);
   }
@@ -198,6 +233,8 @@ function planRow(
   frame: SwingFramework,
   sweep: number,
   confirm: string,
+  quoteGate?: QuoteGate | null,
+  snapshotStale = false,
 ): StrategyRow | null {
   if (!(price > 0)) return null;
   const fibs: { fib: StrategyRow["fib"]; price: number }[] = [
@@ -212,9 +249,10 @@ function planRow(
   }
   const stop = round2(Math.min(frame.low, sweep));
   if (!(chosen.price > stop) || !(frame.ext1272 > chosen.price) || !(frame.ext1618 > frame.ext1272)) return null;
+  const stale = snapshotStale || strategyQuoteStale(quoteGate);
   const row: StrategyRow = {
     symbol,
-    name,
+    name: strategyCompanyName(symbol, name),
     price,
     entry: chosen.price,
     stop,
@@ -224,6 +262,8 @@ function planRow(
     confirm,
     liquidity: "pending",
     note: "",
+    quoteGate: quoteGate ?? null,
+    stale,
   };
   row.note = strategyNote(row);
   return row;
@@ -233,7 +273,8 @@ function strategyNote(row: StrategyRow): string {
   const state =
     row.price >= row.target2 ? "تحقق الهدف 2" : row.price >= row.target1 ? "تحقق الهدف 1" : row.price <= row.stop ? "تحت الوقف" : row.fib;
   const flow = row.liquidity === "strong" ? "سيولة قوية" : "بانتظار السيولة";
-  return `${state} · ${row.confirm} · ${flow}`;
+  const stale = row.stale ? " · لقطة قديمة" : "";
+  return `${state} · ${row.confirm} · ${flow}${stale}`;
 }
 
 function confirmLabel(bos: boolean, fvg: boolean, amd: boolean): string {
@@ -243,10 +284,12 @@ function confirmLabel(bos: boolean, fvg: boolean, amd: boolean): string {
   return "FVG";
 }
 
-function allowed(symbol: string, name: string): boolean {
-  if (isUnlistedSymbol(symbol) || isBlockedSymbol(symbol, null, name) || isDebtInstrument(symbol, name) || isFundName(name)) {
+function allowed(symbol: string, name: string, filter: ShariahFilter = "all"): boolean {
+  const resolved = strategyCompanyName(symbol, name);
+  if (isUnlistedSymbol(symbol) || isBlockedSymbol(symbol, null, resolved) || isDebtInstrument(symbol, resolved) || isFundName(resolved)) {
     return false;
   }
+  if (!passesShariahFilter(symbol, filter)) return false;
   return /^[1-8]\d{3}$/.test(symbol);
 }
 

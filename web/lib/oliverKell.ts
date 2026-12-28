@@ -27,6 +27,8 @@ export const KELL_T2_R = 3;
 export const KELL_RESIST_LOOKBACK = 40;
 export const KELL_RESIST_SPAN = 2;
 export const KELL_INVALID_TARGETS = "دخول أو وقف غير صالح — تعذر حساب الأهداف";
+export const KELL_RR_INCOMPLETE = "R:R غير مكتمل";
+export const KELL_CLAMP_NOTE = "* الهدف مقيّد عند مقاومة قريبة حتى لا يتجاوزها المسار.";
 
 export type KellAlignment = "bull" | "bear" | "mixed";
 export type KellFilter = "all" | "aligned" | "base" | "wedge" | "crossback" | "extended";
@@ -56,6 +58,7 @@ export interface KellReading {
   resistance: number | null;
   volumeOk: boolean;
   sourceNote: string;
+  lastDate: string | null;
 }
 
 export interface KellTargets {
@@ -67,6 +70,7 @@ export interface KellTargets {
   t1Clamped: boolean;
   t2Clamped: boolean;
   resistance: number | null;
+  rrComplete: boolean;
 }
 
 export interface KellRiskSize {
@@ -244,6 +248,7 @@ export function readOliverKell(bars: KellBar[], sourceNote = ""): KellReading | 
     resistance: kellNearbyResistance(bars, entry),
     volumeOk,
     sourceNote,
+    lastDate: bars[last]?.date ?? null,
   };
 }
 
@@ -286,14 +291,21 @@ function clampTarget(raw: number, entry: number, resistance: number | null): { p
   return { price: raw, clamped: false };
 }
 
+/** Long risk distance. Invalid stop order, zero, or tiny R returns null. */
+export function kellRiskDistance(entry: number, stop: number): number | null {
+  if (!(entry > 0) || !(stop > 0) || !(stop < entry)) return null;
+  const r = Math.abs(entry - stop);
+  const floor = Math.max(tickSize(entry), 0.01, entry * 0.001);
+  return r >= floor ? r : null;
+}
+
 /**
- * Long targets from risk distance R = entry − stop.
+ * Long targets from risk distance R = |entry − stop|.
  * T1 = entry + 2R, T2 = entry + 3R, pulled back to nearby resistance when that level sits inside the path.
  */
 export function kellTargets(entry: number, stop: number, resistance?: number | null): KellTargets | null {
-  if (!(entry > 0) || !(stop > 0) || !(entry > stop)) return null;
-  const r = entry - stop;
-  if (!(r > 0)) return null;
+  const r = kellRiskDistance(entry, stop);
+  if (r == null) return null;
   const rawT1 = moneyRound(entry + KELL_T1_R * r, "down");
   const rawT2 = moneyRound(entry + KELL_T2_R * r, "down");
   if (!(rawT1 > entry) || !(rawT2 > rawT1)) return null;
@@ -309,34 +321,40 @@ export function kellTargets(entry: number, stop: number, resistance?: number | n
     t2Clamped = false;
   }
   if (!(t1 > entry) || !(t2 > t1)) return null;
+  const rr1 = Math.round(((t1 - entry) / r) * 10) / 10;
+  const rr2 = Math.round(((t2 - entry) / r) * 10) / 10;
+  const rrComplete = rr1 >= 1 && rr2 >= 1;
   return {
     r: Math.round(r * 100) / 100,
     t1,
     t2,
-    rr1: Math.round(((t1 - entry) / r) * 10) / 10,
-    rr2: Math.round(((t2 - entry) / r) * 10) / 10,
+    rr1,
+    rr2,
     t1Clamped,
     t2Clamped,
     resistance: cap != null ? moneyRound(cap, "near") : null,
+    rrComplete,
   };
 }
 
 export function kellTargetsTooltip(targets: KellTargets | null, resistance?: number | null): string {
-  if (!targets) return KELL_INVALID_TARGETS;
+  if (!targets) return `${KELL_INVALID_TARGETS} · ${KELL_RR_INCOMPLETE}`;
   const notes = [
     `R ${targets.r.toFixed(2)}`,
-    `T1 ${targets.t1.toFixed(2)} (${targets.rr1.toFixed(1)}R)${targets.t1Clamped ? " مقيّد بمقاومة" : ""}`,
-    `T2 ${targets.t2.toFixed(2)} (${targets.rr2.toFixed(1)}R)${targets.t2Clamped ? " مقيّد بمقاومة" : ""}`,
+    `T1 ${targets.t1.toFixed(2)} (${targets.rrComplete ? `${targets.rr1.toFixed(1)}R` : KELL_RR_INCOMPLETE})${targets.t1Clamped ? " مقيّد بمقاومة" : ""}`,
+    `T2 ${targets.t2.toFixed(2)} (${targets.rrComplete ? `${targets.rr2.toFixed(1)}R` : KELL_RR_INCOMPLETE})${targets.t2Clamped ? " مقيّد بمقاومة" : ""}`,
   ];
+  if (targets.t1Clamped || targets.t2Clamped) notes.push(KELL_CLAMP_NOTE);
+  if (!targets.rrComplete) notes.push(KELL_RR_INCOMPLETE);
   const level = targets.resistance ?? (resistance != null && resistance > 0 ? resistance : null);
   if (level != null) notes.push(`مقاومة قريبة ${level.toFixed(2)}`);
   return notes.join(" · ");
 }
 
 export function kellRiskSize(capital: number, riskPct: number, entry: number, stop: number): KellRiskSize | null {
-  if (!(capital > 0) || !(riskPct > 0) || !(entry > stop) || !(stop > 0)) return null;
+  const perShare = kellRiskDistance(entry, stop);
+  if (!(capital > 0) || !(riskPct > 0) || perShare == null) return null;
   const riskCash = capital * riskPct;
-  const perShare = entry - stop;
   const shares = Math.min(Math.floor(riskCash / perShare), Math.floor(capital / entry));
   if (!(shares > 0)) return null;
   return {
@@ -348,12 +366,19 @@ export function kellRiskSize(capital: number, riskPct: number, entry: number, st
   };
 }
 
+export function kellCrossbackBadge(reading: KellReading): string | null {
+  if (!reading.crossback) return null;
+  if (reading.alignment === "bull") return KELL_CROSSBACK;
+  return `${KELL_CROSSBACK} · ${kellAlignmentLabel(reading.alignment)}`;
+}
+
 export function kellBadges(reading: KellReading): string[] {
   const badges: string[] = [];
-  if (reading.baseBreak) badges.push(KELL_BASE);
-  if (reading.wedgePop) badges.push(KELL_WEDGE);
-  if (reading.crossback) badges.push(KELL_CROSSBACK);
-  if (reading.overextended) badges.push(KELL_EXTENDED);
+  if (reading.baseBreak && reading.alignment === "bull") badges.push(KELL_BASE);
+  if (reading.wedgePop && reading.alignment === "bull") badges.push(KELL_WEDGE);
+  const crossback = kellCrossbackBadge(reading);
+  if (crossback) badges.push(crossback);
+  if (reading.overextended && reading.alignment === "bull") badges.push(KELL_EXTENDED);
   return badges;
 }
 

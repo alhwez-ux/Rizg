@@ -7,12 +7,14 @@ import { useOliverKell } from "@/hooks/useOliverKell";
 import { formatPrice } from "@/lib/liquidity";
 import {
   KELL_BASE,
+  KELL_CLAMP_NOTE,
   KELL_CROSSBACK,
   KELL_EXTENDED,
   KELL_INSUFFICIENT,
   KELL_LABEL,
   KELL_RISK_HIGH,
   KELL_RISK_LOW,
+  KELL_RR_INCOMPLETE,
   KELL_WEDGE,
   kellAlignmentLabel,
   kellBadges,
@@ -24,6 +26,8 @@ import {
   type KellFilter,
   type KellReading,
 } from "@/lib/oliverKell";
+import { companyIdentity } from "@/lib/listedCompanies";
+import { activeSessionDate } from "@/lib/liquidityGuard";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
 const FILTERS: { id: KellFilter; label: string }[] = [
@@ -183,14 +187,16 @@ function KellRow({
   const size = kellRiskSize(capital, riskPct, reading.entry, reading.stop);
   const targets = kellTargets(reading.entry, reading.stop, reading.resistance);
   const badges = kellBadges(reading);
-  const short = shortCompanyName(name) || name;
+  const resolved = companyIdentity(symbol, name).name;
+  const short = shortCompanyName(resolved) || resolved;
+  const stale = Boolean(reading.lastDate && reading.lastDate < activeSessionDate());
   return (
-    <tr data-kell-row={symbol} title={kellTooltip(reading)} className="bg-zinc-950/40">
+    <tr data-kell-row={symbol} data-stale={stale ? "1" : undefined} title={kellTooltip(reading)} className="bg-zinc-950/40">
       <td className={CELL}>
         <button
           type="button"
-          title={name}
-          onClick={() => onOpen?.({ symbol, name })}
+          title={resolved}
+          onClick={() => onOpen?.({ symbol, name: resolved })}
           className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
         >
           {short}
@@ -199,6 +205,11 @@ function KellRow({
         <p className="font-mono text-[10px] text-zinc-500" dir="ltr">
           {symbol}
         </p>
+        {stale ? (
+          <p className="text-[9px] font-semibold text-amber-200" title={`asOf ${reading.lastDate}`}>
+            asOf {reading.lastDate} · لقطة قديمة
+          </p>
+        ) : null}
       </td>
       <td className={NUM} dir="ltr">
         {formatPrice(reading.close)}
@@ -217,7 +228,7 @@ function KellRow({
             <span
               key={badge}
               className={`mb-0.5 ml-0.5 inline-block rounded border px-1 text-[9px] font-semibold ${
-                badge === KELL_CROSSBACK || badge === KELL_EXTENDED
+                badge === KELL_CROSSBACK || badge.startsWith(KELL_CROSSBACK) || badge === KELL_EXTENDED
                   ? "border-amber-500/50 text-amber-200"
                   : "border-emerald-500/50 text-emerald-200"
               }`}
@@ -235,7 +246,10 @@ function KellRow({
       <td className={NUM} dir="ltr" title={kellTargetsTooltip(targets, reading.resistance)}>
         {targets ? (
           <>
-            <p className="font-mono text-[10px] tabular-nums text-emerald-200">
+            <p
+              className="font-mono text-[10px] tabular-nums text-emerald-200"
+              title={targets.t1Clamped || targets.t2Clamped ? KELL_CLAMP_NOTE : undefined}
+            >
               {formatPrice(targets.t1)}
               {targets.t1Clamped ? "*" : ""}
               <span className="text-zinc-500"> / </span>
@@ -243,11 +257,13 @@ function KellRow({
               {targets.t2Clamped ? "*" : ""}
             </p>
             <p className="font-mono text-[9px] tabular-nums text-zinc-400">
-              R:R {targets.rr1.toFixed(1)} / {targets.rr2.toFixed(1)}
+              {targets.rrComplete ? `R:R ${targets.rr1.toFixed(1)} / ${targets.rr2.toFixed(1)}` : KELL_RR_INCOMPLETE}
             </p>
           </>
         ) : (
-          <p className="text-[10px] text-zinc-500">—</p>
+          <p className="text-[10px] text-zinc-500" title={kellTargetsTooltip(null, reading.resistance)}>
+            — · {KELL_RR_INCOMPLETE}
+          </p>
         )}
       </td>
       <td className={CELL}>
