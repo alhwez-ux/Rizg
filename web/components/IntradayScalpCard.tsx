@@ -12,6 +12,7 @@ import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useIntradayScalp } from "@/hooks/useIntradayScalp";
 import { PriceZoneFilterChips, PriceZoneHint } from "@/components/PriceZoneHint";
 import { liveStockQuote } from "@/lib/liveFeedQuote";
+import { fallbackExitForQuote, LIQUIDITY_EXIT_CRITICAL } from "@/lib/liquidityExitFallback";
 import {
   emaLevel,
   matchesPriceZoneFilter,
@@ -102,8 +103,13 @@ export function IntradayScalpCard({
   }, [held, leader, readings, sortMode]);
   const zoned = useMemo(() => {
     if (zoneFilter === "all") return visible;
-    return visible.filter((row) => matchesPriceZoneFilter(scalpPriceZone(row, liveStockQuote(liveFeed.stocks, row.symbol)).zone, zoneFilter));
-  }, [liveFeed.stocks, visible, zoneFilter]);
+    return visible.filter((row) =>
+      matchesPriceZoneFilter(
+        scalpPriceZone(row, liveStockQuote(liveFeed.stocks, row.symbol), Boolean(readings.get(row.symbol)?.exitReasons.length)).zone,
+        zoneFilter,
+      ),
+    );
+  }, [liveFeed.stocks, readings, visible, zoneFilter]);
   useEffect(() => {
     setLocks((current) => {
       const next = holdScalpLevels(current, scoped, livePrices).locks;
@@ -192,8 +198,8 @@ export function IntradayScalpCard({
               ? payload.hint || ar.scalpClosed
               : ar.scalpEmpty
             : zoneFilter === "support"
-              ? "لا توجد أسماء عند دعم ضمن النطاق"
-              : "لا توجد أسماء عند مقاومة ضمن النطاق"}
+              ? "لا توجد أسماء قرب دعم ضمن النطاق"
+              : "لا توجد أسماء قرب مقاومة ضمن النطاق"}
         </p>
       ) : (
         <div className="grid min-w-0 grid-cols-1 items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
@@ -264,7 +270,11 @@ export function IntradayScalpCard({
                   {formatRr(row)}
                 </span>
               </p>
-              <ScalpPrice row={row} quote={liveStockQuote(liveFeed.stocks, row.symbol)} />
+              <ScalpPrice
+                row={row}
+                quote={liveStockQuote(liveFeed.stocks, row.symbol)}
+                exitAlert={Boolean(readings.get(row.symbol)?.exitReasons.length)}
+              />
               {leader ? <LeaderLine reading={readings.get(row.symbol)} loaded={leaderBars.has(row.symbol)} /> : null}
 
               <dl className="mt-4 grid min-w-0 grid-cols-3 gap-2 text-center">
@@ -317,10 +327,16 @@ function ScoreTip({
   );
 }
 
-function scalpPriceZone(row: IntradayScalpRow, quote: ReturnType<typeof liveStockQuote>) {
+function scalpCriticalAlert(row: IntradayScalpRow, quote: ReturnType<typeof liveStockQuote>, exitAlert: boolean) {
   const last = row.lastPrice;
   const stopped = Number.isFinite(row.stop) && row.stop > 0 && last <= row.stop;
-  if (stopped) {
+  const emergency = Boolean(quote && fallbackExitForQuote(quote)?.title === LIQUIDITY_EXIT_CRITICAL);
+  return stopped || exitAlert || emergency;
+}
+
+function scalpPriceZone(row: IntradayScalpRow, quote: ReturnType<typeof liveStockQuote>, exitAlert = false) {
+  const last = row.lastPrice;
+  if (scalpCriticalAlert(row, quote, exitAlert)) {
     return readPriceZone(last, []);
   }
   return readPriceZone(last, [
@@ -333,16 +349,27 @@ function scalpPriceZone(row: IntradayScalpRow, quote: ReturnType<typeof liveStoc
   ]);
 }
 
-function ScalpPrice({ row, quote }: { row: IntradayScalpRow; quote: ReturnType<typeof liveStockQuote> }) {
+function ScalpPrice({
+  row,
+  quote,
+  exitAlert = false,
+}: {
+  row: IntradayScalpRow;
+  quote: ReturnType<typeof liveStockQuote>;
+  exitAlert?: boolean;
+}) {
   const tone = scalpPriceTone(row);
-  const zone = scalpPriceZone(row, quote);
+  const critical = scalpCriticalAlert(row, quote, exitAlert);
+  const zone = scalpPriceZone(row, quote, exitAlert);
   return (
     <>
-    <PriceZoneHint reading={zone} className="mt-3 w-full justify-center">
+    <PriceZoneHint reading={zone} override={critical} className="mt-3 w-full justify-center">
     <p
-      data-price-tone={tone ?? "none"}
+      data-price-tone={critical ? "alert" : tone ?? "none"}
       dir="ltr"
-      className={`max-w-full rounded-lg px-2 py-1 text-center font-mono text-sm font-bold tabular-nums ${tone ? priceToneClass[tone] : "text-zinc-100"}`}
+      className={`max-w-full rounded-lg px-2 py-1 text-center font-mono text-sm font-bold tabular-nums ${
+        critical ? "text-rose-50" : tone ? priceToneClass[tone] : "text-zinc-100"
+      }`}
     >
       {formatPrice(row.lastPrice)}
     </p>

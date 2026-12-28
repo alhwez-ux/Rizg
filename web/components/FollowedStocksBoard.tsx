@@ -32,6 +32,7 @@ import { shortCompanyName } from "@/lib/shortCompanyName";
 import { readFiredSurges, SURGE_EVENT } from "@/lib/surgeSession";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import { canonicalScreenQuote } from "@/lib/canonicalScreenQuote";
+import { fallbackExitForQuote, LIQUIDITY_EXIT_CRITICAL } from "@/lib/liquidityExitFallback";
 import { PriceZoneFilterChips, PriceZoneHint } from "@/components/PriceZoneHint";
 import {
   matchesPriceZoneFilter,
@@ -391,7 +392,9 @@ function FollowedStockRow({
   const guidance = useConfirmedReading(`guide:${company.symbol}`, rawGuidance);
   const stopped = currentPrice != null && report?.stop_loss != null && currentPrice <= report.stop_loss;
   const exiting = guidance === GUIDANCE_FULL_EXIT || guidance === GUIDANCE_CAUTIOUS_EXIT || report?.exit === true;
-  const zone = stopped || exiting
+  const emergency = Boolean(tape && fallbackExitForQuote(tape)?.title === LIQUIDITY_EXIT_CRITICAL);
+  const criticalAlert = stopped || exiting || Boolean(report?.trap) || emergency;
+  const zone = criticalAlert
     ? readPriceZone(currentPrice, [])
     : readPriceZone(currentPrice, [
         supportLevel(currentPrice, screen.low ?? report?.session_low, "قاع الجلسة"),
@@ -510,7 +513,7 @@ function FollowedStockRow({
         <span dir="ltr">{pricePending ? dash : money(openPrice)}</span>
       </td>
       <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(priceTone)}`} title={quoteTitle}>
-        <PriceZoneHint reading={pricePending ? readPriceZone(null, []) : zone}>
+        <PriceZoneHint reading={pricePending ? readPriceZone(null, []) : zone} override={criticalAlert}>
           <span dir="ltr" data-followed-price={currentPrice ?? ""}>{pricePending ? dash : money(currentPrice)}</span>
         </PriceZoneHint>
         {screen.lag ? (
@@ -762,7 +765,7 @@ export function FollowedStocksBoard({
           ) : null}
           {mobileColumns === "followed" && zoneFilter !== "all" && ordered.length === 0 ? (
             <p className="mb-2 text-center text-sm text-zinc-500">
-              {zoneFilter === "support" ? "لا توجد أسماء عند دعم ضمن النطاق" : "لا توجد أسماء عند مقاومة ضمن النطاق"}
+              {zoneFilter === "support" ? "لا توجد أسماء قرب دعم ضمن النطاق" : "لا توجد أسماء قرب مقاومة ضمن النطاق"}
             </p>
           ) : null}
           {confirmClear && onRemoveAll ? (

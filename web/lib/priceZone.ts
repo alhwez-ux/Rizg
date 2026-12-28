@@ -68,7 +68,7 @@ export function readPriceZone(
   if (!best) {
     return { zone: "neutral", distancePct: null, level: null, source: null, label: "", tooltip: "" };
   }
-  const label = best.level.kind === "support" ? "عند دعم" : "عند مقاومة";
+  const label = best.level.kind === "support" ? "قرب دعم" : "قرب مقاومة";
   const tooltip = `${label} · ${best.distance.toFixed(2)}% · ${best.level.source} ${best.level.price.toFixed(2)}`;
   return {
     zone: best.level.kind,
@@ -81,9 +81,13 @@ export function readPriceZone(
 }
 
 export function priceZoneClass(zone: PriceZoneReading["zone"]): string {
-  if (zone === "support") return "bg-emerald-500/15 text-emerald-100 ring-1 ring-emerald-400/35";
-  if (zone === "resistance") return "bg-amber-500/15 text-amber-50 ring-1 ring-amber-400/40";
+  if (zone === "support") return "bg-slate-500/10 text-zinc-100 ring-1 ring-slate-400/25";
+  if (zone === "resistance") return "bg-stone-500/10 text-zinc-100 ring-1 ring-stone-400/25";
   return "";
+}
+
+export function priceZoneAlertClass(): string {
+  return "bg-rose-500/20 text-rose-50 ring-1 ring-rose-400/50";
 }
 
 export function matchesPriceZoneFilter(zone: PriceZoneReading["zone"], filter: PriceZoneFilter): boolean {
