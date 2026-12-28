@@ -34,6 +34,9 @@ export interface LiveStockQuote {
   open: number | null;
   high: number | null;
   low: number | null;
+  /** When this symbol last printed. Leftover merge rows keep their own stamp. */
+  asOf?: string | null;
+  sessionDate?: string | null;
 }
 
 export type LiveFeedFidelity = "watch" | "trades" | "depth";
@@ -161,6 +164,8 @@ function parseStocks(raw: unknown): LiveStockQuote[] {
       open: positive(row.open ?? row.open_price),
       high: positive(row.high ?? row.high_price ?? row.session_high),
       low: positive(row.low ?? row.low_price ?? row.session_low),
+      asOf: stamp(row.asOf ?? row.quoted_at ?? row.market_time ?? row.at ?? row.timestamp),
+      sessionDate: sessionDay(row.session_date ?? row.sessionDate),
     });
     if (rows.length >= 500) break;
   }
@@ -192,6 +197,11 @@ function positive(value: unknown): number | null {
 function count(value: unknown): number | null {
   const parsed = finite(value);
   return parsed != null && parsed >= 0 ? parsed : null;
+}
+
+function sessionDay(value: unknown): string | null {
+  const raw = String(value ?? "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
 }
 
 function stamp(value: unknown): string | null {

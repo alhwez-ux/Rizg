@@ -793,6 +793,7 @@ export const ar = {
   lastUpdateWaiting: "آخر تحديث: بانتظار أول قراءة",
   missingFromSource: "غير متوفر من المصدر",
   sessionDrawdown: "من قمة الجلسة",
+  priorCloseUnsynced: "إغلاق سابق / غير متزامن",
   priceZoneAll: "الكل",
   priceZoneSupport: "عند دعم",
   priceZoneResistance: "عند مقاومة",

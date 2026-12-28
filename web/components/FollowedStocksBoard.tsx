@@ -18,10 +18,12 @@ import { gradeBadgeClass } from "@/components/GradeBadge";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useHeldReport } from "@/hooks/useHeldReport";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { useQuoteSession } from "@/hooks/useQuoteSession";
 import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
 import { lastSuppressedReason } from "@/lib/alertEligibility";
 import { liveStockQuote } from "@/lib/liveFeedQuote";
+import { quoteMapBridge, type CanonicalQuote } from "@/lib/quoteSession";
 import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate } from "@/lib/quoteGate";
 import { ar } from "@/lib/ar";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
@@ -302,6 +304,7 @@ function FollowedStockRow({
   inlineRemove = false,
   onMetrics,
   onZone,
+  mapped,
 }: {
   company: FollowedCompany;
   grade: FinancialGrade | null;
@@ -315,6 +318,7 @@ function FollowedStockRow({
   inlineRemove?: boolean;
   onMetrics: (symbol: string, metrics: FollowedSortMetrics) => void;
   onZone: (symbol: string, zone: PriceZoneReading["zone"]) => void;
+  mapped: CanonicalQuote | null;
 }) {
   const [armed, setArmed] = useState(startDelay <= 0);
   useEffect(() => {
@@ -326,10 +330,12 @@ function FollowedStockRow({
   const report = useHeldReport(company.symbol, data?.analysis ?? null);
   const liveFeed = useLiveFeedQuotes();
   /** The 127.0.0.1:4000 store stays canonical when stale; the header freshness badge carries the stale/closed tag. */
-  const bridge = liveStockQuote(liveFeed.stocks, company.symbol);
+  const tape = liveStockQuote(liveFeed.stocks, company.symbol);
+  const bridge = quoteMapBridge(mapped, tape);
+  const screen = canonicalScreenQuote(bridge, report, { feedAt: liveFeed.receivedAt });
   useEffect(() => {
-    publishRadarShownPrice(company.symbol, bridge?.price ?? report?.last_price);
-  }, [bridge?.price, company.symbol, report?.last_price]);
+    publishRadarShownPrice(company.symbol, screen.price ?? bridge?.price ?? report?.last_price);
+  }, [bridge?.price, company.symbol, report?.last_price, screen.price]);
   useEffect(() => () => clearRadarShownPrice(company.symbol), [company.symbol]);
 
   const name = company.nameLocked
@@ -339,7 +345,6 @@ function FollowedStockRow({
   const dash = pending ? "…" : "—";
   /** Price cells follow the canonical 127.0.0.1:4000 quote and never wait for the analysis report. */
   const pricePending = pending && !bridge;
-  const screen = canonicalScreenQuote(bridge, report);
   const openPrice = screen.open ?? shownOpen(company.symbol, report);
   const currentPrice = screen.price;
   const highPrice =
@@ -363,11 +368,15 @@ function FollowedStockRow({
   /** Change is always against the previous session close; a bare open-to-last move is never shown as the change. */
   const changePercent = finitePercent(screen.changePct);
   const drawdownPct = screen.drawdownPct;
-  const quoteTitle = quoteStamp(report?.quoted_at);
+  const drawdownTitle =
+    drawdownPct != null && drawdownPct > 0 ? `${ar.sessionDrawdown} -${drawdownPct.toFixed(2)}%` : null;
+  const quoteTitle = [quoteStamp(mapped?.asOf ?? report?.quoted_at), drawdownTitle, screen.lag ? ar.priorCloseUnsynced : null]
+    .filter(Boolean)
+    .join(" · ") || undefined;
   const quoteGate = symbolQuoteGate({
     bridge,
-    bridgeLive: liveFeed.live,
-    receivedAt: liveFeed.receivedAt,
+    bridgeLive: liveFeed.live && !screen.lag,
+    receivedAt: mapped?.asOf ?? liveFeed.receivedAt,
     server: report?.quote_gate,
     localReason: lastSuppressedReason(company.symbol),
   });
@@ -504,7 +513,16 @@ function FollowedStockRow({
         <PriceZoneHint reading={pricePending ? readPriceZone(null, []) : zone}>
           <span dir="ltr" data-followed-price={currentPrice ?? ""}>{pricePending ? dash : money(currentPrice)}</span>
         </PriceZoneHint>
-        {quoteGate ? (
+        {screen.lag ? (
+          <span
+            data-quote-lag={company.symbol}
+            data-quote-session={screen.sessionDate ?? ""}
+            title={ar.priorCloseUnsynced}
+            className="ms-1 inline-block max-w-[7.5rem] truncate align-middle text-[9px] font-bold leading-none text-amber-200"
+          >
+            {ar.priorCloseUnsynced}
+          </span>
+        ) : quoteGate ? (
           <span
             data-quote-gate={company.symbol}
             data-price-source={quoteGate.price_source}
@@ -519,11 +537,6 @@ function FollowedStockRow({
       </td>
       <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(changeTone)}`} title={quoteTitle}>
         <span dir="ltr">{pricePending ? dash : changePercent == null ? ar.missingFromSource : formatPercent(changePercent, 2)}</span>
-        {drawdownPct != null && drawdownPct > 0 ? (
-          <span className="mt-0.5 block text-[10px] font-semibold text-rose-200" dir="ltr">
-            {ar.sessionDrawdown} -{drawdownPct.toFixed(2)}%
-          </span>
-        ) : null}
       </td>
       <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
         <span dir="ltr">{pricePending ? dash : money(highPrice)}</span>
@@ -654,6 +667,7 @@ export function FollowedStocksBoard({
   const [gridLines, toggleGridLines] = useGridLines();
   const grades = useClassificationGrades();
   const surges = useSessionSurges();
+  const quoteSession = useQuoteSession();
   useEffect(() => {
     const timer = window.setInterval(() => setSessionLive(isTasiLiveSession()), 15_000);
     return () => window.clearInterval(timer);
@@ -881,6 +895,7 @@ export function FollowedStocksBoard({
                   inlineRemove={mobileColumns === "followed"}
                   onMetrics={reportMetrics}
                   onZone={reportZone}
+                  mapped={quoteSession.quoteMap.get(company.symbol.trim().toUpperCase()) ?? null}
                 />
               ))}
             </tbody>

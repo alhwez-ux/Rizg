@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { liveFeedAgeMs, liveFeedCoverage, liveFeedIsFresh, parseLiveFeedBody, bridgeTokenMatches, LIVE_FEED_SOURCE, type LiveFeedSnapshot, type LiveStockQuote } from "@/lib/liveFeed";
+import { riyadhDateOf } from "@/lib/liquidityGuard";
 import { readLiveFeed, writeLiveFeed } from "@/lib/liveFeedStore";
 
 export const dynamic = "force-dynamic";
@@ -72,11 +73,12 @@ export async function POST(request: Request) {
     return json({ message: "empty_feed" }, 422);
   }
   const previous = await readLiveFeed();
+  const receivedAt = new Date().toISOString();
   const snapshot: LiveFeedSnapshot = {
     source: LIVE_FEED_SOURCE,
-    receivedAt: new Date().toISOString(),
+    receivedAt,
     tasi: parsed.tasi ?? previous?.tasi ?? null,
-    stocks: parsed.stocks.length ? mergeStocks(previous?.stocks ?? [], parsed.stocks) : previous?.stocks ?? [],
+    stocks: parsed.stocks.length ? mergeStocks(previous?.stocks ?? [], parsed.stocks, receivedAt) : previous?.stocks ?? [],
     fidelity: parsed.fidelity,
     expectedCount: parsed.expectedCount ?? previous?.expectedCount ?? null,
   };
@@ -95,8 +97,17 @@ export async function POST(request: Request) {
   });
 }
 
-function mergeStocks(previous: LiveStockQuote[], next: LiveStockQuote[]) {
+function stampStock(row: LiveStockQuote, receivedAt: string): LiveStockQuote {
+  const asOf = row.asOf ?? receivedAt;
+  return {
+    ...row,
+    asOf,
+    sessionDate: row.sessionDate ?? riyadhDateOf(asOf),
+  };
+}
+
+function mergeStocks(previous: LiveStockQuote[], next: LiveStockQuote[], receivedAt: string) {
   const map = new Map(previous.map((row) => [row.symbol, row]));
-  for (const row of next) map.set(row.symbol, row);
+  for (const row of next) map.set(row.symbol, stampStock(row, receivedAt));
   return [...map.values()];
 }
