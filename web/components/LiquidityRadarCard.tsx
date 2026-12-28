@@ -286,17 +286,20 @@ export function LiquidityRadarCard({
             {shownPrice != null ? priceText(shownPrice) : ar.missingFromSource}
           </p>
           {shownChange != null && Number.isFinite(shownChange) ? (
-            <p dir="ltr" className={`font-mono text-xs tabular-nums ${signedClass(shownChange)}`}>
+            <p
+              dir="ltr"
+              title={
+                screen.drawdownPct != null && screen.drawdownPct > 0
+                  ? `${ar.sessionDrawdown} -${screen.drawdownPct.toFixed(2)}%`
+                  : undefined
+              }
+              className={`font-mono text-xs tabular-nums ${signedClass(shownChange)}`}
+            >
               {formatPercent(shownChange, 2)}
             </p>
           ) : (
             <p className="text-[11px] text-zinc-500">{ar.missingFromSource}</p>
           )}
-          {screen.drawdownPct != null && screen.drawdownPct > 0 ? (
-            <p dir="ltr" className="font-mono text-[11px] tabular-nums text-rose-200">
-              {ar.sessionDrawdown} -{screen.drawdownPct.toFixed(2)}%
-            </p>
-          ) : null}
           <RetryButton onRetry={retry} />
         </div>
         <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5">

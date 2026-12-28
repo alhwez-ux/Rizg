@@ -10,14 +10,19 @@ import {
   type LiveFeedClientSnapshot,
 } from "@/lib/liveFeedQuote";
 
-export type QuoteSessionSource = "live" | "cached_closed" | "tape" | "radar" | "snapshot" | "awaiting_first_ingest";
+export type QuoteSessionSource = "live" | "cached_closed" | "tape" | "radar" | "snapshot" | "yahoo" | "awaiting_first_ingest";
+export type QuoteFeedStamp = "TC" | "YF";
 
 export interface CanonicalQuote {
   symbol: string;
   price: number;
   changePct: number | null;
+  open: number | null;
+  high: number | null;
+  low: number | null;
   asOf: string | null;
   source: QuoteSessionSource;
+  feed: QuoteFeedStamp;
   sessionDate: string;
   fallback: boolean;
   ageMs: number | null;
@@ -42,10 +47,103 @@ export const QUOTE_SOURCE_LABEL: Record<QuoteSessionSource, string> = {
   tape: "شريط تكرتشارت",
   radar: "قراءة الرادار",
   snapshot: "لقطة محفوظة",
+  yahoo: "ياهو .SR",
   awaiting_first_ingest: "بانتظار أول قراءة",
 };
 
 const lastValid = new Map<string, CanonicalQuote>();
+const yahooOverlay = new Map<string, CanonicalQuote>();
+const watchedSymbols = new Set<string>();
+const yahooListeners = new Set<() => void>();
+
+export function quoteFeedStamp(quote: Pick<CanonicalQuote, "feed" | "source"> | null | undefined): QuoteFeedStamp {
+  if (quote?.feed === "YF" || quote?.source === "yahoo") return "YF";
+  return "TC";
+}
+
+export function watchQuoteSymbols(symbols: Iterable<string>): void {
+  for (const symbol of symbols) {
+    const ticker = String(symbol ?? "").trim().toUpperCase();
+    if (/^\d{4}$/.test(ticker)) watchedSymbols.add(ticker);
+  }
+}
+
+export function watchedQuoteSymbols(): string[] {
+  return [...watchedSymbols];
+}
+
+export function subscribeYahooQuotes(listener: () => void): () => void {
+  yahooListeners.add(listener);
+  return () => {
+    yahooListeners.delete(listener);
+  };
+}
+
+function notifyYahooQuotes() {
+  yahooListeners.forEach((listener) => listener());
+}
+
+export function applyYahooSessionQuotes(
+  rows: Array<{
+    symbol: string;
+    price: number;
+    changePct?: number | null;
+    open?: number | null;
+    high?: number | null;
+    low?: number | null;
+    asOf?: string | null;
+    sessionDate?: string | null;
+  }>,
+  now: Date = new Date(),
+): void {
+  let changed = false;
+  for (const row of rows) {
+    const ticker = String(row.symbol ?? "").trim().toUpperCase();
+    const price = positivePrice(row.price);
+    if (!ticker || price == null) continue;
+    const asOf = row.asOf ?? now.toISOString();
+    const sessionDate = row.sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(row.sessionDate) ? row.sessionDate : sessionDateOf(asOf, now);
+    const quote: CanonicalQuote = {
+      symbol: ticker,
+      price,
+      changePct: row.changePct ?? null,
+      open: positivePrice(row.open ?? null),
+      high: positivePrice(row.high ?? null),
+      low: positivePrice(row.low ?? null),
+      asOf,
+      source: "yahoo",
+      feed: "YF",
+      sessionDate,
+      fallback: true,
+      ageMs: liveFeedAgeMs(asOf, now),
+      tag: null,
+      lag: quoteLagsSession(sessionDate, now),
+    };
+    quote.tag = quoteFallbackTag(quote);
+    yahooOverlay.set(ticker, quote);
+    lastValid.set(ticker, quote);
+    changed = true;
+  }
+  if (changed) notifyYahooQuotes();
+}
+
+export function clearQuoteOverrides(): void {
+  lastValid.clear();
+  yahooOverlay.clear();
+  notifyYahooQuotes();
+}
+
+export function yahooQuoteFor(symbol: string): CanonicalQuote | null {
+  return yahooOverlay.get(symbol.trim().toUpperCase()) ?? null;
+}
+
+function tickerChartUsable(quote: CanonicalQuote | null | undefined, feedLive: boolean): boolean {
+  if (!quote || !(quote.price > 0)) return false;
+  if (quote.lag) return false;
+  if (!feedLive) return false;
+  if (quote.source === "yahoo" || quote.source === "snapshot") return false;
+  return quote.feed === "TC" && (quote.source === "live" || quote.source === "cached_closed");
+}
 
 function positivePrice(value: number | null | undefined): number | null {
   return value != null && Number.isFinite(value) && value > 0 ? value : null;
@@ -87,8 +185,12 @@ function quoteFromStock(
     symbol: String(row.symbol ?? "").trim().toUpperCase(),
     price,
     changePct: row.changePct ?? null,
+    open: positivePrice(row.open),
+    high: positivePrice(row.high),
+    low: positivePrice(row.low),
     asOf: rowAsOf,
     source,
+    feed: "TC",
     sessionDate,
     fallback: !live,
     ageMs,
@@ -124,8 +226,12 @@ export function rememberExternalQuote(
     symbol: ticker,
     price: last,
     changePct,
+    open: prior?.open ?? null,
+    high: prior?.high ?? null,
+    low: prior?.low ?? null,
     asOf: asOf ?? prior?.asOf ?? now.toISOString(),
     source,
+    feed: prior?.feed ?? "TC",
     sessionDate,
     fallback: true,
     ageMs: liveFeedAgeMs(asOf ?? prior?.asOf, now),
@@ -154,19 +260,28 @@ export function buildQuoteSession(feed: LiveFeedClientSnapshot | null | undefine
     quoteMap.set(quote.symbol, quote);
     rememberCanonicalQuote(quote);
   }
-  for (const [symbol, held] of lastValid) {
-    if (quoteMap.has(symbol)) continue;
-    const ageMs = liveFeedAgeMs(held.asOf, now);
+  const wanted = new Set([...quoteMap.keys(), ...watchedSymbols, ...yahooOverlay.keys()]);
+  for (const symbol of wanted) {
+    const current = quoteMap.get(symbol) ?? null;
+    const yahoo = yahooOverlay.get(symbol) ?? null;
+    if (tickerChartUsable(current, live) && current) continue;
+    if (yahoo && !yahoo.lag) {
+      quoteMap.set(symbol, yahoo);
+      continue;
+    }
+    if (current) continue;
+    const held = lastValid.get(symbol);
+    if (!held || held.lag) continue;
     const restored: CanonicalQuote = {
       ...held,
       fallback: true,
-      ageMs,
+      ageMs: liveFeedAgeMs(held.asOf, now),
       source: held.source === "live" ? "snapshot" : held.source,
       tag: null,
       lag: quoteLagsSession(held.sessionDate, now),
     };
     restored.tag = quoteFallbackTag(restored);
-    quoteMap.set(symbol, restored);
+    if (!restored.lag) quoteMap.set(symbol, restored);
   }
   const source: QuoteSessionSource = live ? "live" : sourceState === "cached_closed" ? "cached_closed" : "awaiting_first_ingest";
   const tasiPrice = positivePrice(snapshot.tasi?.price) ?? null;
@@ -206,9 +321,9 @@ export function quoteMapBridge(
     volume: tape?.volume ?? null,
     turnover: tape?.turnover ?? null,
     trades: tape?.trades ?? null,
-    open: tape?.open ?? null,
-    high: tape?.high ?? null,
-    low: tape?.low ?? null,
+    open: mapped.open ?? tape?.open ?? null,
+    high: mapped.high ?? tape?.high ?? null,
+    low: mapped.low ?? tape?.low ?? null,
     asOf: mapped.asOf,
     sessionDate: mapped.sessionDate,
   };

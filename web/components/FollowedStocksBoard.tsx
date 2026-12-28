@@ -23,7 +23,8 @@ import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
 import { lastSuppressedReason } from "@/lib/alertEligibility";
 import { liveStockQuote } from "@/lib/liveFeedQuote";
-import { quoteMapBridge, type CanonicalQuote } from "@/lib/quoteSession";
+import { quoteMapBridge, watchQuoteSymbols, type CanonicalQuote } from "@/lib/quoteSession";
+import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate } from "@/lib/quoteGate";
 import { ar } from "@/lib/ar";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
@@ -371,7 +372,12 @@ function FollowedStockRow({
   const drawdownPct = screen.drawdownPct;
   const drawdownTitle =
     drawdownPct != null && drawdownPct > 0 ? `${ar.sessionDrawdown} -${drawdownPct.toFixed(2)}%` : null;
-  const quoteTitle = [quoteStamp(mapped?.asOf ?? report?.quoted_at), drawdownTitle, screen.lag ? ar.priorCloseUnsynced : null]
+  const quoteTitle = [
+    mapped?.feed ?? "TC",
+    quoteStamp(mapped?.asOf ?? report?.quoted_at),
+    drawdownTitle,
+    screen.lag ? ar.priorCloseUnsynced : null,
+  ]
     .filter(Boolean)
     .join(" · ") || undefined;
   const quoteGate = symbolQuoteGate({
@@ -509,10 +515,20 @@ function FollowedStockRow({
       <td className={`${NUM} font-mono font-semibold text-zinc-300`}>
         <span dir="ltr">{company.symbol}</span>
       </td>
-      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
+      <td
+        className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}
+        title={quoteTitle}
+        data-quote-source={mapped?.feed ?? "TC"}
+        data-quote-asof={mapped?.asOf ?? ""}
+      >
         <span dir="ltr">{pricePending ? dash : money(openPrice)}</span>
       </td>
-      <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(priceTone)}`} title={quoteTitle}>
+      <td
+        className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(priceTone)}`}
+        title={quoteTitle}
+        data-quote-source={mapped?.feed ?? "TC"}
+        data-quote-asof={mapped?.asOf ?? ""}
+      >
         <PriceZoneHint reading={pricePending ? readPriceZone(null, []) : zone} override={criticalAlert}>
           <span dir="ltr" data-followed-price={currentPrice ?? ""}>{pricePending ? dash : money(currentPrice)}</span>
         </PriceZoneHint>
@@ -538,13 +554,28 @@ function FollowedStockRow({
           />
         ) : null}
       </td>
-      <td className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(changeTone)}`} title={quoteTitle}>
+      <td
+        className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(changeTone)}`}
+        title={quoteTitle}
+        data-quote-source={mapped?.feed ?? "TC"}
+        data-quote-asof={mapped?.asOf ?? ""}
+      >
         <span dir="ltr">{pricePending ? dash : changePercent == null ? ar.missingFromSource : formatPercent(changePercent, 2)}</span>
       </td>
-      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
+      <td
+        className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}
+        title={quoteTitle}
+        data-quote-source={mapped?.feed ?? "TC"}
+        data-quote-asof={mapped?.asOf ?? ""}
+      >
         <span dir="ltr">{pricePending ? dash : money(highPrice)}</span>
       </td>
-      <td className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`} title={quoteTitle}>
+      <td
+        className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}
+        title={quoteTitle}
+        data-quote-source={mapped?.feed ?? "TC"}
+        data-quote-asof={mapped?.asOf ?? ""}
+      >
         <span dir="ltr">{pricePending ? dash : money(lowPrice)}</span>
       </td>
       <Cell>
@@ -671,6 +702,18 @@ export function FollowedStocksBoard({
   const grades = useClassificationGrades();
   const surges = useSessionSurges();
   const quoteSession = useQuoteSession();
+  useEffect(() => {
+    watchQuoteSymbols(companies.map((company) => company.symbol));
+  }, [companies]);
+  useEffect(() => {
+    const clearHolds = () => {
+      heldOpens.clear();
+      heldHighs.clear();
+      heldLows.clear();
+    };
+    window.addEventListener(SESSION_REFRESHED_EVENT, clearHolds);
+    return () => window.removeEventListener(SESSION_REFRESHED_EVENT, clearHolds);
+  }, []);
   useEffect(() => {
     const timer = window.setInterval(() => setSessionLive(isTasiLiveSession()), 15_000);
     return () => window.clearInterval(timer);
