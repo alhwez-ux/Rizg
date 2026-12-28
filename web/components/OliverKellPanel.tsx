@@ -128,7 +128,7 @@ export function OliverKellPanel({
           <table data-kell-table className="w-full max-w-full table-fixed border-collapse text-center">
             <thead>
               <tr>
-                {["الشركة", "السعر", "EMA", "الحالة", "دخول / وقف", "الأهداف (T1/T2)", "الحجم"].map((label) => (
+                {["الشركة", "السعر", "EMA", "الحالة", "الدخول", "الوقف", "الهدف", "R:R", "الحجم"].map((label) => (
                   <th key={label} className="whitespace-normal border border-zinc-600 px-0.5 py-1 text-[10px] font-bold leading-tight text-zinc-300 sm:text-[11px]">
                     {label}
                   </th>
@@ -238,32 +238,56 @@ function KellRow({
           ))
         )}
       </td>
-      <td className={NUM} dir="ltr">
-        {formatPrice(reading.entry)}
-        <span className="text-zinc-500"> / </span>
-        <span className="followed-down">{formatPrice(reading.stop)}</span>
+      <td className={NUM}>
+        <span dir="ltr" className="inline-block font-mono tabular-nums [unicode-bidi:isolate]">
+          {formatPrice(reading.entry)}
+        </span>
       </td>
-      <td className={NUM} dir="ltr" title={kellTargetsTooltip(targets, reading.resistance)}>
+      <td className={`${NUM} followed-down`}>
+        <span dir="ltr" className="inline-block font-mono tabular-nums [unicode-bidi:isolate]">
+          {formatPrice(reading.stop)}
+        </span>
+      </td>
+      <td className={NUM} title={kellTargetsTooltip(targets, reading.resistance)}>
         {targets ? (
-          <>
-            <p
-              className="font-mono text-[10px] tabular-nums text-emerald-200"
-              title={targets.t1Clamped || targets.t2Clamped ? KELL_CLAMP_NOTE : undefined}
-            >
+          <div
+            dir="rtl"
+            className="flex items-center justify-center gap-1 font-mono text-[10px] tabular-nums text-emerald-200"
+            title={targets.t1Clamped || targets.t2Clamped ? KELL_CLAMP_NOTE : undefined}
+          >
+            <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
               {formatPrice(targets.t1)}
               {targets.t1Clamped ? "*" : ""}
-              <span className="text-zinc-500"> / </span>
+            </span>
+            <span className="text-zinc-500" aria-hidden>
+              |
+            </span>
+            <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
               {formatPrice(targets.t2)}
               {targets.t2Clamped ? "*" : ""}
-            </p>
-            <p className="font-mono text-[9px] tabular-nums text-zinc-400">
-              {targets.rrComplete ? `R:R ${targets.rr1.toFixed(1)} / ${targets.rr2.toFixed(1)}` : KELL_RR_INCOMPLETE}
-            </p>
-          </>
+            </span>
+          </div>
         ) : (
           <p className="text-[10px] text-zinc-500" title={kellTargetsTooltip(null, reading.resistance)}>
-            — · {KELL_RR_INCOMPLETE}
+            —
           </p>
+        )}
+      </td>
+      <td className={NUM}>
+        {targets ? (
+          <div dir="rtl" className="flex items-center justify-center gap-1 font-mono text-[9px] tabular-nums text-zinc-300">
+            <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
+              {targets.rr1.toFixed(1)}
+            </span>
+            <span className="text-zinc-500" aria-hidden>
+              |
+            </span>
+            <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
+              {targets.rr2.toFixed(1)}
+            </span>
+          </div>
+        ) : (
+          <p className="text-[10px] text-zinc-500">{KELL_RR_INCOMPLETE}</p>
         )}
       </td>
       <td className={CELL}>

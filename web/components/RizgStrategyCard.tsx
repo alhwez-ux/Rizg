@@ -65,7 +65,40 @@ const COLUMNS: { id: StrategySortColumn; label: string }[] = [
   { id: "note", label: "الحالة" },
 ];
 
-const REFERENCE = `تأرجح 52 أسبوعاً ${RIZG_SWING_REFERENCE.low.toFixed(2)} → ${RIZG_SWING_REFERENCE.high.toFixed(2)} (+${RIZG_SWING_REFERENCE.movePct.toFixed(2)}%). تصحيح ${RIZG_SWING_REFERENCE.fib382.toFixed(2)} · ${RIZG_SWING_REFERENCE.fib500.toFixed(2)} · ${RIZG_SWING_REFERENCE.fib618.toFixed(2)}. امتداد ${RIZG_SWING_REFERENCE.ext1272.toFixed(2)} و ${RIZG_SWING_REFERENCE.ext1618.toFixed(2)}.`;
+function LtrNum({ value }: { value: string }) {
+  return (
+    <span dir="ltr" className="inline-block font-mono tabular-nums [unicode-bidi:isolate]">
+      {value}
+    </span>
+  );
+}
+
+function SwingReference() {
+  const swing = RIZG_SWING_REFERENCE;
+  return (
+    <p className="mx-auto mt-1 flex max-w-3xl flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-xs leading-relaxed text-zinc-400">
+      <span>تأرجح 52 أسبوعاً</span>
+      <span aria-hidden>|</span>
+      <span>المدى</span>
+      <LtrNum value={swing.low.toFixed(2)} />
+      <span aria-hidden>|</span>
+      <LtrNum value={swing.high.toFixed(2)} />
+      <LtrNum value={`+${swing.movePct.toFixed(2)}%`} />
+      <span aria-hidden>|</span>
+      <span>تصحيح</span>
+      <LtrNum value={`38.2% ${swing.fib382.toFixed(2)}`} />
+      <span aria-hidden>|</span>
+      <LtrNum value={`50% ${swing.fib500.toFixed(2)}`} />
+      <span aria-hidden>|</span>
+      <LtrNum value={`61.8% ${swing.fib618.toFixed(2)}`} />
+      <span aria-hidden>|</span>
+      <span>امتداد</span>
+      <LtrNum value={`127.2% ${swing.ext1272.toFixed(2)}`} />
+      <span aria-hidden>|</span>
+      <LtrNum value={`161.8% ${swing.ext1618.toFixed(2)}`} />
+    </p>
+  );
+}
 
 export function RizgStrategyCard({
   shariahFilter = "all",
@@ -279,7 +312,7 @@ export function RizgStrategyCard({
     >
       <div className="mb-4 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">استراتيجية رزق</h2>
-        <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{REFERENCE}</p>
+        <SwingReference />
         {snapshotAsOf ? (
           <p
             data-strategy-asof={snapshotAsOf}
@@ -546,29 +579,29 @@ function StrategyRowView({
           </p>
         ) : null}
       </td>
-      <td className={NUM} dir="ltr">
-        {row.symbol}
+      <td className={NUM}>
+        <LtrNum value={row.symbol} />
       </td>
-      <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`} dir="ltr">
-        {formatPrice(row.price)}
+      <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`}>
+        <LtrNum value={formatPrice(row.price)} />
       </td>
       <td className={CELL}>
         <span
           data-entry-price
           dir="ltr"
-          className={`inline-block max-w-full rounded border px-0.5 font-mono text-[9px] font-black tabular-nums leading-tight sm:text-xs ${entryPriceClass}`}
+          className={`inline-block max-w-full rounded border px-0.5 font-mono text-[9px] font-black tabular-nums leading-tight [unicode-bidi:isolate] sm:text-xs ${entryPriceClass}`}
         >
           {formatPrice(row.entry)}
         </span>
       </td>
-      <td className={`${NUM} followed-down`} dir="ltr">
-        {formatPrice(row.stop)}
+      <td className={`${NUM} followed-down`}>
+        <LtrNum value={formatPrice(row.stop)} />
       </td>
-      <td className={`${NUM} followed-up`} dir="ltr">
-        {formatPrice(row.target1)}
+      <td className={`${NUM} followed-up`}>
+        <LtrNum value={formatPrice(row.target1)} />
       </td>
-      <td className={`${NUM} followed-up`} dir="ltr">
-        {formatPrice(row.target2)}
+      <td className={`${NUM} followed-up`}>
+        <LtrNum value={formatPrice(row.target2)} />
       </td>
       <td className={CELL}>
         {status ? (

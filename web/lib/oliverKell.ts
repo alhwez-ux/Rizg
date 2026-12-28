@@ -341,11 +341,10 @@ export function kellTargetsTooltip(targets: KellTargets | null, resistance?: num
   if (!targets) return `${KELL_INVALID_TARGETS} · ${KELL_RR_INCOMPLETE}`;
   const notes = [
     `R ${targets.r.toFixed(2)}`,
-    `T1 ${targets.t1.toFixed(2)} (${targets.rrComplete ? `${targets.rr1.toFixed(1)}R` : KELL_RR_INCOMPLETE})${targets.t1Clamped ? " مقيّد بمقاومة" : ""}`,
-    `T2 ${targets.t2.toFixed(2)} (${targets.rrComplete ? `${targets.rr2.toFixed(1)}R` : KELL_RR_INCOMPLETE})${targets.t2Clamped ? " مقيّد بمقاومة" : ""}`,
+    `T1 ${targets.t1.toFixed(2)} (${targets.rr1.toFixed(1)}R)${targets.t1Clamped ? " مقيّد بمقاومة" : ""}`,
+    `T2 ${targets.t2.toFixed(2)} (${targets.rr2.toFixed(1)}R)${targets.t2Clamped ? " مقيّد بمقاومة" : ""}`,
   ];
   if (targets.t1Clamped || targets.t2Clamped) notes.push(KELL_CLAMP_NOTE);
-  if (!targets.rrComplete) notes.push(KELL_RR_INCOMPLETE);
   const level = targets.resistance ?? (resistance != null && resistance > 0 ? resistance : null);
   if (level != null) notes.push(`مقاومة قريبة ${level.toFixed(2)}`);
   return notes.join(" · ");
