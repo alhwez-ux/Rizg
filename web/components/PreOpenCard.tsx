@@ -3,6 +3,9 @@
 import { useMemo } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
+import { FlowSplitPanel } from "@/components/FlowSplitPanel";
+import { useFlowSplit } from "@/hooks/useFlowSplit";
+import type { FlowCandidate } from "@/lib/flowSplit";
 import { FinancialGradeBadge } from "@/components/GradeBadge";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { PathBadge } from "@/components/PathBadge";
@@ -169,6 +172,20 @@ export function PreOpenCard({
   const accumulation = visible.filter((row) => row.signal_kind === "accumulation");
   const distribution = visible.filter((row) => row.signal_kind === "distribution");
   const balanced = visible.filter((row) => row.signal_kind === "balanced");
+  const flowCandidates = useMemo<FlowCandidate[]>(
+    () =>
+      visible.map((row) => ({
+        symbol: row.symbol,
+        name: row.name,
+        buyShare: row.buy_share,
+        expectedOpen: row.expected_open,
+        prevClose: row.prev_close,
+        capturedBuy: row.signal_kind === "accumulation" || row.liquidity_state === "تجميع",
+        capturedSell: row.signal_kind === "distribution" || row.liquidity_state === "تصريف",
+      })),
+    [visible],
+  );
+  const flowSplit = useFlowSplit(flowCandidates, visible.length > 0, shariahFilter);
 
   return (
     <section className="rounded-2xl border border-amber-500/20 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
@@ -218,11 +235,20 @@ export function PreOpenCard({
           {visible.length === 0 ? (
             <p className="text-sm text-zinc-500">{ar.shariahFilterEmpty}</p>
           ) : (
+            <>
+            <div className="mb-5">
+              <FlowSplitPanel
+                reactive={flowSplit.reactive}
+                accumulation={flowSplit.accumulation}
+                outflow={flowSplit.outflow}
+                onOpenSymbol={onOpenSymbol}
+              />
+            </div>
             <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2 xl:grid-cols-3">
-              {accumulation.length > 0 ? (
+              {accumulation.filter((row) => !flowSplit.rows.some((item) => item.symbol === row.symbol)).length > 0 ? (
               <PreOpenBoard
                 title={postclose ? ar.postcloseStrong : ar.preopenAccumulation}
-                rows={accumulation}
+                rows={accumulation.filter((row) => !flowSplit.rows.some((item) => item.symbol === row.symbol))}
                 tone="border-emerald-500/30 bg-emerald-500/5"
                 onOpen={onOpenSymbol}
               />
@@ -246,6 +272,7 @@ export function PreOpenCard({
                 </div>
               ) : null}
             </div>
+            </>
           )}
         </>
       )}

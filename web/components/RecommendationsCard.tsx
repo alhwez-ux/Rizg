@@ -39,6 +39,9 @@ import { fallbackExitForQuote } from "@/lib/liquidityExitFallback";
 import { formatRecommendationCountdown, recommendationWindow } from "@/lib/tasiClock";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
+import { FlowSplitPanel } from "@/components/FlowSplitPanel";
+import { useFlowSplit } from "@/hooks/useFlowSplit";
+import type { FlowCandidate } from "@/lib/flowSplit";
 
 type FilterKind = "all" | RecommendationKind;
 type SortKey = "confidence" | "close" | "symbol";
@@ -296,9 +299,26 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       return true;
     });
   }, [outflowRows, priced, quoteSession]);
+  const flowCandidates = useMemo<FlowCandidate[]>(
+    () =>
+      priced.map((row) => ({
+        symbol: row.symbol,
+        name: row.name,
+        netFlow: row.net_flow ?? null,
+        rvol: row.volume_ratio,
+        capturedBuy: (row.net_flow ?? 0) >= 1_000_000,
+        capturedSell: (row.net_flow ?? 0) <= -1_000_000,
+      })),
+    [priced],
+  );
+  const flowSplit = useFlowSplit(flowCandidates, true, shariahFilter);
+  const accumulationKeys = useMemo(
+    () => new Set(flowSplit.accumulation.map((row) => row.symbol)),
+    [flowSplit.accumulation],
+  );
   const visible = useMemo(() => {
-    const filtered = (filter === "all" ? entryRows : entryRows.filter((row) => row.signal_kind === filter)).filter((row) =>
-      passesShariahFilter(row.symbol, shariahFilter),
+    const filtered = (filter === "all" ? entryRows : entryRows.filter((row) => row.signal_kind === filter)).filter(
+      (row) => passesShariahFilter(row.symbol, shariahFilter) && !accumulationKeys.has(row.symbol.trim().toUpperCase()),
     );
     const copy = [...filtered];
     copy.sort((left, right) => {
@@ -312,7 +332,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       return (left.confidence_score - right.confidence_score) * direction;
     });
     return copy;
-  }, [entryRows, filter, shariahFilter, sortDir, sortKey]);
+  }, [accumulationKeys, entryRows, filter, shariahFilter, sortDir, sortKey]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -414,6 +434,13 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       {late && visible.length > 0 ? (
         <p className="mb-3 text-center text-xs text-zinc-500">{ar.liveTicksUpdating}</p>
       ) : null}
+      <div className="mb-4">
+        <FlowSplitPanel
+          reactive={flowSplit.reactive}
+          accumulation={flowSplit.accumulation}
+          outflow={flowSplit.outflow}
+        />
+      </div>
       {loading && !loaded && visible.length === 0 ? (
         <DataSkeleton kind="table" rows={5} />
       ) : error && visible.length === 0 ? (

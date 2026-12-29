@@ -1,9 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
+import { FlowSplitPanel } from "@/components/FlowSplitPanel";
 import { OpeningBreakoutStrip } from "@/components/OpeningBreakoutStrip";
+import { useFlowSplit } from "@/hooks/useFlowSplit";
 import { ar } from "@/lib/ar";
+import type { FlowCandidate } from "@/lib/flowSplit";
 import { guidanceBadgeClass, type FollowedGuidance } from "@/lib/followedGuidance";
 import { discoverCompanyLabel, discoverFlowSize, orderDiscoverPinsByFlowSize, type DiscoverPin } from "@/lib/marketDiscover";
 import type { OpeningBreakoutResponse } from "@/lib/openingBreakout";
@@ -112,8 +115,26 @@ export function MarketDiscoverCard({
   openingError?: string | null;
   showOpening: boolean;
 }) {
-  const buyRows = visiblePins(buys, shariahFilter);
-  const sellRows = visiblePins(sells, shariahFilter);
+  const buyRows = useMemo(() => visiblePins(buys, shariahFilter), [buys, shariahFilter]);
+  const sellRows = useMemo(() => visiblePins(sells, shariahFilter), [sells, shariahFilter]);
+  const flowCandidates = useMemo<FlowCandidate[]>(
+    () => [
+      ...buyRows.map((row) => ({
+        symbol: row.symbol,
+        name: row.name,
+        inflow: row.strength,
+        capturedBuy: row.strength >= 1_000_000,
+      })),
+      ...sellRows.map((row) => ({
+        symbol: row.symbol,
+        name: row.name,
+        outflow: row.strength,
+        capturedSell: row.strength >= 1_000_000,
+      })),
+    ],
+    [buyRows, sellRows],
+  );
+  const flowSplit = useFlowSplit(flowCandidates, buyRows.length + sellRows.length > 0, shariahFilter);
   return (
     <section dir="rtl" className="mx-auto w-full min-w-0 max-w-3xl space-y-4 overflow-x-hidden text-center">
       <header className="min-w-0">
@@ -140,10 +161,8 @@ export function MarketDiscoverCard({
         </div>
         <p className="mx-auto mt-2 max-w-xl text-xs leading-6 text-zinc-400">{ar.discoverHint}</p>
       </header>
-      <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
-        <DiscoverList title={ar.discoverBuy} rows={buyRows} side="buy" />
-        <DiscoverList title={ar.discoverSell} rows={sellRows} side="sell" />
-      </div>
+      <FlowSplitPanel reactive={flowSplit.reactive} accumulation={flowSplit.accumulation} outflow={flowSplit.outflow} />
+      <DiscoverList title={ar.discoverSell} rows={sellRows} side="sell" />
       {showOpening ? (
         <OpeningBreakoutStrip payload={openingPayload} loading={openingLoading} error={openingError} shariahFilter={shariahFilter} />
       ) : null}
