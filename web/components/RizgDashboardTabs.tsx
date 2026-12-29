@@ -37,6 +37,7 @@ import { PaperPortfolioCard } from "@/components/PaperPortfolioCard";
 import { SmartAdvisorCard } from "@/components/SmartAdvisorCard";
 import { CorrectionRadarCard } from "@/components/CorrectionRadarCard";
 import { IntradayScalpCard } from "@/components/IntradayScalpCard";
+import { TradeBurstRadarCard } from "@/components/TradeBurstRadarCard";
 import { ReversalRadarCard } from "@/components/ReversalRadarCard";
 import { StructureRadarCard } from "@/components/StructureRadarCard";
 import { FastReboundCard } from "@/components/FastReboundCard";
@@ -93,6 +94,7 @@ type RailId =
   | "expertsGroup"
   | "myToolsGroup"
   | "momentumGroup"
+  | "tradeBurst"
   | "fastRebound"
   | "pullback"
   | "forecast"
@@ -183,6 +185,7 @@ const RAIL_GROUPS: Record<GroupId, { label: string; chips: { id: RailId; label: 
     label: "المضاربة والزخم",
     chips: [
       { id: "scalp", label: "أسهم المضاربة" },
+      { id: "tradeBurst", label: "انفجار الصفقات" },
       { id: "expectedRatios", label: "النسب المتوقعة" },
     ],
   },
@@ -217,6 +220,8 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
       return visible.expectedRatios;
     case "scalp":
       return visible.toolScalp;
+    case "tradeBurst":
+      return visible.toolTradeBurst;
     case "reversal":
       return visible.toolReversal;
     case "fvg":
@@ -284,6 +289,8 @@ function railLabel(id: RailId, recoLabel: string): string {
       return ar.railExpected;
     case "scalp":
       return ar.railScalp;
+    case "tradeBurst":
+      return ar.railTradeBurst;
     case "reversal":
       return ar.railReversal;
     case "fvg":
@@ -355,6 +362,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "pullback" || section === "dip") return "pullback";
   if (section === "forecast" || section === "indexForecast") return "forecast";
   if (section === "strategy") return "strategy";
+  if (section === "tradeBurst" || section === "burst") return "tradeBurst";
   if (section === "radar" || tab === "radar") return "radar";
   if (section === "flow") return "flow";
   if (tab === "daily") return "daily";
@@ -1165,6 +1173,11 @@ function DashboardShell() {
         {!watchOpen && focus === "scalp" && visible.toolScalp ? (
           <PanelBoundary>
             <IntradayScalpCard shariahFilter={shariahFilter} onOpenSymbol={openWatchedCompany} />
+          </PanelBoundary>
+        ) : null}
+        {!watchOpen && focus === "tradeBurst" && visible.toolTradeBurst ? (
+          <PanelBoundary>
+            <TradeBurstRadarCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
         ) : null}
         {!watchOpen && (focus === "reversal" || focus === "reboundGroup") && visible.toolReversal ? (

@@ -327,6 +327,18 @@ export const ar = {
   railRadar: "رادار الأسهم",
   railExpected: "النسب المتوقعة",
   railScalp: "أسهم المضاربة",
+  railTradeBurst: "انفجار الصفقات",
+  tradeBurstTitle: "رادار انفجار الصفقات والزخم",
+  tradeBurstHint:
+    "ماسح لحظي من السعر المعتمد: RVOL مقابل متوسط 10–20 جلسة، انفجار عدد الصفقات، أثر السيولة الذكية عند توفر الدلتا، وتأكيد السعر فوق الافتتاح/VWAP وفي الثلث الأعلى من المدى. الأسماء عند +9.5٪ فأكثر لا تُطارد.",
+  tradeBurstEmpty: "لا يوجد انفجار صفقات مؤهل على الشريط المعتمد الآن.",
+  tradeBurstLive: "البث المعتمد محدّث",
+  tradeBurstCached: "قراءة محفوظة من الشريط المعتمد",
+  tradeBurstRate: "صفقة/د",
+  tradeBurstAvg: "متوسط الصفقة",
+  tradeBurstBuy: "حصة الشراء",
+  tradeBurstClass: "التصنيف",
+  tradeBurstNote: "البيان",
   railReversal: "رادار الانعكاس",
   reversalTitle: "رادار الانعكاس",
   reversalHint:
