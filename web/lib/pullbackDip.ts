@@ -105,6 +105,31 @@ export function pullbackReadiness(row: Pick<PullbackRow, "lastPrice" | "entry" |
   return "waiting";
 }
 
+export interface SnatchQuoteState {
+  unsynced?: boolean;
+}
+
+function snatchLevelsValid(row: Pick<PullbackRow, "entry" | "stop" | "target1" | "target2">): boolean {
+  return (
+    row.entry > 0 &&
+    row.stop > 0 &&
+    row.target1 > 0 &&
+    row.target2 > 0 &&
+    row.stop < row.entry &&
+    row.entry < row.target1 &&
+    row.target1 < row.target2
+  );
+}
+
+/** Confirmed rebound at entry, with a valid stop/target ladder and a synchronized quote. */
+export function isSnatchQualified(row: PullbackRow, quote?: SnatchQuoteState | null): boolean {
+  if (quote?.unsynced) return false;
+  if (!Number.isFinite(row.lastPrice) || !(row.lastPrice > 0)) return false;
+  if (!snatchLevelsValid(row)) return false;
+  if (row.lastPrice <= row.stop) return false;
+  return pullbackReadiness(row) === "confirmed";
+}
+
 /** Replace the scanned quote with the shared session price. Entry, stop, and targets stay. */
 export function applyPullbackLivePrice(row: PullbackRow, quote: number | null | undefined): PullbackRow {
   if (quote == null || !Number.isFinite(quote) || quote <= 0 || quote === row.lastPrice) return row;

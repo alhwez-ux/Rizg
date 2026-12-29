@@ -6,14 +6,18 @@ import { entryPriceClass } from "@/components/EntryPriceMark";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
+import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { usePullbackDip } from "@/hooks/usePullbackDip";
+import { useStaleSnapshots } from "@/hooks/useStaleSnapshots";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { LossFlag } from "@/components/LossFlag";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
+import { liveStockQuote } from "@/lib/liveFeedQuote";
 import {
   applyPullbackLivePrice,
   holdPullbackLevels,
+  isSnatchQualified,
   pullbackPriceTone,
   pullbackReadiness,
   type PullbackLevelLock,
@@ -21,6 +25,7 @@ import {
   type PullbackRow,
 } from "@/lib/pullbackDip";
 import { nextPullbackSort, orderPullbackRows, pullbackKindLabel, type PullbackSort, type PullbackSortColumn } from "@/lib/pullbackTableSort";
+import { buildQuoteSession } from "@/lib/quoteSession";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
@@ -65,6 +70,8 @@ export function PullbackDipCard({
   const [locks, setLocks] = useState<ReadonlyMap<string, PullbackLevelLock>>(() => readPullbackLocks());
   const symbols = useMemo(() => (enabled ? rows.map((row) => row.symbol) : []), [enabled, rows]);
   const livePrices = useTapeLastPrices(symbols);
+  const stale = useStaleSnapshots();
+  const liveFeed = useLiveFeedQuotes();
   const priced = useMemo(
     () =>
       rows.map((row) => {
@@ -88,6 +95,14 @@ export function PullbackDipCard({
     writePullbackLocks(locks);
   }, [locks]);
   const tableRows = useMemo(() => orderPullbackRows(filtered, sort), [filtered, sort]);
+  const unsynced = useMemo(() => {
+    const session = buildQuoteSession(liveFeed);
+    const flags = new Map<string, boolean>();
+    for (const row of filtered) {
+      flags.set(row.symbol, pullbackQuoteUnsynced(row, stale, liveFeed, session.quoteMap.get(row.symbol)?.lag === true));
+    }
+    return flags;
+  }, [filtered, liveFeed, stale]);
 
   return (
     <section
@@ -98,6 +113,20 @@ export function PullbackDipCard({
         [data-pullback-table] { width: 100%; max-width: 100%; table-layout: fixed; }
         [data-pullback-table] th, [data-pullback-table] td { max-width: 0; overflow: hidden; text-align: center; vertical-align: middle; }
         [data-pullback-table] th button { white-space: normal; }
+        [data-pullback-table] td[data-snatch-qualified="true"] {
+          background: rgba(250, 204, 21, 0.22);
+          color: #fde047;
+          border-color: rgba(250, 204, 21, 0.75);
+          box-shadow: inset -3px 0 0 #facc15;
+        }
+        [data-pullback-table] td[data-snatch-qualified="true"] button { color: #fde047; }
+        [data-theme="light"] [data-pullback-table] td[data-snatch-qualified="true"] {
+          background: rgba(250, 204, 21, 0.38);
+          color: #854d0e;
+          border-color: #ca8a04;
+          box-shadow: inset -3px 0 0 #a16207;
+        }
+        [data-theme="light"] [data-pullback-table] td[data-snatch-qualified="true"] button { color: #854d0e; }
       `}</style>
       <div className="mb-4 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{ar.pullbackTitle}</h2>
@@ -152,7 +181,12 @@ export function PullbackDipCard({
             </thead>
             <tbody>
               {tableRows.map((row) => (
-                <PullbackRowView key={row.symbol} row={row} onOpen={onOpenSymbol} />
+                <PullbackRowView
+                  key={row.symbol}
+                  row={row}
+                  unsynced={unsynced.get(row.symbol) === true}
+                  onOpen={onOpenSymbol}
+                />
               ))}
             </tbody>
           </table>
@@ -176,24 +210,31 @@ function Readiness({ row }: { row: PullbackRow }) {
 
 function PullbackRowView({
   row,
+  unsynced,
   onOpen,
 }: {
   row: PullbackRow;
+  unsynced: boolean;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const tone = pullbackPriceTone(row);
+  const qualified = isSnatchQualified(row, { unsynced });
   const name = shortCompanyName(row.name) || row.name;
+  const companyTitle = qualified ? `${row.name} · ${ar.pullbackQualified}` : row.name;
   return (
     <tr data-pullback-row={row.symbol} className="bg-zinc-950/40">
-      <td className={CELL}>
+      <td className={CELL} data-snatch-qualified={qualified ? "true" : "false"}>
         <button
           type="button"
-          title={row.name}
+          title={companyTitle}
           onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
           className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
         >
           {name}
           <LossFlag symbol={row.symbol} />
+          {qualified ? (
+            <span className="mt-0.5 block text-[8px] font-bold leading-none sm:text-[9px]">{ar.pullbackQualified}</span>
+          ) : null}
         </button>
       </td>
       <td className={NUM} dir="ltr">
@@ -231,6 +272,20 @@ function PullbackRowView({
       </td>
     </tr>
   );
+}
+
+function pullbackQuoteUnsynced(
+  row: PullbackRow,
+  stale: ReadonlyMap<string, string>,
+  feed: ReturnType<typeof useLiveFeedQuotes>,
+  lag: boolean,
+): boolean {
+  if (!Number.isFinite(row.lastPrice) || !(row.lastPrice > 0)) return true;
+  if (lag) return true;
+  const live = liveStockQuote(feed.stocks, row.symbol);
+  if (stale.has(row.symbol) && !live) return true;
+  if (live && live.price > 0 && Math.abs(live.price - row.lastPrice) >= 0.015) return true;
+  return false;
 }
 
 const LOCK_KEY = "rizg-pullback-entry-locks";

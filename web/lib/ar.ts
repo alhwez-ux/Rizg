@@ -432,6 +432,7 @@ export const ar = {
   pullbackReadyNow: "تأكيد الارتداد عند الدخول",
   pullbackReadyWait: "بانتظار بلوغ الدخول",
   pullbackReadyTarget: "بلغ هدف البيع",
+  pullbackQualified: "مؤهل للاقتناص",
   railFastRebound: "الارتداد السريع بعد التصحيح",
   fastReboundTitle: "الارتداد السريع بعد التصحيح",
   fastReboundHint:
