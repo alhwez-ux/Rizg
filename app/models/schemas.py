@@ -327,6 +327,7 @@ class DividendsResponse(BaseModel):
     success: bool = True
     count: int = 0
     as_of: str
+    updated_at: str = ""
     timezone: str = "Asia/Riyadh"
     hint: str = "تُحذف الشركة تلقائياً بعد مرور تاريخ الأحقية"
     data: list[DividendRow] = Field(default_factory=list)

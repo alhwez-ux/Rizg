@@ -50,19 +50,20 @@ async def get_active_dividends(
     request: Request,
     pure_only: bool = Query(default=False, description="الأسهم النقية فقط"),
 ) -> DividendsResponse:
-    """Upcoming TASI cash dividends. Eligibility date < today is dropped."""
+    """TASI cash dividends from the structured snapshot. Upcoming rows stay first."""
 
     del request
-    from app.services.dividends import active_dividends
+    from app.services.dividends import calendar_dividends, dividend_book_updated_at
 
     today = now_riyadh().date()
-    rows = active_dividends(today=today, pure_only=pure_only)
+    rows = calendar_dividends(today=today, pure_only=pure_only)
     return DividendsResponse(
         success=True,
         count=len(rows),
         as_of=today.isoformat(),
+        updated_at=dividend_book_updated_at(),
         timezone="Asia/Riyadh",
-        hint="تُحذف الشركة تلقائياً بعد مرور تاريخ الأحقية (توقيت الرياض، الأحد–الخميس)",
+        hint="الأحقية اليوم أو لاحقاً أولاً بتوقيت الرياض. الصفوف المنتهية في الأرشيف.",
         data=rows,
     )
 

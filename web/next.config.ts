@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@prisma/client", "prisma"],
   outputFileTracingIncludes: {
     "/api/radar/stocks": ["./prisma/dev.db"],
+    "/api/market/dividends": ["./data/dividends/snapshot.json"],
   },
   async headers() {
     const noStore = [

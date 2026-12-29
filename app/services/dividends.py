@@ -1,4 +1,4 @@
-"""TASI cash-dividend calendar. Only names still eligible today stay on the tape."""
+"""TASI cash-dividend calendar from the structured snapshot book."""
 
 from __future__ import annotations
 
@@ -9,28 +9,12 @@ from typing import Any
 
 from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import classified_status, company_name_for, is_debt_instrument, is_prohibited, sector_for, shariah_label
-from app.services.tasi_clock import TASI_TZ, add_tasi_calendar_days, now_riyadh
+from app.services.tasi_clock import TASI_TZ, now_riyadh
 
-_DATA_PATH = Path("data/tasi_dividends.json")
-_BUNDLED_PATH = Path(__file__).resolve().parents[1] / "data" / "tasi_dividends.json"
-
-# Offsets from the Riyadh session date so the sample book always has live + expired rows.
-_SAMPLE: tuple[dict[str, Any], ...] = (
-    {"symbol": "2222", "cash_dividend": 0.438, "eligibility_offset": 9, "payment_offset": 23},
-    {"symbol": "1120", "cash_dividend": 1.25, "eligibility_offset": 4, "payment_offset": 18},
-    {"symbol": "1150", "cash_dividend": 0.55, "eligibility_offset": 14, "payment_offset": 30},
-    {"symbol": "7010", "cash_dividend": 0.40, "eligibility_offset": 2, "payment_offset": 16},
-    {"symbol": "4190", "cash_dividend": 1.80, "eligibility_offset": 21, "payment_offset": 40},
-    {"symbol": "2280", "cash_dividend": 0.50, "eligibility_offset": 7, "payment_offset": 22},
-    {"symbol": "2020", "cash_dividend": 2.00, "eligibility_offset": 11, "payment_offset": 27},
-    {"symbol": "4030", "cash_dividend": 0.75, "eligibility_offset": 16, "payment_offset": 32},
-    {"symbol": "1140", "cash_dividend": 0.80, "eligibility_offset": 6, "payment_offset": 20},
-    {"symbol": "8230", "cash_dividend": 0.35, "eligibility_offset": 19, "payment_offset": 35},
-    {"symbol": "2010", "cash_dividend": 1.10, "eligibility_offset": -2, "payment_offset": 12},
-    {"symbol": "1180", "cash_dividend": 0.90, "eligibility_offset": 8, "payment_offset": 24},
-    {"symbol": "1010", "cash_dividend": 0.70, "eligibility_offset": 5, "payment_offset": 19},
-    {"symbol": "5110", "cash_dividend": 0.70, "eligibility_offset": -10, "payment_offset": -1},
-)
+_DATA_PATH = Path("data/dividends/snapshot.json")
+_LEGACY_PATH = Path("data/tasi_dividends.json")
+_BUNDLED_PATH = Path(__file__).resolve().parents[1] / "data" / "dividends" / "snapshot.json"
+_UPDATED_AT = ""
 
 
 def eligibility_has_passed(eligibility: date, today: date) -> bool:
@@ -39,21 +23,43 @@ def eligibility_has_passed(eligibility: date, today: date) -> bool:
     return today > eligibility
 
 
+def dividend_book_updated_at() -> str:
+    load_dividend_book()
+    return _UPDATED_AT
+
+
 def active_dividends(*, today: date | None = None, pure_only: bool = False) -> list[dict[str, Any]]:
     """Return TASI names whose eligibility date is still today or later."""
 
     cutoff = today or now_riyadh().date()
-    rows = _active_from_book(load_dividend_book(as_of=cutoff), cutoff, pure_only=pure_only)
-    if rows:
-        return rows
-    return _active_from_book([_materialize(item, cutoff) for item in _SAMPLE], cutoff, pure_only=pure_only)
+    return _rows_from_book(load_dividend_book(as_of=cutoff), cutoff, pure_only=pure_only, include_expired=False)
 
 
-def _active_from_book(
+def calendar_dividends(*, today: date | None = None, pure_only: bool = False) -> list[dict[str, Any]]:
+    """Return snapshot rows, upcoming first, with expired eligibility kept for the archive."""
+
+    cutoff = today or now_riyadh().date()
+    return _rows_from_book(load_dividend_book(as_of=cutoff), cutoff, pure_only=pure_only, include_expired=True)
+
+
+def load_dividend_book(*, as_of: date | None = None) -> list[dict[str, Any]]:
+    del as_of
+    global _UPDATED_AT
+    loaded, updated_at = _read_snapshot(_DATA_PATH)
+    if not loaded:
+        loaded, updated_at = _read_snapshot(_BUNDLED_PATH)
+    if not loaded:
+        loaded, updated_at = _read_snapshot(_LEGACY_PATH)
+    _UPDATED_AT = updated_at
+    return loaded
+
+
+def _rows_from_book(
     book: list[dict[str, Any]],
     cutoff: date,
     *,
     pure_only: bool,
+    include_expired: bool,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for item in book:
@@ -61,7 +67,8 @@ def _active_from_book(
         eligibility = _as_date(item.get("eligibility_date") or item.get("eligibilityDate"))
         if not ticker or not is_tasi_main_symbol(ticker) or eligibility is None:
             continue
-        if eligibility_has_passed(eligibility, cutoff):
+        expired = eligibility_has_passed(eligibility, cutoff)
+        if expired and not include_expired:
             continue
         if is_prohibited(ticker) or is_debt_instrument(ticker, str(item.get("name") or "")):
             continue
@@ -83,58 +90,31 @@ def _active_from_book(
                 "shariah_status": status,
                 "shariah_label": shariah_label(ticker) or item.get("shariah_label") or "",
                 "days_to_eligibility": (eligibility - cutoff).days,
+                "expired": expired,
             }
         )
-    rows.sort(key=lambda row: (str(row["eligibility_date"]), str(row["symbol"])))
-    return rows
+    upcoming = [row for row in rows if not row["expired"]]
+    expired = [row for row in rows if row["expired"]]
+    upcoming.sort(key=lambda row: (str(row["eligibility_date"]), str(row["symbol"])))
+    expired.sort(key=lambda row: (str(row["eligibility_date"]), str(row["symbol"])), reverse=True)
+    return upcoming + expired
 
 
-def load_dividend_book(*, as_of: date | None = None) -> list[dict[str, Any]]:
-    cutoff = as_of or now_riyadh().date()
-    loaded = _read_json(_DATA_PATH) or _read_json(_BUNDLED_PATH)
-    rows = list(loaded or [])
-    active = 0
-    for item in rows:
-        eligibility = _as_date(item.get("eligibility_date") or item.get("eligibilityDate"))
-        if eligibility is not None and not eligibility_has_passed(eligibility, cutoff):
-            active += 1
-    if active < 6:
-        present = {str(item.get("symbol") or "").strip().upper() for item in rows}
-        for item in _SAMPLE:
-            ticker = str(item.get("symbol") or "").strip().upper()
-            if ticker and ticker not in present:
-                rows.append(_materialize(item, cutoff))
-                present.add(ticker)
-    return rows or [_materialize(item, cutoff) for item in _SAMPLE]
-
-
-def _materialize(item: dict[str, Any], as_of: date) -> dict[str, Any]:
-    ticker = str(item.get("symbol") or "").strip().upper()
-    elig = add_tasi_calendar_days(as_of, int(item.get("eligibility_offset") or 0))
-    pay = add_tasi_calendar_days(as_of, int(item.get("payment_offset") or 0))
-    if pay < elig:
-        pay = add_tasi_calendar_days(elig, 10)
-    return {
-        "symbol": ticker,
-        "name": company_name_for(ticker) or ticker,
-        "sector": sector_for(ticker),
-        "cash_dividend": float(item.get("cash_dividend") or 0),
-        "eligibility_date": elig.isoformat(),
-        "payment_date": pay.isoformat(),
-    }
-
-
-def _read_json(path: Path) -> list[dict[str, Any]] | None:
+def _read_snapshot(path: Path) -> tuple[list[dict[str, Any]], str]:
     if not path.exists():
-        return None
+        return [], ""
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return None
-    rows = payload.get("dividends", payload) if isinstance(payload, dict) else payload
+        return [], ""
+    updated_at = ""
+    rows: Any = payload
+    if isinstance(payload, dict):
+        updated_at = str(payload.get("updated_at") or "")
+        rows = payload.get("dividends", payload.get("data", []))
     if not isinstance(rows, list):
-        return None
-    return [row for row in rows if isinstance(row, dict)]
+        return [], updated_at
+    return [row for row in rows if isinstance(row, dict)], updated_at
 
 
 def _as_date(value: Any) -> date | None:
