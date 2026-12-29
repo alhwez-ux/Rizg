@@ -8,6 +8,7 @@ import {
 } from "@/lib/quoteSession";
 import { isBlockedSymbol, isDebtInstrument, isExchangeFund, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { isFundName } from "@/lib/purification";
+import { activeSessionDate } from "@/lib/liquidityGuard";
 
 export const FLOW_INFLOW_MIN = 1_000_000;
 export const FLOW_RVOL_MIN = 1.5;
@@ -33,6 +34,9 @@ export interface TapeFlow {
   symbol: string;
   lastPrice: number | null;
   netFlow: number | null;
+  quoteMode: string | null;
+  sessionDate: string | null;
+  staleTape: boolean;
 }
 
 export interface FlowSplitRow {
@@ -66,6 +70,24 @@ function pricesDisagree(left: number, right: number): boolean {
   return gap >= 0.015 || gap / Math.max(left, right) >= 0.004;
 }
 
+function tapeSessionDate(row: Record<string, unknown>): string | null {
+  const raw = String(row.session_date ?? row.read_date ?? row.sessionDate ?? "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
+}
+
+function tapeIsStale(quoteMode: string | null, sessionDate: string | null, now: Date = new Date()): boolean {
+  if (quoteMode === "last_close") return true;
+  const active = activeSessionDate(now);
+  return Boolean(sessionDate && sessionDate < active);
+}
+
+function tapeSameSession(tape: TapeFlow | undefined, quote: CanonicalQuote | null | undefined): boolean {
+  if (!tape || tape.staleTape) return false;
+  if (tape.sessionDate && quote?.sessionDate && tape.sessionDate !== quote.sessionDate) return false;
+  if (quote?.sessionDate && tape.sessionDate && tape.sessionDate < quote.sessionDate) return false;
+  return true;
+}
+
 export function allowedFlowSymbol(symbol: string, name: string, filter: ShariahFilter): boolean {
   const ticker = symbol.trim().toUpperCase();
   if (!/^[1-8]\d{3}$/.test(ticker)) return false;
@@ -84,10 +106,15 @@ export function parseTapeFlow(payload: unknown): Map<string, TapeFlow> {
     const row = item as Record<string, unknown>;
     const symbol = String(row.symbol ?? "").trim().toUpperCase();
     if (!/^\d{4}$/.test(symbol)) continue;
+    const quoteMode = String(row.quote_mode ?? "").trim() || null;
+    const sessionDate = tapeSessionDate(row);
     map.set(symbol, {
       symbol,
       lastPrice: positive(row.last_price ?? row.price),
       netFlow: finite(row.net_flow),
+      quoteMode,
+      sessionDate,
+      staleTape: tapeIsStale(quoteMode, sessionDate),
     });
   }
   return map;
@@ -148,8 +175,9 @@ export function classifyFlowSplit(
   const high = ready && quote ? quote.high : null;
   const changePct = fields.changePct;
   const tapePrice = tape?.lastPrice ?? null;
-  const unsynced = Boolean(fields.price != null && tapePrice != null && pricesDisagree(fields.price, tapePrice));
-  const netFlow = !unsynced && tape?.netFlow != null ? tape.netFlow : candidate.netFlow ?? null;
+  const sameSessionTape = tapeSameSession(tape, ready ? quote : null);
+  const unsynced = Boolean(sameSessionTape && fields.price != null && tapePrice != null && pricesDisagree(fields.price, tapePrice));
+  const netFlow = sameSessionTape && !unsynced && tape?.netFlow != null ? tape.netFlow : candidate.netFlow ?? null;
   const rvol = candidate.rvol ?? null;
   const flippedOut = wasReactive && outflowNow(candidate, netFlow);
   const inflow = elevatedInflow(candidate, netFlow);

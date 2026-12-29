@@ -300,7 +300,25 @@ function positivePrice(value: number | null | undefined): number | null {
 }
 
 function sessionDateOf(asOf: string | null, now: Date): string {
-  return riyadhDateOf(asOf) ?? activeSessionDate(now);
+  const active = activeSessionDate(now);
+  const stamped = riyadhDateOf(asOf);
+  if (stamped && stamped > active) return stamped;
+  return active;
+}
+
+/** Footer/session label: newest verified quote day, never a lagging receivedAt or prior close. */
+export function verifiedSessionDate(store: Pick<QuoteSessionStore, "quoteMap" | "asOf" | "sessionDate" | "live">, now: Date = new Date()): string {
+  const active = activeSessionDate(now);
+  let newest = "";
+  for (const quote of store.quoteMap.values()) {
+    if (quote.lag || !(quote.price > 0) || !quote.sessionDate) continue;
+    if (quote.sessionDate > newest) newest = quote.sessionDate;
+  }
+  const feedDay = riyadhDateOf(store.asOf);
+  if (newest >= active) return newest;
+  if (store.live && feedDay && feedDay >= active) return feedDay;
+  if (store.sessionDate >= active) return store.sessionDate;
+  return active;
 }
 
 function ageTag(ageMs: number | null): string | null {
@@ -454,11 +472,12 @@ export function buildQuoteSession(feed: LiveFeedClientSnapshot | null | undefine
   }
   const source: QuoteSessionSource = live ? "live" : sourceState === "cached_closed" ? "cached_closed" : "awaiting_first_ingest";
   const tasiPrice = positivePrice(snapshot.tasi?.price) ?? null;
+  const resolvedDate = verifiedSessionDate({ quoteMap, asOf, sessionDate, live }, now);
   return {
     quoteMap,
     asOf,
     source,
-    sessionDate,
+    sessionDate: resolvedDate,
     live,
     sourceState,
     tasiPrice,

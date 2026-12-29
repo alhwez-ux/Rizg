@@ -815,6 +815,7 @@ export const ar = {
   apiStatusChecking: "جارٍ فحص الاتصال",
   lastUpdate: "آخر تحديث",
   lastUpdateWaiting: "آخر تحديث: بانتظار أول قراءة",
+  tapeLate: "شريط متأخر",
   missingFromSource: "غير متوفر من المصدر",
   sessionDrawdown: "من قمة الجلسة",
   priorCloseUnsynced: "إغلاق سابق / غير متزامن",

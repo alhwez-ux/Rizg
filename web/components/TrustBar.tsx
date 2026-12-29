@@ -3,10 +3,13 @@
 import { useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
-import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
+import { useQuoteSession } from "@/hooks/useQuoteSession";
 import { ar } from "@/lib/ar";
-import { formatSessionDay, freshestUpdate, LAST_UPDATE_SOURCE_LABEL } from "@/lib/lastUpdate";
+import { formatSessionDay } from "@/lib/lastUpdate";
+import { activeSessionDate, riyadhDateOf } from "@/lib/liquidityGuard";
+import { QUOTE_SOURCE_LABEL, verifiedSessionDate } from "@/lib/quoteSession";
 import { formatRelativeAgo } from "@/lib/relativeTime";
+import { sessionPollMs } from "@/lib/sessionPoll";
 import { fetchTickChartStatus, type TickChartStatus } from "@/lib/tickchartStatus";
 
 export function TrustBar() {
@@ -18,9 +21,19 @@ export function TrustBar() {
   );
 }
 
+function tapeBehind(status: TickChartStatus | null, sessionDate: string): boolean {
+  if (!status) return false;
+  const historyDay = status.history_day && /^\d{4}-\d{2}-\d{2}$/.test(status.history_day) ? status.history_day : null;
+  const syncDay = riyadhDateOf(status.last_sync_at);
+  if (status.quote_mode === "last_close" && sessionDate >= activeSessionDate()) return true;
+  if (historyDay && historyDay < sessionDate) return true;
+  if (syncDay && syncDay < sessionDate) return true;
+  return false;
+}
+
 function LiveDataStatus() {
   const { apiUp } = useConnectionGuard();
-  const feed = useLiveFeedQuotes();
+  const session = useQuoteSession();
   const [status, setStatus] = useState<TickChartStatus | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -37,27 +50,41 @@ function LiveDataStatus() {
       setStatus(next);
     };
     void load();
-    const timer = window.setInterval(() => {
-      void load();
-    }, 5_000);
+    let timer = 0;
+    const arm = () => {
+      timer = window.setTimeout(() => {
+        void load();
+        arm();
+      }, sessionPollMs(15_000));
+    };
+    arm();
     return () => {
       alive = false;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
   }, []);
 
   const tone = apiUp == null ? "checking" : apiUp ? "up" : "down";
   const dot = tone === "up" ? "var(--rizg-gain)" : tone === "down" ? "var(--rizg-loss)" : "#d4a017";
   const label = tone === "up" ? ar.apiStatusUp : tone === "down" ? ar.apiStatusDown : ar.apiStatusChecking;
-  const update = freshestUpdate(status, feed);
-  const sessionDay = formatSessionDay(update?.sessionDay);
+  const asOfMs = session.asOf ? Date.parse(session.asOf) : Number.NaN;
+  const sessionDate = verifiedSessionDate(session, new Date(now));
+  const sessionDay = formatSessionDay(sessionDate);
+  const sourceLabel = QUOTE_SOURCE_LABEL[session.source];
+  const fallback = session.fallbackTag ? ` · ${session.fallbackTag}` : "";
+  const lateTape = tapeBehind(status, sessionDate) ? ` · ${ar.tapeLate}` : "";
   const when =
-    update == null
+    !Number.isFinite(asOfMs)
       ? ar.lastUpdateWaiting
-      : `${ar.lastUpdate}: ${formatRelativeAgo(now - update.at)} · ${LAST_UPDATE_SOURCE_LABEL[update.source]}${sessionDay ? ` · جلسة ${sessionDay}` : ""}`;
+      : `${ar.lastUpdate}: ${formatRelativeAgo(now - asOfMs)} · ${sourceLabel}${sessionDay ? ` · جلسة ${sessionDay}` : ""}${fallback}${lateTape}`;
 
   return (
-    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px]">
+    <div
+      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px]"
+      data-quote-asof={session.asOf ?? ""}
+      data-quote-source={session.source}
+      data-quote-session={sessionDate}
+    >
       <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-200">
         <span className="h-2.5 w-2.5 rounded-full" style={{ background: dot }} aria-hidden="true" />
         <span className="sr-only">{ar.apiStatusLabel}</span>
