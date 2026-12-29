@@ -46,7 +46,7 @@ import {
 import type { LiveRadarReport } from "@/lib/liveRadar";
 import { fetchRankingMatrix } from "@/lib/rankingMatrix";
 import { classifyRankingRows, type FinancialGrade } from "@/lib/rankingGrade";
-import { ICHIMOKU_SOURCE_TICKCHART, useIchimokuFallback } from "@/hooks/useIchimokuFallback";
+import { ICHIMOKU_SOURCE_TICKCHART, ichimokuDashTitle, useIchimokuFallback } from "@/hooks/useIchimokuFallback";
 import { FOLLOWED_SOURCE, storeAnotherLot } from "@/lib/paperPortfolio";
 import { isTasiLiveSession } from "@/lib/tasiClock";
 
@@ -403,6 +403,13 @@ function FollowedStockRow({
   const ichimokuNote = serverIchimoku != null ? ICHIMOKU_SOURCE_TICKCHART : ichimokuFallback?.note;
   const ichimokuOnFallback = serverIchimoku == null && ichimokuFallback?.fallback === true;
   const ichimoku = useConfirmedReading(`cloud:${company.symbol}`, rawIchimoku);
+  const ichimokuDash = ichimokuDashTitle({
+    armed,
+    startDelay,
+    radarPending: pending || !armed,
+    serverTrend: report?.ichimoku_trend ?? null,
+    fallback: ichimokuFallback,
+  });
   const rawGuidance = report ? followedGuidance(report) : null;
   const guidance = useConfirmedReading(`guide:${company.symbol}`, rawGuidance);
   const stopped = currentPrice != null && report?.stop_loss != null && currentPrice <= report.stop_loss;
@@ -597,15 +604,27 @@ function FollowedStockRow({
       </td>
       <Cell>
         <span data-ichimoku-desktop>
-          {pending ? dash : <IchimokuMark trend={ichimoku === "up" || ichimoku === "down" || ichimoku === "range" ? ichimoku : null} note={ichimokuNote} fallback={ichimokuOnFallback} />}
+          {pending || !armed ? (
+            <span title={ichimokuDash} aria-label={ichimokuDash} className="cursor-help border-b border-dotted border-zinc-500 text-zinc-400">
+              {dash}
+            </span>
+          ) : (
+            <IchimokuMark
+              trend={ichimoku === "up" || ichimoku === "down" || ichimoku === "range" ? ichimoku : null}
+              note={ichimoku === "up" || ichimoku === "down" || ichimoku === "range" ? ichimokuNote : ichimokuDash}
+              fallback={ichimokuOnFallback}
+            />
+          )}
         </span>
       </Cell>
       <td data-trend-column className={CELL}>
-        <span data-trend-mobile title={pending ? undefined : ichimokuNote}>
-          {pending ? (
+        <span data-trend-mobile title={pending || !armed || (ichimoku !== "up" && ichimoku !== "down" && ichimoku !== "range") ? ichimokuDash : ichimokuNote}>
+          {pending || !armed ? (
             dash
           ) : ichimoku !== "up" && ichimoku !== "down" && ichimoku !== "range" ? (
-            <span>—</span>
+            <span title={ichimokuDash} aria-label={ichimokuDash} className="cursor-help border-b border-dotted border-zinc-500 text-zinc-400">
+              —
+            </span>
           ) : (
             <TrendArrow trend={ichimoku} />
           )}
