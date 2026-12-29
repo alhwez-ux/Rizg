@@ -25,7 +25,7 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { PanelBoundary } from "@/components/PanelBoundary";
 import { TrustBar } from "@/components/TrustBar";
 import { InstitutionalMatrix } from "@/components/InstitutionalMatrix";
-import { UnderWatchBanner, UnderWatchSection } from "@/components/UnderWatchSection";
+import { UnderWatchSection } from "@/components/UnderWatchSection";
 import { ShariahFilterBar } from "@/components/ShariahFilterBar";
 import { DividendsCalendarCard } from "@/components/DividendsCalendarCard";
 import { PreOpenCard } from "@/components/PreOpenCard";
@@ -86,6 +86,7 @@ type RailId =
   | "catalogue"
   | "advisor"
   | "radar"
+  | "underWatch"
   | "expectedRatios"
   | "scalp"
   | "reversal"
@@ -140,6 +141,7 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "followed", icon: "★" },
   { id: "advisor", icon: "✦" },
   { id: "radar", icon: "📡" },
+  { id: "underWatch", icon: "🚀" },
   { id: "momentumGroup", icon: "⚡" },
   { id: "reboundGroup", icon: "↺" },
   { id: "structure", icon: "◇" },
@@ -211,6 +213,8 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
     case "followed":
     case "radar":
       return visible.followedRadar;
+    case "underWatch":
+      return visible.underWatch;
     case "catalogue":
       return visible.toolCatalogue;
     case "advisor":
@@ -284,6 +288,8 @@ function railLabel(id: RailId, recoLabel: string): string {
       return ar.railAdvisor;
     case "radar":
       return ar.railRadar;
+    case "underWatch":
+      return ar.underWatchTitle;
     case "weeklyGift":
       return ar.weeklyGiftTitle;
     case "funds":
@@ -367,6 +373,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "strategy") return "strategy";
   if (section === "tradeBurst" || section === "burst") return "tradeBurst";
   if (section === "radar" || tab === "radar") return "radar";
+  if (section === "underWatch" || tab === "underWatch") return "underWatch";
   if (section === "flow") return "flow";
   if (tab === "daily") return "daily";
   if (tab === "opportunities") return "weeklyGift";
@@ -377,7 +384,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
 }
 
 function tabForFocus(focus: Focus): PrimaryTab {
-  if (focus === "home" || focus === "followed" || focus === "radar") return "home";
+  if (focus === "home" || focus === "followed" || focus === "radar" || focus === "underWatch") return "home";
   if (focus === "consensus") return "consensus";
   if (focus === "weeklyGift" || focus === "expectedRatios" || focus === "recommendations" || focus === "flow" || focus === "daily") {
     return "opportunities";
@@ -633,7 +640,7 @@ function DashboardShell() {
     heldWatchRef.current = next;
     return next.map((item) => item.row);
   }, [shariahFilter, shariahTick, underWatchRows, watchHoldTick]);
-  const [watchOpen, setWatchOpen] = useState(false);
+  const watchOpen = focus === "underWatch";
   const showExpectedRatios = visible.expectedRatios && focus === "expectedRatios" && !watchOpen;
   const showWeeklyGift = visible.weeklyGift && focus === "weeklyGift" && !watchOpen;
   const {
@@ -657,19 +664,16 @@ function DashboardShell() {
     preopenPayload?.scanned_at ?? "",
     shariahFilter,
   );
-  const [watchSnapshot, setWatchSnapshot] = useState<UnderWatchRow[]>([]);
-  const watchSymbols = useMemo(() => (watchOpen ? watchSnapshot.map((row) => row.symbol) : []), [watchOpen, watchSnapshot]);
+  const watchSymbols = useMemo(() => (watchOpen ? visibleWatchRows.map((row) => row.symbol) : []), [visibleWatchRows, watchOpen]);
   const watchPrices = useTapeLastPrices(watchSymbols);
   const watchRows = useMemo(
     () =>
-      watchSnapshot.map((row) => ({
+      visibleWatchRows.map((row) => ({
         ...row,
-        price: watchPrices.get(row.symbol.toUpperCase()) ?? null,
+        price: watchPrices.get(row.symbol.toUpperCase()) ?? row.price,
       })),
-    [watchPrices, watchSnapshot],
+    [visibleWatchRows, watchPrices],
   );
-  const place = `${activeTab}:${activeTool ?? ""}`;
-  const placeRef = useRef(place);
   const railGesture = useRef({ x: 0, y: 0, moved: false });
   const [railFolded, setRailFolded] = useState(false);
   const [navClock, setNavClock] = useState(() => Date.now());
@@ -718,18 +722,17 @@ function DashboardShell() {
   );
 
   const closeWatch = useCallback(() => {
-    setWatchOpen(false);
-    setWatchSnapshot([]);
-  }, []);
+    if (focus === "underWatch") {
+      replaceQuery({ tab: null, section: null, sector: null, symbol: null, name: null });
+    }
+  }, [focus, replaceQuery]);
 
   const goHome = useCallback(() => {
-    closeWatch();
     replaceQuery({ tab: null, section: null, sector: null, symbol: null, name: null });
-  }, [closeWatch, replaceQuery]);
+  }, [replaceQuery]);
 
   const selectRail = useCallback(
     (picked: RailId) => {
-      closeWatch();
       const id =
         picked !== "reboundGroup" && isGroupId(picked)
           ? RAIL_GROUPS[picked].chips.find((chip) => railShown(chip.id, visible))?.id ?? picked
@@ -754,13 +757,13 @@ function DashboardShell() {
         replaceQuery({ tab: "opportunities", section: "recommendations", sector: null, symbol: null, name: null });
         return;
       }
-      if (id === "followed" || id === "radar") {
+      if (id === "followed" || id === "radar" || id === "underWatch") {
         replaceQuery({ tab: null, section: id, sector: null, symbol: null, name: null });
         return;
       }
       replaceQuery({ tab: "tools", section: id, sector: null, symbol: null, name: null });
     },
-    [closeWatch, focus, replaceQuery, visible],
+    [focus, replaceQuery, visible],
   );
 
   const openOverviewSection = useCallback(
@@ -779,25 +782,12 @@ function DashboardShell() {
     ? RAIL_GROUPS[activeGroup].chips.filter((chip) => chip.id === "reboundGroup" || railShown(chip.id, visible))
     : [];
 
-  const revealWatch = useCallback(() => {
-    if (visibleWatchRows.length === 0) return;
-    setWatchSnapshot(visibleWatchRows);
-    setWatchOpen(true);
-  }, [visibleWatchRows]);
-
   useEffect(() => {
     const wait = nextDisplayWake(heldWatchRef.current, Date.now());
     if (wait == null) return;
     const timer = window.setTimeout(() => setWatchHoldTick((value) => value + 1), Math.max(wait, 0) + 30);
     return () => window.clearTimeout(timer);
   }, [visibleWatchRows]);
-
-  useEffect(() => {
-    if (placeRef.current === place) return;
-    placeRef.current = place;
-    setWatchOpen(false);
-    setWatchSnapshot([]);
-  }, [place]);
 
   useEffect(() => {
     if (!radarReady || !radarSymbol) return;
@@ -818,7 +808,6 @@ function DashboardShell() {
     (company: { symbol: string; name: string }) => {
       const identity = companyIdentity(company.symbol, company.name);
       if (!identity.symbol || isProhibitedStock(identity.symbol) || isDebtInstrument(identity.symbol, identity.name)) return;
-      closeWatch();
       addCompany(identity, { keepOrder: true });
       try {
         sessionStorage.setItem("rizg-radar-focus", identity.symbol);
@@ -828,7 +817,7 @@ function DashboardShell() {
       setRadarScroll((value) => value + 1);
       replaceQuery({ tab: null, section: "radar", symbol: identity.symbol, name: identity.name, sector: null });
     },
-    [addCompany, closeWatch, replaceQuery],
+    [addCompany, replaceQuery],
   );
 
   useEffect(() => {
@@ -892,7 +881,6 @@ function DashboardShell() {
       <TickChartSyncProvider
         showSearch={visible.search}
         onFollow={(company) => {
-          closeWatch();
           addCompany(company);
           if (focus === "followed") return;
           try {
@@ -1006,6 +994,11 @@ function DashboardShell() {
               >
                 <span aria-hidden="true" className="shrink-0 text-sm leading-none">{item.icon}</span>
                 <span className="whitespace-nowrap">{item.label}</span>
+                {item.id === "underWatch" && visibleWatchRows.length ? (
+                  <span className={`ms-auto rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${selected ? "bg-white/20 text-white" : "bg-amber-400/20 text-amber-50"}`}>
+                    {visibleWatchRows.length}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -1018,13 +1011,6 @@ function DashboardShell() {
         style={{ "--panel-order": Math.max(0, railItems.findIndex((item) => item.id === focus || item.id === activeGroup)) * 2 + 1 } as CSSProperties}
         className="w-full min-w-0 animate-fadeIn space-y-6"
       >
-        {visible.underWatch && visibleWatchRows.length ? (
-          <UnderWatchBanner count={visibleWatchRows.length} active={watchOpen} onOpen={revealWatch} />
-        ) : null}
-        {watchOpen && activeTab !== "home" ? (
-          <UnderWatchSection rows={watchRows} onClose={closeWatch} />
-        ) : null}
-
         {focus !== "home" ? <HomeBackButton onHome={goHome} /> : null}
 
         {!watchOpen && focus === "home" ? (
@@ -1269,9 +1255,11 @@ function DashboardShell() {
         {activeTab === "home" ? (
           <div className="space-y-6">
             {watchOpen ? (
-              <PanelBoundary>
-                <UnderWatchSection rows={watchRows} onClose={closeWatch} />
-              </PanelBoundary>
+              visible.underWatch ? (
+                <PanelBoundary>
+                  <UnderWatchSection rows={watchRows} onClose={closeWatch} />
+                </PanelBoundary>
+              ) : null
             ) : focus === "followed" ? (
               visible.followedRadar ? (
                 <FollowedStocksBoard
