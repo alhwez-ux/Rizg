@@ -3,11 +3,14 @@
 import { useMemo, useState } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { IctTimingPill } from "@/components/IctTimingPill";
 import { LossFlag } from "@/components/LossFlag";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
+import { useIctTiming } from "@/hooks/useIctTiming";
 import { useTradeBurstRadar } from "@/hooks/useTradeBurstRadar";
 import { ar } from "@/lib/ar";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
+import type { IctTimingResult } from "@/lib/ictTiming";
 import type { ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import {
@@ -45,6 +48,16 @@ export function TradeBurstRadarCard({
   const { rows, loading, error, live, asOf } = useTradeBurstRadar(enabled, shariahFilter);
   const [classSort, setClassSort] = useState<TradeBurstClassSort | null>(null);
   const ordered = useMemo(() => orderTradeBurstRows(rows, classSort), [classSort, rows]);
+  const ictHints = useMemo(() => {
+    const hints = new Map<string, { unsynced?: boolean; vwap?: number | null }>();
+    for (const row of rows) hints.set(row.symbol, { unsynced: row.unsynced, vwap: row.vwapProxy });
+    return hints;
+  }, [rows]);
+  const ictTiming = useIctTiming(
+    useMemo(() => rows.map((row) => row.symbol), [rows]),
+    enabled,
+    ictHints,
+  );
 
   return (
     <section
@@ -116,7 +129,7 @@ export function TradeBurstRadarCard({
             </thead>
             <tbody>
               {ordered.map((row) => (
-                <TradeBurstRowView key={row.symbol} row={row} onOpen={onOpenSymbol} />
+                <TradeBurstRowView key={row.symbol} row={row} timing={ictTiming.get(row.symbol)} onOpen={onOpenSymbol} />
               ))}
             </tbody>
           </table>
@@ -128,9 +141,11 @@ export function TradeBurstRadarCard({
 
 function TradeBurstRowView({
   row,
+  timing,
   onOpen,
 }: {
   row: TradeBurstRow;
+  timing: IctTimingResult | undefined;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const name = shortCompanyName(row.name) || row.name;
@@ -179,6 +194,10 @@ function TradeBurstRowView({
         <span className="whitespace-normal break-words text-[9px] leading-tight text-zinc-400 sm:text-[10px]">
           {row.unsynced ? "غير متزامن" : row.fallbacks[0] ?? "—"}
         </span>
+        <IctTimingPill
+          result={timing}
+          blocker={row.unsynced ? "غير متزامن" : row.klass === "distributive" ? "تحذير: انفجار تصريفي" : null}
+        />
       </td>
     </tr>
   );

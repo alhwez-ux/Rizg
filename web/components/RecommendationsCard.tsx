@@ -40,8 +40,11 @@ import { formatRecommendationCountdown, recommendationWindow } from "@/lib/tasiC
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { FlowSplitPanel } from "@/components/FlowSplitPanel";
+import { IctTimingPill } from "@/components/IctTimingPill";
 import { useFlowSplit } from "@/hooks/useFlowSplit";
+import { useIctTiming } from "@/hooks/useIctTiming";
 import type { FlowCandidate } from "@/lib/flowSplit";
+import type { IctTimingResult } from "@/lib/ictTiming";
 
 type FilterKind = "all" | RecommendationKind;
 type SortKey = "confidence" | "close" | "symbol";
@@ -333,6 +336,20 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
     });
     return copy;
   }, [accumulationKeys, entryRows, filter, shariahFilter, sortDir, sortKey]);
+  const ictHints = useMemo(() => {
+    const hints = new Map<string, { unsynced?: boolean; vwap?: number | null }>();
+    for (const row of visible) {
+      const key = row.symbol.trim().toUpperCase();
+      const fields = canonicalCloseFields(quoteSession.quoteMap.get(key));
+      hints.set(key, { unsynced: fields.unsynced || fields.outOfBand, vwap: row.session_vwap ?? null });
+    }
+    return hints;
+  }, [quoteSession, visible]);
+  const ictTiming = useIctTiming(
+    useMemo(() => visible.map((row) => row.symbol.trim().toUpperCase()), [visible]),
+    true,
+    ictHints,
+  );
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -448,7 +465,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       ) : visible.length === 0 ? (
         <p className="py-8 text-center text-sm text-zinc-500">{emptyLabel}</p>
       ) : !live ? (
-        <CloseBoards rows={visible} selected={selected?.symbol ?? null} onSelect={setSelected} />
+        <CloseBoards rows={visible} selected={selected?.symbol ?? null} onSelect={setSelected} timing={ictTiming} />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] border-collapse text-start">
@@ -509,6 +526,14 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
                           {ar.recoEntryMet}
                         </span>
                       ) : null}
+                      <IctTimingPill
+                        result={ictTiming.get(row.symbol.trim().toUpperCase())}
+                        blocker={
+                          canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced
+                            ? "غير متزامن"
+                            : null
+                        }
+                      />
                       <span className="ms-2 rounded-full border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-400">
                         {horizonLabel}
                       </span>
@@ -624,10 +649,12 @@ function CloseBoards({
   rows,
   selected,
   onSelect,
+  timing,
 }: {
   rows: MarketRecommendation[];
   selected: string | null;
   onSelect: (row: MarketRecommendation) => void;
+  timing: Map<string, IctTimingResult>;
 }) {
   const accumulation = rows.filter((row) => row.signal_type === "الأكثر تجميعاً" || row.signal_kind === "bounce");
   const liquidity = rows.filter((row) => !accumulation.includes(row));
@@ -643,8 +670,8 @@ function CloseBoards({
         [data-close-table] th, [data-close-table] td { max-width: 0; overflow: hidden; text-align: center; vertical-align: middle; }
         [data-close-table] th button { white-space: normal; }
       `}</style>
-      <CloseBoard title="الأكثر تجميعاً" rows={accumulation} selected={selected} onSelect={onSelect} />
-      <CloseBoard title="الأكثر سيولة عند الإغلاق" rows={liquidity} selected={selected} onSelect={onSelect} />
+      <CloseBoard title="الأكثر تجميعاً" rows={accumulation} selected={selected} onSelect={onSelect} timing={timing} />
+      <CloseBoard title="الأكثر سيولة عند الإغلاق" rows={liquidity} selected={selected} onSelect={onSelect} timing={timing} />
     </div>
   );
 }
@@ -654,11 +681,13 @@ function CloseBoard({
   rows,
   selected,
   onSelect,
+  timing,
 }: {
   title: string;
   rows: MarketRecommendation[];
   selected: string | null;
   onSelect: (row: MarketRecommendation) => void;
+  timing: Map<string, IctTimingResult>;
 }) {
   const [sort, setSort] = useState<CloseRecoSort | null>(null);
   const ordered = useMemo(() => orderCloseRecoRows(rows, sort), [rows, sort]);
@@ -706,7 +735,13 @@ function CloseBoard({
           </thead>
           <tbody>
             {ordered.map((row) => (
-              <CloseRecoRow key={row.symbol} row={row} selected={selected === row.symbol} onSelect={() => onSelect(row)} />
+              <CloseRecoRow
+                key={row.symbol}
+                row={row}
+                selected={selected === row.symbol}
+                timing={timing.get(row.symbol.trim().toUpperCase())}
+                onSelect={() => onSelect(row)}
+              />
             ))}
           </tbody>
         </table>
@@ -718,10 +753,12 @@ function CloseBoard({
 function CloseRecoRow({
   row,
   selected,
+  timing,
   onSelect,
 }: {
   row: MarketRecommendation;
   selected: boolean;
+  timing: IctTimingResult | undefined;
   onSelect: () => void;
 }) {
   const name = shortCompanyName(row.name) || row.name;
@@ -781,6 +818,7 @@ function CloseRecoRow({
           {row.signal_type}
         </p>
         <PathBadge price={row.last_price ?? row.close_price} vwap={row.session_vwap} change={row.change_percent} />
+        <IctTimingPill result={timing} />
       </td>
     </tr>
   );

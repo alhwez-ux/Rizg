@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { IctTimingPill } from "@/components/IctTimingPill";
 import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
+import { useIctTiming } from "@/hooks/useIctTiming";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { usePullbackDip } from "@/hooks/usePullbackDip";
 import { useStaleSnapshots } from "@/hooks/useStaleSnapshots";
@@ -26,6 +28,7 @@ import {
 } from "@/lib/pullbackDip";
 import { nextPullbackSort, orderPullbackRows, pullbackKindLabel, type PullbackSort, type PullbackSortColumn } from "@/lib/pullbackTableSort";
 import { buildQuoteSession } from "@/lib/quoteSession";
+import type { IctTimingResult } from "@/lib/ictTiming";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
@@ -103,6 +106,16 @@ export function PullbackDipCard({
     }
     return flags;
   }, [filtered, liveFeed, stale]);
+  const ictHints = useMemo(() => {
+    const hints = new Map<string, { unsynced?: boolean }>();
+    for (const row of filtered) hints.set(row.symbol, { unsynced: unsynced.get(row.symbol) === true });
+    return hints;
+  }, [filtered, unsynced]);
+  const ictTiming = useIctTiming(
+    useMemo(() => filtered.map((row) => row.symbol), [filtered]),
+    enabled,
+    ictHints,
+  );
 
   return (
     <section
@@ -185,6 +198,7 @@ export function PullbackDipCard({
                   key={row.symbol}
                   row={row}
                   unsynced={unsynced.get(row.symbol) === true}
+                  timing={ictTiming.get(row.symbol)}
                   onOpen={onOpenSymbol}
                 />
               ))}
@@ -211,10 +225,12 @@ function Readiness({ row }: { row: PullbackRow }) {
 function PullbackRowView({
   row,
   unsynced,
+  timing,
   onOpen,
 }: {
   row: PullbackRow;
   unsynced: boolean;
+  timing: IctTimingResult | undefined;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const tone = pullbackPriceTone(row);
@@ -269,6 +285,7 @@ function PullbackRowView({
       </td>
       <td className={CELL}>
         <Readiness row={row} />
+        <IctTimingPill result={timing} blocker={unsynced ? "غير متزامن" : null} />
       </td>
     </tr>
   );
