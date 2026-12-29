@@ -31,6 +31,31 @@ export const TRADE_BURST_LABEL: Record<TradeBurstClass, string> = {
   distributive: "تحذير: انفجار تصريفي",
 };
 
+/** Semantic rank: confirmed first when sorting descending. */
+export const TRADE_BURST_RANK: Record<TradeBurstClass, number> = {
+  confirmed: 0,
+  watch: 1,
+  distributive: 2,
+};
+
+export type TradeBurstClassSort = "desc" | "asc";
+
+export function nextTradeBurstClassSort(current: TradeBurstClassSort | null): TradeBurstClassSort {
+  return current === "desc" ? "asc" : "desc";
+}
+
+export function orderTradeBurstRows(rows: TradeBurstRow[], sort: TradeBurstClassSort | null): TradeBurstRow[] {
+  if (!sort) return rows;
+  return [...rows].sort((left, right) => {
+    const rank = TRADE_BURST_RANK[left.klass] - TRADE_BURST_RANK[right.klass];
+    if (rank !== 0) return sort === "desc" ? rank : -rank;
+    const leftRvol = left.rvol != null && Number.isFinite(left.rvol) ? left.rvol : Number.NEGATIVE_INFINITY;
+    const rightRvol = right.rvol != null && Number.isFinite(right.rvol) ? right.rvol : Number.NEGATIVE_INFINITY;
+    if (leftRvol !== rightRvol) return rightRvol - leftRvol;
+    return left.symbol.localeCompare(right.symbol, "en");
+  });
+}
+
 export interface TapeEnrichment {
   symbol: string;
   lastPrice: number | null;

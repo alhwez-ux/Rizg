@@ -1,5 +1,7 @@
 "use client";
 
+import { useMemo, useState } from "react";
+
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { LossFlag } from "@/components/LossFlag";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
@@ -8,7 +10,14 @@ import { ar } from "@/lib/ar";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
-import { TRADE_BURST_LABEL, type TradeBurstClass, type TradeBurstRow } from "@/lib/tradeBurstRadar";
+import {
+  nextTradeBurstClassSort,
+  orderTradeBurstRows,
+  TRADE_BURST_LABEL,
+  type TradeBurstClass,
+  type TradeBurstClassSort,
+  type TradeBurstRow,
+} from "@/lib/tradeBurstRadar";
 
 const CELL = "overflow-hidden border border-zinc-600 px-0.5 py-1 align-middle text-[10px] sm:px-1 sm:text-xs";
 const NUM = `${CELL} whitespace-nowrap font-mono tabular-nums`;
@@ -34,6 +43,8 @@ export function TradeBurstRadarCard({
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
   const { rows, loading, error, live, asOf } = useTradeBurstRadar(enabled, shariahFilter);
+  const [classSort, setClassSort] = useState<TradeBurstClassSort | null>(null);
+  const ordered = useMemo(() => orderTradeBurstRows(rows, classSort), [classSort, rows]);
 
   return (
     <section
@@ -83,12 +94,28 @@ export function TradeBurstRadarCard({
                 <th className="border border-zinc-600 px-0.5 py-1">{ar.tradeBurstRate}</th>
                 <th className="border border-zinc-600 px-0.5 py-1">{ar.tradeBurstAvg}</th>
                 <th className="border border-zinc-600 px-0.5 py-1">{ar.tradeBurstBuy}</th>
-                <th className="border border-zinc-600 px-0.5 py-1">{ar.tradeBurstClass}</th>
+                <th
+                  className="border border-zinc-600 px-0.5 py-1"
+                  aria-sort={classSort === "asc" ? "ascending" : classSort === "desc" ? "descending" : "none"}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setClassSort((current) => nextTradeBurstClassSort(current))}
+                    className={`mx-auto flex w-full min-w-0 max-w-full flex-col items-center justify-center whitespace-normal break-words text-[8px] font-bold leading-tight sm:text-[10px] ${
+                      classSort ? "text-sky-200" : "text-zinc-300"
+                    }`}
+                  >
+                    <span aria-hidden className="h-2 text-[8px] leading-none text-sky-300">
+                      {classSort === "asc" ? "▲" : classSort === "desc" ? "▼" : ""}
+                    </span>
+                    <span>{ar.tradeBurstClass}</span>
+                  </button>
+                </th>
                 <th className="border border-zinc-600 px-0.5 py-1">{ar.tradeBurstNote}</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {ordered.map((row) => (
                 <TradeBurstRowView key={row.symbol} row={row} onOpen={onOpenSymbol} />
               ))}
             </tbody>
