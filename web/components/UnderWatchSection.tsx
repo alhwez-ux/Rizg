@@ -61,36 +61,6 @@ export function UnderWatchSection({
   );
 }
 
-export function UnderWatchBanner({
-  count,
-  active = false,
-  onOpen,
-}: {
-  count: number;
-  active?: boolean;
-  onOpen?: () => void;
-}) {
-  if (count <= 0) return null;
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onOpen}
-      className={`flex w-full items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-[0_0_24px_rgba(245,158,11,0.12)] transition ${
-        active
-          ? "border-amber-200 bg-amber-400/25 text-amber-50"
-          : "border-amber-400/40 bg-amber-500/10 text-amber-100 hover:border-amber-300 hover:bg-amber-500/20"
-      }`}
-    >
-      <span className="inline-flex animate-rocketPulse text-lg" aria-hidden="true">
-        🚀
-      </span>
-      {ar.underWatchTitle}
-      <span className="rounded-full bg-amber-400/20 px-2 py-0.5 font-mono text-xs text-amber-50">{count}</span>
-    </button>
-  );
-}
-
 function UnderWatchCard({ row }: { row: UnderWatchRow }) {
   const title = displayCompanyTitle(row.symbol, row.name);
   const fields = canonicalCloseFields(useCanonicalQuote(row.symbol));
