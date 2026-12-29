@@ -68,6 +68,9 @@ import { SHARIAH_ASSIGNMENTS_EVENT, syncShariahAssignments } from "@/lib/shariah
 import { syncShariahOverrides } from "@/lib/shariahOverrides";
 import { CatalogueAddButton, CatalogueAddForm } from "@/components/CatalogueAddForm";
 import { FollowedStocksBoard } from "@/components/FollowedStocksBoard";
+import { HomeBackButton } from "@/components/HomeBackButton";
+import { SessionOverviewCard } from "@/components/SessionOverviewCard";
+import type { OverviewDeepLink } from "@/lib/sessionOverview";
 import { CATALOGUE_ADDITIONS_EVENT, catalogueNameLocked, prepareCatalogueAdditions, removeCatalogueAddition } from "@/lib/catalogueAdditions";
 import { catalogueCompanies, type CatalogueFilter } from "@/lib/stockCatalogue";
 import { useTasiTone } from "@/hooks/useTasiTone";
@@ -368,6 +371,8 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (tab === "daily") return "daily";
   if (tab === "opportunities") return "weeklyGift";
   if (tab === "tools") return "preopen";
+  if (tab === "home" || tab === "overview" || section === "overview" || section === "home") return "home";
+  if (!tab && !section) return "home";
   return "followed";
 }
 
@@ -555,16 +560,15 @@ function DashboardShell() {
     };
   }, []);
   const [digital, setDigital] = useState(false);
-  const onHome = focus === "home";
   const { rows: dividendRows, hint: dividendHint, asOf: dividendAsOf, error: dividendError, loading: dividendLoading } =
     useDividends(shariahFilter === "pure", focus === "dividends");
   const { payload: preopenPayload, loading: preopenLoading, error: preopenError } = usePreOpen(
-    onHome || focus === "preopen" || focus === "recommendations" || focus === "discover",
+    focus === "preopen" || focus === "recommendations" || focus === "discover",
   );
-  const { payload: fundsPayload, loading: fundsLoading, error: fundsError } = useSmartMoney(onHome || focus === "funds");
+  const { payload: fundsPayload, loading: fundsLoading, error: fundsError } = useSmartMoney(focus === "funds");
   const { payload: dailyPayload, loading: dailyLoading, error: dailyError } = useDailyOpportunities(
     shariahFilter === "pure",
-    onHome || focus === "daily" || focus === "advisor" || digital,
+    focus === "daily" || focus === "advisor" || digital,
   );
   const { payload: analystPayload, loading: analystLoading, error: analystError } = useAnalystConsensus(
     shariahFilter === "pure",
@@ -718,6 +722,11 @@ function DashboardShell() {
     setWatchSnapshot([]);
   }, []);
 
+  const goHome = useCallback(() => {
+    closeWatch();
+    replaceQuery({ tab: null, section: null, sector: null, symbol: null, name: null });
+  }, [closeWatch, replaceQuery]);
+
   const selectRail = useCallback(
     (picked: RailId) => {
       closeWatch();
@@ -752,6 +761,17 @@ function DashboardShell() {
       replaceQuery({ tab: "tools", section: id, sector: null, symbol: null, name: null });
     },
     [closeWatch, focus, replaceQuery, visible],
+  );
+
+  const openOverviewSection = useCallback(
+    (section: OverviewDeepLink) => {
+      if (section === "flow") {
+        replaceQuery({ tab: "opportunities", section: "flow", sector: null, symbol: null, name: null });
+        return;
+      }
+      selectRail(section);
+    },
+    [replaceQuery, selectRail],
   );
 
   const activeGroup = groupOf(focus);
@@ -1005,6 +1025,20 @@ function DashboardShell() {
           <UnderWatchSection rows={watchRows} onClose={closeWatch} />
         ) : null}
 
+        {focus !== "home" ? <HomeBackButton onHome={goHome} /> : null}
+
+        {!watchOpen && focus === "home" ? (
+          <PanelBoundary>
+            <SessionOverviewCard
+              enabled
+              shariahFilter={shariahFilter}
+              trackedSymbols={radarCards.map((item) => item.symbol)}
+              onOpenSymbol={openWatchedCompany}
+              onOpenSection={openOverviewSection}
+            />
+          </PanelBoundary>
+        ) : null}
+
         {!watchOpen && groupChips.length > 1 ? (
           <div role="tablist" aria-label={activeGroup ? RAIL_GROUPS[activeGroup].label : undefined} className="flex flex-wrap justify-center gap-2">
             {groupChips.map((chip) => (
@@ -1234,9 +1268,6 @@ function DashboardShell() {
 
         {activeTab === "home" ? (
           <div className="space-y-6">
-            {focus === "home" && (visible.heatmap || visible.followedRadar) ? (
-              <p className="text-center text-xs text-zinc-400">{ar.liveDashboardHint}</p>
-            ) : null}
             {watchOpen ? (
               <PanelBoundary>
                 <UnderWatchSection rows={watchRows} onClose={closeWatch} />
@@ -1262,7 +1293,7 @@ function DashboardShell() {
                   onRemove={removeRadarCompany}
                 />
               ) : null
-            ) : (
+            ) : focus === "home" ? null : (
               <>
                 {visible.matrix ? (
                   <PanelBoundary>

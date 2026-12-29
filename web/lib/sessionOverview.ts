@@ -1,0 +1,348 @@
+import { outsideDailyBand } from "@/lib/canonicalScreenQuote";
+import { ICT_TIMING_WAIT, type IctTimingResult } from "@/lib/ictTiming";
+import { isBlockedSymbol, isDebtInstrument, isExchangeFund, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { isFundName } from "@/lib/purification";
+import {
+  applyPullbackLivePrice,
+  isSnatchQualified,
+  pullbackReadiness,
+  type PullbackRow,
+} from "@/lib/pullbackDip";
+import { pullbackKindLabel } from "@/lib/pullbackTableSort";
+import { entryCloseConflict, type CanonicalQuote } from "@/lib/quoteSession";
+import type { FlowSplitRow } from "@/lib/flowSplit";
+import type { MarketRecommendation } from "@/lib/recommendations";
+import { TRADE_BURST_LABEL, type TradeBurstRow } from "@/lib/tradeBurstRadar";
+
+export const OVERVIEW_UNSYNCED = "غير متزامن";
+export const OVERVIEW_DISTRIBUTIVE = "تحذير: انفجار تصريفي";
+
+export type OverviewDeepLink = "tradeBurst" | "pullback" | "recommendations" | "reboundGroup" | "flow";
+
+export interface OverviewQuote {
+  price: number | null;
+  changePct: number | null;
+  unsynced: boolean;
+  outOfBand: boolean;
+}
+
+export interface OverviewReadyRow {
+  symbol: string;
+  name: string;
+  price: number | null;
+  changePct: number | null;
+  reason: string;
+  source: "tradeBurst" | "pullback" | "recommendation";
+  deepLink: OverviewDeepLink;
+  entry: number | null;
+  stop: number | null;
+  unsynced: boolean;
+  distributive: boolean;
+}
+
+export interface OverviewWatchRow {
+  symbol: string;
+  name: string;
+  price: number | null;
+  changePct: number | null;
+  reason: string;
+  trigger: number | null;
+  triggerLabel: string;
+  proximity: number;
+  deepLink: OverviewDeepLink;
+  unsynced: boolean;
+}
+
+export interface OverviewAlertRow {
+  symbol: string;
+  name: string;
+  price: number | null;
+  changePct: number | null;
+  reason: string;
+  netFlow: number | null;
+  tracked: boolean;
+  deepLink: OverviewDeepLink;
+}
+
+export function overviewSymbolAllowed(symbol: string, name: string, filter: ShariahFilter): boolean {
+  const ticker = symbol.trim().toUpperCase();
+  if (!/^[1-8]\d{3}$/.test(ticker)) return false;
+  if (isBlockedSymbol(ticker, null, name) || isDebtInstrument(ticker, name) || isExchangeFund(ticker, name) || isFundName(name)) {
+    return false;
+  }
+  return passesShariahFilter(ticker, filter);
+}
+
+export function overviewQuoteOf(quote: CanonicalQuote | null | undefined, fields: OverviewQuote): OverviewQuote {
+  if (!quote || fields.unsynced || fields.price == null) {
+    return { price: null, changePct: null, unsynced: true, outOfBand: false };
+  }
+  return {
+    price: fields.price,
+    changePct: fields.changePct,
+    unsynced: false,
+    outOfBand: fields.outOfBand || outsideDailyBand(fields.changePct, quote.symbol),
+  };
+}
+
+export function overviewHardBlocked(row: { unsynced?: boolean; distributive?: boolean; reason?: string }): boolean {
+  if (row.unsynced) return true;
+  if (row.distributive) return true;
+  const reason = row.reason ?? "";
+  return reason.includes(OVERVIEW_UNSYNCED) || reason.includes(OVERVIEW_DISTRIBUTIVE);
+}
+
+function finitePrice(value: string | number | null | undefined): number | null {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function proximityOf(price: number | null, trigger: number | null): number {
+  if (price == null || trigger == null || !(price > 0) || !(trigger > 0)) return Number.POSITIVE_INFINITY;
+  return Math.abs(trigger - price) / price;
+}
+
+function betterReady(current: OverviewReadyRow | undefined, next: OverviewReadyRow): OverviewReadyRow {
+  if (!current) return next;
+  const rank = { pullback: 0, tradeBurst: 1, recommendation: 2 };
+  if (rank[next.source] < rank[current.source]) return { ...next, reason: `${next.reason} · ${current.reason}` };
+  return { ...current, reason: current.reason.includes(next.reason) ? current.reason : `${current.reason} · ${next.reason}` };
+}
+
+export function collectReadyRows(input: {
+  bursts: readonly TradeBurstRow[];
+  pullbacks: readonly PullbackRow[];
+  recommendations: readonly MarketRecommendation[];
+  quotes: ReadonlyMap<string, OverviewQuote>;
+  accumulation: ReadonlySet<string>;
+  outflow: ReadonlySet<string>;
+  distributive: ReadonlySet<string>;
+  filter: ShariahFilter;
+}): OverviewReadyRow[] {
+  const bySymbol = new Map<string, OverviewReadyRow>();
+
+  for (const row of input.bursts) {
+    if (row.klass !== "confirmed") continue;
+    if (!overviewSymbolAllowed(row.symbol, row.name, input.filter)) continue;
+    const quote = input.quotes.get(row.symbol);
+    const next: OverviewReadyRow = {
+      symbol: row.symbol,
+      name: row.name,
+      price: quote?.price ?? null,
+      changePct: quote?.changePct ?? null,
+      reason: TRADE_BURST_LABEL.confirmed,
+      source: "tradeBurst",
+      deepLink: "tradeBurst",
+      entry: null,
+      stop: null,
+      unsynced: row.unsynced || quote?.unsynced === true || quote?.price == null,
+      distributive: input.distributive.has(row.symbol),
+    };
+    if (overviewHardBlocked(next) || quote?.outOfBand) continue;
+    bySymbol.set(row.symbol, betterReady(bySymbol.get(row.symbol), next));
+  }
+
+  for (const row of input.pullbacks) {
+    if (!overviewSymbolAllowed(row.symbol, row.name, input.filter)) continue;
+    const quote = input.quotes.get(row.symbol);
+    const priced = applyPullbackLivePrice(row, quote?.price);
+    const unsynced = quote?.unsynced === true || quote?.price == null;
+    if (!isSnatchQualified(priced, { unsynced })) continue;
+    const next: OverviewReadyRow = {
+      symbol: row.symbol,
+      name: row.name,
+      price: quote?.price ?? null,
+      changePct: quote?.changePct ?? null,
+      reason: pullbackKindLabel(row.kind),
+      source: "pullback",
+      deepLink: "pullback",
+      entry: row.entry,
+      stop: row.stop,
+      unsynced,
+      distributive: input.distributive.has(row.symbol),
+    };
+    if (overviewHardBlocked(next) || quote?.outOfBand) continue;
+    bySymbol.set(row.symbol, betterReady(bySymbol.get(row.symbol), next));
+  }
+
+  for (const row of input.recommendations) {
+    const symbol = row.symbol.trim().toUpperCase();
+    if (!overviewSymbolAllowed(symbol, row.name, input.filter)) continue;
+    if (input.accumulation.has(symbol) || input.outflow.has(symbol) || input.distributive.has(symbol)) continue;
+    const quote = input.quotes.get(symbol);
+    const unsynced = quote?.unsynced === true || quote?.price == null;
+    if (unsynced || quote?.outOfBand) continue;
+    if (entryCloseConflict(row.entry_price, quote?.price ?? null, quote?.changePct ?? null)) continue;
+    const next: OverviewReadyRow = {
+      symbol,
+      name: row.name,
+      price: quote?.price ?? null,
+      changePct: quote?.changePct ?? null,
+      reason: row.signal_type || "توصية",
+      source: "recommendation",
+      deepLink: "recommendations",
+      entry: finitePrice(row.entry_price),
+      stop: finitePrice(row.stop_loss),
+      unsynced: false,
+      distributive: false,
+    };
+    if (overviewHardBlocked(next)) continue;
+    bySymbol.set(symbol, betterReady(bySymbol.get(symbol), next));
+  }
+
+  return [...bySymbol.values()].sort((left, right) => left.symbol.localeCompare(right.symbol, "en"));
+}
+
+export function collectWatchRows(input: {
+  accumulation: readonly FlowSplitRow[];
+  pullbacks: readonly PullbackRow[];
+  ict: ReadonlyMap<string, IctTimingResult>;
+  quotes: ReadonlyMap<string, OverviewQuote>;
+  ready: ReadonlySet<string>;
+  names: ReadonlyMap<string, string>;
+  filter: ShariahFilter;
+}): OverviewWatchRow[] {
+  const bySymbol = new Map<string, OverviewWatchRow>();
+
+  for (const row of input.accumulation) {
+    if (input.ready.has(row.symbol)) continue;
+    if (!overviewSymbolAllowed(row.symbol, row.name, input.filter)) continue;
+    const quote = input.quotes.get(row.symbol);
+    if (row.unsynced || quote?.unsynced || quote?.outOfBand || quote?.price == null) continue;
+    const trigger = row.breakoutLevel;
+    bySymbol.set(row.symbol, {
+      symbol: row.symbol,
+      name: row.name,
+      price: quote.price,
+      changePct: quote.changePct,
+      reason: "تجميع لم يعطِ بعد",
+      trigger,
+      triggerLabel: trigger != null ? `مشروط بالاختراق ${trigger.toFixed(2)}` : "مشروط بالاختراق",
+      proximity: proximityOf(quote.price, trigger),
+      deepLink: "recommendations",
+      unsynced: false,
+    });
+  }
+
+  for (const row of input.pullbacks) {
+    if (input.ready.has(row.symbol)) continue;
+    if (!overviewSymbolAllowed(row.symbol, row.name, input.filter)) continue;
+    const quote = input.quotes.get(row.symbol);
+    if (!quote || quote.unsynced || quote.outOfBand || quote.price == null) continue;
+    const priced = applyPullbackLivePrice(row, quote.price);
+    if (pullbackReadiness(priced) !== "waiting" && row.status !== "near") continue;
+    const next: OverviewWatchRow = {
+      symbol: row.symbol,
+      name: row.name,
+      price: quote.price,
+      changePct: quote.changePct,
+      reason: "اقتراب دخول الهبوط",
+      trigger: row.entry,
+      triggerLabel: `دخول ${row.entry.toFixed(2)}`,
+      proximity: proximityOf(quote.price, row.entry),
+      deepLink: "pullback",
+      unsynced: false,
+    };
+    const current = bySymbol.get(row.symbol);
+    if (!current || next.proximity < current.proximity) bySymbol.set(row.symbol, next);
+  }
+
+  for (const [symbol, timing] of input.ict) {
+    if (timing.status !== ICT_TIMING_WAIT) continue;
+    if (input.ready.has(symbol)) continue;
+    const quote = input.quotes.get(symbol);
+    if (!quote || quote.unsynced || quote.outOfBand || quote.price == null) continue;
+    const name = input.names.get(symbol) || symbol;
+    if (!overviewSymbolAllowed(symbol, name, input.filter)) continue;
+    const current = bySymbol.get(symbol);
+    if (current) {
+      bySymbol.set(symbol, {
+        ...current,
+        reason: current.reason.includes(ICT_TIMING_WAIT) ? current.reason : `${current.reason} · ${ICT_TIMING_WAIT}`,
+      });
+      continue;
+    }
+    bySymbol.set(symbol, {
+      symbol,
+      name,
+      price: quote.price,
+      changePct: quote.changePct,
+      reason: ICT_TIMING_WAIT,
+      trigger: null,
+      triggerLabel: ICT_TIMING_WAIT,
+      proximity: Number.POSITIVE_INFINITY,
+      deepLink: "reboundGroup",
+      unsynced: false,
+    });
+  }
+
+  return [...bySymbol.values()].sort((left, right) => {
+    if (left.proximity !== right.proximity) return left.proximity - right.proximity;
+    return left.symbol.localeCompare(right.symbol, "en");
+  });
+}
+
+export function collectAlertRows(input: {
+  bursts: readonly TradeBurstRow[];
+  outflow: readonly FlowSplitRow[];
+  quotes: ReadonlyMap<string, OverviewQuote>;
+  tracked: ReadonlySet<string>;
+  filter: ShariahFilter;
+}): OverviewAlertRow[] {
+  const bySymbol = new Map<string, OverviewAlertRow>();
+
+  for (const row of input.bursts) {
+    if (row.klass !== "distributive") continue;
+    if (!overviewSymbolAllowed(row.symbol, row.name, input.filter)) continue;
+    const quote = input.quotes.get(row.symbol);
+    bySymbol.set(row.symbol, {
+      symbol: row.symbol,
+      name: row.name,
+      price: quote?.price ?? row.price,
+      changePct: quote?.changePct ?? row.changePct,
+      reason: OVERVIEW_DISTRIBUTIVE,
+      netFlow: row.netFlow,
+      tracked: input.tracked.has(row.symbol),
+      deepLink: "tradeBurst",
+    });
+  }
+
+  for (const row of input.outflow) {
+    if (!overviewSymbolAllowed(row.symbol, row.name, input.filter)) continue;
+    const quote = input.quotes.get(row.symbol);
+    const current = bySymbol.get(row.symbol);
+    const next: OverviewAlertRow = {
+      symbol: row.symbol,
+      name: row.name,
+      price: quote?.price ?? row.price,
+      changePct: quote?.changePct ?? row.changePct,
+      reason: current?.reason ?? "خروج سيولة عالٍ",
+      netFlow: row.netFlow,
+      tracked: input.tracked.has(row.symbol),
+      deepLink: current ? current.deepLink : "recommendations",
+    };
+    if (current) {
+      bySymbol.set(row.symbol, {
+        ...current,
+        netFlow: current.netFlow ?? row.netFlow,
+        reason: current.reason.includes("خروج") ? current.reason : `${current.reason} · خروج سيولة عالٍ`,
+      });
+    } else {
+      bySymbol.set(row.symbol, next);
+    }
+  }
+
+  return [...bySymbol.values()].sort((left, right) => {
+    if (left.tracked !== right.tracked) return left.tracked ? -1 : 1;
+    const flow = Math.abs(right.netFlow ?? 0) - Math.abs(left.netFlow ?? 0);
+    if (flow !== 0) return flow;
+    return left.symbol.localeCompare(right.symbol, "en");
+  });
+}
+
+export function recommendationOutflow(row: MarketRecommendation, changePct: number | null): boolean {
+  const net = row.net_flow;
+  const heavyOut = net != null && net < 0 && Math.abs(net) >= 1_000_000;
+  const weakMfi = row.mfi != null && row.mfi <= 35 && (changePct ?? 0) < 0;
+  return heavyOut || weakMfi;
+}
