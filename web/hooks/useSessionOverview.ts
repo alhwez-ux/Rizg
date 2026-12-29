@@ -7,12 +7,9 @@ import { useFlowSplit } from "@/hooks/useFlowSplit";
 import { useIctTiming } from "@/hooks/useIctTiming";
 import { usePullbackDip } from "@/hooks/usePullbackDip";
 import { useQuoteSession } from "@/hooks/useQuoteSession";
-import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { useTradeBurstRadar } from "@/hooks/useTradeBurstRadar";
-import { apiFetch } from "@/lib/api";
 import type { FlowCandidate } from "@/lib/flowSplit";
 import { activeSessionDate, riyadhDateOf } from "@/lib/liquidityGuard";
-import { loadVerifiedLiquidity, readLiquiditySnapshot } from "@/lib/marketLiquidity";
 import { readStoredBook } from "@/lib/paperPortfolio";
 import { applyPullbackLivePrice } from "@/lib/pullbackDip";
 import { canonicalCloseFields, verifiedSessionDate, watchQuoteSymbols } from "@/lib/quoteSession";
@@ -45,14 +42,12 @@ function tapeBehind(status: TickChartStatus | null, sessionDate: string): boolea
 
 export function useSessionOverview(enabled: boolean, shariahFilter: ShariahFilter, trackedSymbols: readonly string[]) {
   const session = useQuoteSession();
-  const tasi = useTasiIndex();
   const { isConnected } = useConnectionGuard();
   const bursts = useTradeBurstRadar(enabled, shariahFilter);
   const pullbacks = usePullbackDip(enabled);
   const [recommendations, setRecommendations] = useState<MarketRecommendation[]>([]);
   const [recoLoading, setRecoLoading] = useState(false);
   const [status, setStatus] = useState<TickChartStatus | null>(null);
-  const [liquidity, setLiquidity] = useState<number | null>(() => readLiquiditySnapshot());
 
   useEffect(() => {
     if (!enabled || !isConnected) return;
@@ -90,15 +85,6 @@ export function useSessionOverview(enabled: boolean, shariahFilter: ShariahFilte
     const pull = async () => {
       const next = await fetchTickChartStatus();
       if (alive && next) setStatus(next);
-      try {
-        const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
-        const payload = response.ok ? await response.json().catch(() => null) : null;
-        const guard = await loadVerifiedLiquidity(payload);
-        if (alive && guard.verified) setLiquidity(guard.verified.value);
-        else if (alive) setLiquidity(readLiquiditySnapshot());
-      } catch {
-        if (alive) setLiquidity(readLiquiditySnapshot());
-      }
     };
     void pull();
     let timer = 0;
@@ -231,9 +217,10 @@ export function useSessionOverview(enabled: boolean, shariahFilter: ShariahFilte
         quotes,
         ready: readyKeys,
         names,
+        distributive,
         filter: shariahFilter,
       }),
-    [flow.accumulation, ict, names, pricedPullbacks, quotes, readyKeys, shariahFilter],
+    [distributive, flow.accumulation, ict, names, pricedPullbacks, quotes, readyKeys, shariahFilter],
   );
 
   const tracked = useMemo(() => {
@@ -244,6 +231,7 @@ export function useSessionOverview(enabled: boolean, shariahFilter: ShariahFilte
     return set;
   }, [trackedSymbols]);
 
+  const watchKeys = useMemo(() => new Set(watch.map((row) => row.symbol)), [watch]);
   const alerts = useMemo(
     () =>
       collectAlertRows({
@@ -251,16 +239,14 @@ export function useSessionOverview(enabled: boolean, shariahFilter: ShariahFilte
         outflow: flow.outflow,
         quotes,
         tracked,
+        watch: watchKeys,
         filter: shariahFilter,
       }),
-    [bursts.rows, flow.outflow, quotes, shariahFilter, tracked],
+    [bursts.rows, flow.outflow, quotes, shariahFilter, tracked, watchKeys],
   );
 
   const sessionDate = verifiedSessionDate(session);
   return {
-    tasi: tasi.quote,
-    liquidity,
-    sessionDate,
     tapeLate: tapeBehind(status, sessionDate),
     ready,
     watch,

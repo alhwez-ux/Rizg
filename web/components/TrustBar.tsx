@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useQuoteSession } from "@/hooks/useQuoteSession";
 import { ar } from "@/lib/ar";
-import { formatSessionDay } from "@/lib/lastUpdate";
 import { activeSessionDate, riyadhDateOf } from "@/lib/liquidityGuard";
 import { QUOTE_SOURCE_LABEL, verifiedSessionDate } from "@/lib/quoteSession";
 import { formatRelativeAgo } from "@/lib/relativeTime";
@@ -14,9 +13,9 @@ import { fetchTickChartStatus, type TickChartStatus } from "@/lib/tickchartStatu
 
 export function TrustBar() {
   return (
-    <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-800/90 bg-zinc-950/95 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur-md">
+    <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-800/90 bg-zinc-950/95 px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 backdrop-blur-md">
       <LiveDataStatus />
-      <p className="mt-1 text-center text-[11px] leading-5 text-zinc-400">{ar.disclaimer}</p>
+      <p className="mt-0.5 text-center text-[10px] leading-4 text-zinc-500">{ar.disclaimer}</p>
     </footer>
   );
 }
@@ -69,18 +68,17 @@ function LiveDataStatus() {
   const label = tone === "up" ? ar.apiStatusUp : tone === "down" ? ar.apiStatusDown : ar.apiStatusChecking;
   const asOfMs = session.asOf ? Date.parse(session.asOf) : Number.NaN;
   const sessionDate = verifiedSessionDate(session, new Date(now));
-  const sessionDay = formatSessionDay(sessionDate);
   const sourceLabel = QUOTE_SOURCE_LABEL[session.source];
   const fallback = session.fallbackTag ? ` · ${session.fallbackTag}` : "";
   const lateTape = tapeBehind(status, sessionDate) ? ` · ${ar.tapeLate}` : "";
   const when =
     !Number.isFinite(asOfMs)
       ? ar.lastUpdateWaiting
-      : `${ar.lastUpdate}: ${formatRelativeAgo(now - asOfMs)} · ${sourceLabel}${sessionDay ? ` · جلسة ${sessionDay}` : ""}${fallback}${lateTape}`;
+      : `${ar.lastUpdate}: ${formatRelativeAgo(now - asOfMs)} · ${sourceLabel}${fallback}${lateTape}`;
 
   return (
     <div
-      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px]"
+      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[10px]"
       data-quote-asof={session.asOf ?? ""}
       data-quote-source={session.source}
       data-quote-session={sessionDate}

@@ -16,6 +16,7 @@ import { TRADE_BURST_LABEL, type TradeBurstRow } from "@/lib/tradeBurstRadar";
 
 export const OVERVIEW_UNSYNCED = "غير متزامن";
 export const OVERVIEW_DISTRIBUTIVE = "تحذير: انفجار تصريفي";
+export const OVERVIEW_DISTRIBUTIVE_SHORT = "تحذير تصريف";
 
 export type OverviewDeepLink = "tradeBurst" | "pullback" | "recommendations" | "reboundGroup" | "flow";
 
@@ -51,6 +52,7 @@ export interface OverviewWatchRow {
   proximity: number;
   deepLink: OverviewDeepLink;
   unsynced: boolean;
+  distributive: boolean;
 }
 
 export interface OverviewAlertRow {
@@ -200,6 +202,7 @@ export function collectWatchRows(input: {
   quotes: ReadonlyMap<string, OverviewQuote>;
   ready: ReadonlySet<string>;
   names: ReadonlyMap<string, string>;
+  distributive: ReadonlySet<string>;
   filter: ShariahFilter;
 }): OverviewWatchRow[] {
   const bySymbol = new Map<string, OverviewWatchRow>();
@@ -221,6 +224,7 @@ export function collectWatchRows(input: {
       proximity: proximityOf(quote.price, trigger),
       deepLink: "recommendations",
       unsynced: false,
+      distributive: input.distributive.has(row.symbol),
     });
   }
 
@@ -242,6 +246,7 @@ export function collectWatchRows(input: {
       proximity: proximityOf(quote.price, row.entry),
       deepLink: "pullback",
       unsynced: false,
+      distributive: input.distributive.has(row.symbol),
     };
     const current = bySymbol.get(row.symbol);
     if (!current || next.proximity < current.proximity) bySymbol.set(row.symbol, next);
@@ -273,6 +278,7 @@ export function collectWatchRows(input: {
       proximity: Number.POSITIVE_INFINITY,
       deepLink: "reboundGroup",
       unsynced: false,
+      distributive: input.distributive.has(symbol),
     });
   }
 
@@ -287,12 +293,14 @@ export function collectAlertRows(input: {
   outflow: readonly FlowSplitRow[];
   quotes: ReadonlyMap<string, OverviewQuote>;
   tracked: ReadonlySet<string>;
+  watch: ReadonlySet<string>;
   filter: ShariahFilter;
 }): OverviewAlertRow[] {
   const bySymbol = new Map<string, OverviewAlertRow>();
 
   for (const row of input.bursts) {
     if (row.klass !== "distributive") continue;
+    if (input.watch.has(row.symbol) && !input.tracked.has(row.symbol)) continue;
     if (!overviewSymbolAllowed(row.symbol, row.name, input.filter)) continue;
     const quote = input.quotes.get(row.symbol);
     bySymbol.set(row.symbol, {
@@ -308,6 +316,7 @@ export function collectAlertRows(input: {
   }
 
   for (const row of input.outflow) {
+    if (input.watch.has(row.symbol) && !input.tracked.has(row.symbol)) continue;
     if (!overviewSymbolAllowed(row.symbol, row.name, input.filter)) continue;
     const quote = input.quotes.get(row.symbol);
     const current = bySymbol.get(row.symbol);

@@ -1316,5 +1316,8 @@ export const ar = {
   overviewStop: "وقف",
   overviewTracked: "متابعة",
   overviewOpenRadar: "فتح الرادار",
+  overviewDistributiveShort: "تحذير تصريف",
+  overviewAlertsShow: "عرض التنبيهات",
+  overviewAlertsHide: "طي التنبيهات",
   homeBack: "الرئيسية",
 } as const;

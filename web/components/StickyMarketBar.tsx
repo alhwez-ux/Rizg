@@ -8,6 +8,7 @@ import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useTasiChannel } from "@/hooks/useTasiChannel";
 import { useTasiCorrection } from "@/hooks/useTasiCorrection";
+import { useQuoteSession } from "@/hooks/useQuoteSession";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
@@ -20,6 +21,7 @@ import { osaimiLastUpdated } from "@/lib/osaimiShariah";
 import type { ShariahFilter } from "@/lib/shariah";
 import { channelTooltip } from "@/lib/tasiChannel";
 import { anchorIndexLevel, correctionLamp, indexAlertState, type TasiCorrectionState } from "@/lib/tasiCorrection";
+import { verifiedSessionDate } from "@/lib/quoteSession";
 import { formatRiyadhClock, tasiHeaderPhaseLabel } from "@/lib/tasiClock";
 
 const LIQUIDITY_POLL_MS = 20_000;
@@ -130,6 +132,8 @@ export function StickyMarketBar({
 }) {
   const { isConnected } = useConnectionGuard();
   const { quote } = useTasiIndex();
+  const quoteSession = useQuoteSession();
+  const sessionDate = verifiedSessionDate(quoteSession);
   const correction = useTasiCorrection(isConnected);
   const feed = useLiveFeedQuotes();
   const liquidityGuard = useBarLiquidity(isConnected);
@@ -244,6 +248,17 @@ export function StickyMarketBar({
           {parts?.amount ?? "—"}
         </span>
         {parts ? <span className={`whitespace-nowrap text-[10px] font-bold ${liquidityTone}`}>{parts.unit.replace(" ريال", "")}</span> : null}
+      </div>
+
+      <div
+        data-bar-session
+        className="flex shrink-0 items-baseline gap-1 whitespace-nowrap"
+        title={`${ar.overviewSession} · Asia/Riyadh`}
+      >
+        <span className="whitespace-nowrap text-[11px] font-black text-zinc-300">{ar.overviewSession}</span>
+        <span dir="ltr" className="font-mono text-sm font-bold tabular-nums text-zinc-100">
+          {sessionDate || "—"}
+        </span>
       </div>
 
       <div className="ms-auto flex shrink-0 items-center gap-1 whitespace-nowrap">
