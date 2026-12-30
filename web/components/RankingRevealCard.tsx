@@ -6,6 +6,8 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { ar } from "@/lib/ar";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { fetchRankingMatrix, type RankingRow } from "@/lib/rankingMatrix";
+import { useQuoteSession } from "@/hooks/useQuoteSession";
+import { canonicalCloseFields, watchQuoteSymbols } from "@/lib/quoteSession";
 import { GradeBadge } from "@/components/GradeBadge";
 import { classifyRankingRows, FINANCIAL_GRADES, sessionValue, type FinancialGrade } from "@/lib/rankingGrade";
 import { signedClass } from "@/lib/market-tone";
@@ -167,6 +169,10 @@ export function RankingRevealCard({ shariahFilter = "all" }: { shariahFilter?: S
 export default RankingRevealCard;
 
 function RankingTable({ rows }: { rows: Array<RankingRow & { financial_grade: FinancialGrade }> }) {
+  const session = useQuoteSession();
+  useEffect(() => {
+    watchQuoteSymbols(rows.map((row) => row.symbol));
+  }, [rows]);
   return (
     <div className="overflow-x-auto">
     <table className="w-full min-w-[720px] border-collapse text-start">
@@ -186,6 +192,8 @@ function RankingTable({ rows }: { rows: Array<RankingRow & { financial_grade: Fi
         {rows.map((comp, index) => {
           const name = displayCompanyTitle(comp.symbol, comp.name);
           const letter = comp.financial_grade;
+          const live = canonicalCloseFields(session.quoteMap.get(comp.symbol.trim().toUpperCase())).price;
+          const last = live != null && live > 0 ? live : comp.last_price;
           return (
             <tr key={comp.symbol} className="transition-colors hover:bg-zinc-950/40">
               <td className="p-3">
@@ -205,7 +213,7 @@ function RankingTable({ rows }: { rows: Array<RankingRow & { financial_grade: Fi
                 {letter ? <GradeBadge grade={letter} /> : <span className="text-zinc-500">{ar.dossierMissing}</span>}
               </td>
               <td className="p-3 font-mono font-semibold text-zinc-100" dir="ltr">
-                {formatPrice(comp.last_price)}
+                {formatPrice(last)}
               </td>
               <td className="p-3 font-mono text-zinc-200" dir="ltr">
                 {formatVolume(comp.volume)}

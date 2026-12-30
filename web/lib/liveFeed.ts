@@ -2,7 +2,10 @@ import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol } from "@/lib/shari
 
 export { DEFAULT_BRIDGE_TOKEN, bridgeToken, bridgeTokenMatches, readBridgeToken } from "@/lib/bridgeToken";
 
+/** Strict window for trade alerts. */
 export const LIVE_FEED_MAX_AGE_MS = 30_000;
+/** UI live window matches the local bridge heartbeat hold so one missed post does not drop the tape. */
+export const LIVE_FEED_UI_MAX_AGE_MS = 150_000;
 export const LIVE_FEED_SOURCE = "tickerchart-web";
 
 export interface LiveTasiQuote {
@@ -57,10 +60,14 @@ export function liveFeedAgeMs(receivedAt: string | null | undefined, now: Date =
   return Math.max(0, now.getTime() - at);
 }
 
-export function liveFeedIsFresh(snapshot: LiveFeedSnapshot | null | undefined, now: Date = new Date()): boolean {
+export function liveFeedIsFresh(
+  snapshot: LiveFeedSnapshot | null | undefined,
+  now: Date = new Date(),
+  maxAgeMs: number = LIVE_FEED_UI_MAX_AGE_MS,
+): boolean {
   if (!snapshot?.receivedAt) return false;
   const age = liveFeedAgeMs(snapshot.receivedAt, now);
-  return age != null && age <= LIVE_FEED_MAX_AGE_MS;
+  return age != null && age <= maxAgeMs;
 }
 
 export function parseLiveFeedBody(payload: unknown): {

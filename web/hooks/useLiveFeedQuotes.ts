@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { feedSourceState, liveFeedClientFresh, mergeLiveStocks, normalizeLiveStocks, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
+import { feedSourceState, liveFeedClientFresh, liveFeedClientHold, mergeLiveStocks, normalizeLiveStocks, type LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
 
 const EMPTY: LiveFeedClientSnapshot = { live: false, receivedAt: null, tasi: null, stocks: [] };
 
@@ -20,18 +20,20 @@ export function liveFeedClientSnapshot(): LiveFeedClientSnapshot {
   return current;
 }
 
-export async function refreshLiveFeedClient(): Promise<LiveFeedClientSnapshot> {
+export async function refreshLiveFeedClient(force = false): Promise<LiveFeedClientSnapshot> {
   if (inflight) {
     await inflight;
-    return current;
+    if (!force) return current;
   }
   inflight = (async () => {
     try {
-      const response = await fetch("/api/live-feed", { cache: "no-store", credentials: "include" });
+      const path = force ? `/api/live-feed?force=1&_=${Date.now()}` : "/api/live-feed";
+      const response = await fetch(path, { cache: "no-store", credentials: "include" });
       const payload = response.ok ? ((await response.json().catch(() => null)) as Record<string, unknown> | null) : null;
       if (!payload) {
-        /** A failed or slow poll keeps the last bridge store instead of blanking prices. */
-        publish({ ...current, live: false, sourceState: feedSourceState(false, current) });
+        /** A failed or slow poll keeps the last live print while it is still inside the UI window. */
+        const live = liveFeedClientHold(current);
+        publish({ ...current, live, sourceState: feedSourceState(live, current) });
         return;
       }
       const incoming = normalizeLiveStocks(payload.stocks);
@@ -41,7 +43,8 @@ export async function refreshLiveFeedClient(): Promise<LiveFeedClientSnapshot> {
       const tasi = payload.tasi && typeof payload.tasi === "object" ? (payload.tasi as LiveFeedClientSnapshot["tasi"]) : current.tasi;
       publish({ live, receivedAt, tasi, stocks, sourceState: feedSourceState(live, { tasi, stocks }) });
     } catch {
-      publish({ ...current, live: false, sourceState: feedSourceState(false, current) });
+      const live = liveFeedClientHold(current);
+      publish({ ...current, live, sourceState: feedSourceState(live, current) });
     } finally {
       inflight = null;
     }

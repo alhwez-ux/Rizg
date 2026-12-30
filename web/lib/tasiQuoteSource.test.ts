@@ -57,7 +57,7 @@ assert.equal(
     marketTime: "2026-12-20T07:04:00Z",
     value: 9907.2,
     feed: "tickerchart-web",
-    receivedAt: "2026-12-20T07:19:00Z",
+    receivedAt: "2026-12-20T07:16:00Z",
     now: session,
   }),
   "cache",

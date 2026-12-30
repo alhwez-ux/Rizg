@@ -3,9 +3,11 @@
 import { useState } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
 import { openingLastKind, openingMeasureText, openingTriggerText, type OpeningBreakoutResponse, type OpeningBreakoutRow } from "@/lib/openingBreakout";
+import { canonicalCloseFields } from "@/lib/quoteSession";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 export function OpeningBreakoutStrip({
@@ -79,10 +81,13 @@ function AlertRow({
   row: OpeningBreakoutRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const kind = openingLastKind(row.status, row.lastPrice);
+  const quote = useCanonicalQuote(row.symbol);
+  const live = canonicalCloseFields(quote).price;
+  const lastPrice = live != null && live > 0 ? live : row.lastPrice;
+  const kind = openingLastKind(row.status, lastPrice);
   const trigger = openingTriggerText(row.triggerPrice);
-  const lastValue = kind === "live" && row.lastPrice != null ? formatPrice(row.lastPrice) : ar.openingPending;
-  const reference = kind === "reference" && row.lastPrice != null ? formatPrice(row.lastPrice) : "";
+  const lastValue = kind === "live" && lastPrice != null ? formatPrice(lastPrice) : ar.openingPending;
+  const reference = kind === "reference" && lastPrice != null ? formatPrice(lastPrice) : "";
   return (
     <li className="box-border h-full min-w-0 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-950/40 px-3 py-3 text-center">
       <div className="flex min-w-0 flex-wrap items-center justify-center gap-2">

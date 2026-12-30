@@ -1,8 +1,10 @@
 "use client";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { ar } from "@/lib/ar";
 import type { AnalystConsensusResponse, AnalystPickRow } from "@/lib/analystConsensus";
+import { canonicalCloseFields } from "@/lib/quoteSession";
 import { isValidLongPlan } from "@/lib/tradeGeometry";
 
 function PickCard({
@@ -12,6 +14,9 @@ function PickCard({
   row: AnalystPickRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
+  const quote = useCanonicalQuote(row.symbol);
+  const live = canonicalCloseFields(quote).price;
+  const last = live != null && live > 0 ? live : row.last_price;
   if (!isValidLongPlan(row.entry_price, row.target_price, row.stop_loss)) return null;
   return (
     <article className="flex h-full min-h-[210px] min-w-0 flex-col rounded-2xl border border-violet-400/25 bg-zinc-950/50 p-4 text-start">
@@ -35,7 +40,7 @@ function PickCard({
         ))}
       </div>
       <p className="mt-3 min-h-[18px] font-mono text-[11px] tabular-nums text-zinc-400" dir="ltr">
-        {ar.dailyLast} {row.last_price != null ? row.last_price.toFixed(2) : "—"}
+        {ar.dailyLast} {last != null ? last.toFixed(2) : "—"}
       </p>
       <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
         <div className="min-h-[52px] rounded-xl border border-zinc-800 px-2 py-2">
@@ -96,6 +101,9 @@ function ConsensusCard({
   row: AnalystPickRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
+  const quote = useCanonicalQuote(row.symbol);
+  const live = canonicalCloseFields(quote).price;
+  const last = live != null && live > 0 ? live : row.last_price;
   const exit = row.direction === "exit";
   const tone = exit ? "border-rose-400/35" : "border-emerald-400/30";
   const chip = exit ? "border-rose-400/30 bg-rose-500/10 text-rose-100" : "border-emerald-400/30 bg-emerald-500/10 text-emerald-100";
@@ -127,7 +135,7 @@ function ConsensusCard({
         </div>
         <p className="mt-3 text-sm leading-relaxed text-zinc-200">{row.note || ar.analystReasonMissing}</p>
         <p className="mt-3 font-mono text-[11px] tabular-nums text-zinc-300" dir="ltr">
-          {ar.analystConsensusPrice} {row.last_price != null ? row.last_price.toFixed(2) : "—"}
+          {ar.analystConsensusPrice} {last != null ? last.toFixed(2) : "—"}
         </p>
         <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
           <div className="min-h-[52px] rounded-xl border border-zinc-800 px-2 py-2">

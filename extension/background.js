@@ -3,8 +3,12 @@ const WEB_ENDPOINT = "https://rizg.vercel.app/api/live-feed";
 // Matches the bridge default (RIZG_BRIDGE_TOKEN unset).
 const DEFAULT_BRIDGE_TOKEN = "rizg-tc-bridge-2026";
 const TICKERCHART_TAB_URLS = ["*://tickerchart.net/*", "*://*.tickerchart.net/*"];
+const TICKERCHART_NET_URL = "https://www.tickerchart.net/app/ar";
+const RIZG_TAB_URLS = ["https://rizg.vercel.app/*", "http://localhost:3000/*", "http://127.0.0.1:3000/*"];
+const KEEP_ALIVE_ALARM = "rizg-tickerchart-keep";
 let ownerTabId = null;
 let lastLivePayload = null;
+let openingTickerChart = false;
 
 function isTickerChartNet(url) {
   try {
@@ -48,6 +52,16 @@ function mergeLivePayload(previous, incoming) {
   };
 }
 
+function isRizgPlatform(url) {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    return host === "rizg.vercel.app" || host === "localhost" || host === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
 async function bindAlreadyOpenTickerChartTab() {
   if (!chrome.tabs || typeof chrome.tabs.query !== "function") return;
   const tabs = await chrome.tabs.query({ url: TICKERCHART_TAB_URLS });
@@ -59,6 +73,47 @@ async function bindAlreadyOpenTickerChartTab() {
   if (ownerTabId != null && open.some((tab) => tab.id === ownerTabId)) return;
   const active = open.find((tab) => tab.active) || open[0];
   ownerTabId = active.id;
+}
+
+async function injectTickerChartReader() {
+  if (ownerTabId == null || !chrome.scripting) return;
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: ownerTabId, frameIds: [0] }, files: ["content.js"] });
+  } catch {
+    /* the page is mid-load; its manifest content script runs on its own */
+  }
+}
+
+async function ensureTickerChartOpen() {
+  await bindAlreadyOpenTickerChartTab();
+  if (ownerTabId != null) {
+    await injectTickerChartReader();
+    return { ok: true, opened: false, ownerTabId };
+  }
+  if (openingTickerChart || !chrome.tabs || typeof chrome.tabs.create !== "function") {
+    return { ok: false, opened: false };
+  }
+  openingTickerChart = true;
+  try {
+    const tab = await chrome.tabs.create({ url: TICKERCHART_NET_URL, active: false });
+    ownerTabId = tab && tab.id != null ? tab.id : null;
+    return { ok: ownerTabId != null, opened: true, ownerTabId };
+  } catch {
+    return { ok: false, opened: false };
+  } finally {
+    openingTickerChart = false;
+  }
+}
+
+async function rizgTabOpen() {
+  if (!chrome.tabs || typeof chrome.tabs.query !== "function") return false;
+  const tabs = await chrome.tabs.query({ url: RIZG_TAB_URLS });
+  return (tabs || []).some((tab) => tab && isRizgPlatform(tab.url || tab.pendingUrl || ""));
+}
+
+function armKeepAlive() {
+  if (!chrome.alarms || typeof chrome.alarms.create !== "function") return;
+  chrome.alarms.create(KEEP_ALIVE_ALARM, { periodInMinutes: 1 });
 }
 
 function senderIsOwner(sender) {
@@ -78,28 +133,48 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     ownerTabId = null;
     void bindAlreadyOpenTickerChartTab();
   }
+  if (url && isRizgPlatform(url) && (changeInfo.status === "complete" || changeInfo.url)) {
+    void ensureTickerChartOpen();
+  }
 });
 
 void bindAlreadyOpenTickerChartTab();
+armKeepAlive();
 
 chrome.runtime.onInstalled.addListener(() => {
-  void (async () => {
-    await bindAlreadyOpenTickerChartTab();
-    if (ownerTabId == null || !chrome.scripting) return;
-    try {
-      await chrome.scripting.executeScript({ target: { tabId: ownerTabId, frameIds: [0] }, files: ["content.js"] });
-    } catch {
-      /* the page is mid-load; its manifest content script runs on its own */
-    }
-  })();
+  armKeepAlive();
+  void ensureTickerChartOpen();
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void bindAlreadyOpenTickerChartTab();
+  armKeepAlive();
+  void (async () => {
+    if (await rizgTabOpen()) await ensureTickerChartOpen();
+    else await bindAlreadyOpenTickerChartTab();
+  })();
 });
 
+if (chrome.alarms && chrome.alarms.onAlarm) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (!alarm || alarm.name !== KEEP_ALIVE_ALARM) return;
+    void (async () => {
+      if (await rizgTabOpen()) await ensureTickerChartOpen();
+      else {
+        await bindAlreadyOpenTickerChartTab();
+        await injectTickerChartReader();
+      }
+    })();
+  });
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!message || (message.type !== "rizg-live-feed" && message.type !== "rizg-owner-check")) return;
+  if (!message || (message.type !== "rizg-live-feed" && message.type !== "rizg-owner-check" && message.type !== "rizg-ensure-tickerchart")) return;
+  if (message.type === "rizg-ensure-tickerchart") {
+    void ensureTickerChartOpen()
+      .then((result) => sendResponse(result))
+      .catch((error) => sendResponse({ ok: false, status: "error", message: String(error && error.message ? error.message : error) }));
+    return true;
+  }
   void bindAlreadyOpenTickerChartTab()
     .then(() => {
       if (message.type === "rizg-owner-check") {

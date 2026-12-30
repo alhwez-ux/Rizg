@@ -1,4 +1,4 @@
-import type { LiveFeedSnapshot, LiveStockQuote } from "@/lib/liveFeed";
+import { LIVE_FEED_UI_MAX_AGE_MS, liveFeedAgeMs, type LiveFeedSnapshot, type LiveStockQuote } from "@/lib/liveFeed";
 
 export type FeedSourceState = "live" | "cached_closed" | "awaiting_first_ingest";
 
@@ -23,8 +23,15 @@ export function feedSourceState(
 
 export function liveFeedClientFresh(payload: { live?: boolean; receivedAt?: string | null } | null | undefined, now = new Date()): boolean {
   if (!payload?.live) return false;
-  void now;
-  return true;
+  const age = liveFeedAgeMs(payload.receivedAt, now);
+  return age == null || age <= LIVE_FEED_UI_MAX_AGE_MS;
+}
+
+/** Keep the last live flag across one failed poll while the print is still inside the UI window. */
+export function liveFeedClientHold(snapshot: { live?: boolean; receivedAt?: string | null } | null | undefined, now = new Date()): boolean {
+  if (!snapshot?.live || !snapshot.receivedAt) return false;
+  const age = liveFeedAgeMs(snapshot.receivedAt, now);
+  return age != null && age <= LIVE_FEED_UI_MAX_AGE_MS;
 }
 
 function finiteOrNull(value: unknown): number | null {

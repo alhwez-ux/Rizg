@@ -7,6 +7,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { InstallAppButton } from "@/components/InstallAppButton";
 import { ar } from "@/lib/ar";
 import { CLIENT_BUILD, PIN_MAX_LENGTH, RECOVERY_EMAIL } from "@/lib/auth/public-constants";
+import { requestTickerChartAutoStart } from "@/lib/tickerchartAutoStart";
 
 type Mode = "login" | "recover" | "reset";
 
@@ -44,6 +45,7 @@ export function LoginScreen() {
         setError(response.status === 503 ? ar.authSessionFailed : ar.authWrongPin);
         return;
       }
+      requestTickerChartAutoStart(true);
       goHome();
     } catch {
       setError(ar.authWrongPin);

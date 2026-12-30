@@ -18,6 +18,8 @@ import {
 } from "@/lib/sectorRotation";
 import { SESSION_REFRESHED_EVENT, refreshTickChartLive } from "@/lib/tickchartStatus";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { useQuoteSession } from "@/hooks/useQuoteSession";
+import { canonicalCloseFields, watchQuoteSymbols } from "@/lib/quoteSession";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 
 export function SectorHeatmapCard({
@@ -47,6 +49,7 @@ export function SectorHeatmapCard({
   const requestId = useRef(0);
   const radarRef = useRef<HTMLDivElement | null>(null);
   const { isConnected } = useConnectionGuard();
+  const session = useQuoteSession();
   const activeSector = onSelectSector ? selectedSector : localSector;
   const activeSymbolForRadar = onOpenRadar
     ? radarSymbol
@@ -54,9 +57,24 @@ export function SectorHeatmapCard({
       : null
     : localRadar;
   const visibleCompanies = useMemo(
-    () => companies.filter((comp) => passesShariahFilter(comp.symbol, shariahFilter)),
-    [companies, shariahFilter],
+    () =>
+      companies
+        .filter((comp) => passesShariahFilter(comp.symbol, shariahFilter))
+        .map((comp) => {
+          const fields = canonicalCloseFields(session.quoteMap.get(comp.symbol.trim().toUpperCase()));
+          if (fields.price == null) return comp;
+          return {
+            ...comp,
+            last_price: fields.price,
+            price_change_pct: fields.changePct ?? comp.price_change_pct,
+          };
+        }),
+    [companies, session.quoteMap, shariahFilter],
   );
+
+  useEffect(() => {
+    watchQuoteSymbols(visibleCompanies.map((comp) => comp.symbol));
+  }, [visibleCompanies]);
   const radarAllowed =
     activeSymbolForRadar != null && passesShariahFilter(activeSymbolForRadar.symbol, shariahFilter);
   const inflowSectors = useMemo(

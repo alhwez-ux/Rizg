@@ -1,3 +1,4 @@
+import { LIVE_FEED_UI_MAX_AGE_MS } from "./liveFeed";
 import { nowRiyadh, tasiSessionPhase } from "./tasiClock";
 
 /** TASI 1-minute prints older than this are not treated as a live feed. */
@@ -81,7 +82,7 @@ export function classifyTasiQuoteSource(input: {
   const fresh = age != null && age <= TASI_QUOTE_FRESH_MS;
   const hasValue = input.value != null && Number.isFinite(input.value);
   const bridgeAge = tasiQuoteAgeMs(input.receivedAt ?? input.marketTime, now);
-  if (input.feed === "tickerchart-web" && hasValue && bridgeAge != null && bridgeAge <= 30_000) return "live";
+  if (input.feed === "tickerchart-web" && hasValue && bridgeAge != null && bridgeAge <= LIVE_FEED_UI_MAX_AGE_MS) return "live";
 
   if (trading && fresh && hasValue) return "live";
   if (!trading) return input.marketTime || hasValue ? "close" : "cache";

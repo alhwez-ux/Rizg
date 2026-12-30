@@ -8,7 +8,9 @@ import type { DailyOpportunityRow } from "@/lib/dailyOpportunities";
 import type { DigitalTapeRow } from "@/lib/digitalDesk";
 import { useCorrectionRadar } from "@/hooks/useCorrectionRadar";
 import { useDigitalTape } from "@/hooks/useDigitalTape";
+import { useQuoteSession } from "@/hooks/useQuoteSession";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
+import { canonicalCloseFields, watchQuoteSymbols } from "@/lib/quoteSession";
 import { formatCompact, formatMoney, formatPercent, formatPrice } from "@/lib/liquidity";
 import { signedClass } from "@/lib/market-tone";
 import type { LiquidityGrade } from "@/lib/dailyLiquidity";
@@ -152,7 +154,21 @@ export function DigitalDesk({
   onOpen: (company: { symbol: string; name: string }) => void;
 }) {
   const tape = useDigitalTape(live);
+  const session = useQuoteSession();
   const index = useTasiIndex();
+  const liveRows = useMemo(
+    () =>
+      tape.rows.map((row) => {
+        const fields = canonicalCloseFields(session.quoteMap.get(row.symbol.trim().toUpperCase()));
+        if (fields.price == null) return row;
+        return { ...row, price: fields.price, change: fields.changePct ?? row.change };
+      }),
+    [session.quoteMap, tape.rows],
+  );
+
+  useEffect(() => {
+    watchQuoteSymbols(liveRows.map((row) => row.symbol));
+  }, [liveRows]);
   const correction = useCorrectionRadar(live);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterId>("pure");
@@ -178,7 +194,7 @@ export function DigitalDesk({
     };
   }, [live]);
 
-  const grades = useMemo(() => gradesFor(tape.rows), [tape.rows]);
+  const grades = useMemo(() => gradesFor(liveRows), [liveRows]);
   const health = useMemo(() => {
     const map = new Map<string, string>();
     for (const row of ranks) {
@@ -205,7 +221,7 @@ export function DigitalDesk({
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const rows = tape.rows.filter((row) => {
+    const rows = liveRows.filter((row) => {
       if (!passesShariahFilter(row.symbol, shariah)) return false;
       if (filter === "pure" && !passesShariahFilter(row.symbol, "pure")) return false;
       if (filter === "opportunities" && !opportunitySet.has(row.symbol)) return false;
@@ -250,7 +266,7 @@ export function DigitalDesk({
       return sortDesc ? b - a : a - b;
     });
     return rows;
-  }, [analysts, filter, grades, health, lamps, opportunitySet, query, shariah, sortDesc, sortKey, tape.rows]);
+  }, [analysts, filter, grades, health, lamps, liveRows, opportunitySet, query, shariah, sortDesc, sortKey]);
 
   const chooseSort = (key: SortKey) => {
     if (sortKey === key) setSortDesc((value) => !value);
@@ -273,7 +289,7 @@ export function DigitalDesk({
         {tape.stale ? <span className="text-xs text-amber-300">{ar.digitalStale}</span> : null}
       </div>
       <InfluentialNews live={live} onOpen={onOpen} />
-      <ResilientNames rows={tape.rows} indexChange={index.quote.changePercent ?? index.quote.change} onOpen={onOpen} />
+      <ResilientNames rows={liveRows} indexChange={index.quote.changePercent ?? index.quote.change} onOpen={onOpen} />
 
       <div className="flex flex-wrap items-center gap-2">
         <input
@@ -292,7 +308,7 @@ export function DigitalDesk({
               filter === item.id ? "bg-white text-zinc-950" : "border border-white/10 text-zinc-300"
             }`}
           >
-            {item.label} {filterCount(item.id, tape.rows, shariah, query, opportunitySet, analysts)}
+            {item.label} {filterCount(item.id, liveRows, shariah, query, opportunitySet, analysts)}
           </button>
         ))}
       </div>

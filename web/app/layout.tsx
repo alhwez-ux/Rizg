@@ -6,6 +6,7 @@ import { Cairo, Tajawal } from "next/font/google";
 import { AppUpdateGuard } from "@/components/AppUpdateGuard";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { StreamBootstrap } from "@/components/StreamBootstrap";
+import { TickerChartAutoStart } from "@/components/TickerChartAutoStart";
 import { ConnectionGuardProvider } from "@/hooks/useConnectionGuard";
 import { SESSION_COOKIE } from "@/lib/auth/config";
 import { currentSessionEpoch } from "@/lib/auth/epoch";
@@ -84,6 +85,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           }}
         />
         <ServiceWorkerRegister />
+        <TickerChartAutoStart />
         <StreamBootstrap enabled={authenticated} />
         <ConnectionGuardProvider>
           <AppUpdateGuard />

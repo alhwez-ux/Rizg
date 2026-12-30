@@ -1171,7 +1171,7 @@ export const ar = {
   tickchartSyncLastClose: "آخر إغلاق مسجّل",
   tickchartSyncHint: "من متابع السوق في تكرتشارت: Ctrl+A ثم Ctrl+C ثم الصق الملف في UniTicker\\TCLive\\Export مع صف العناوين",
   tickchartOpen: "تكرتشارت",
-  tickchartOpenHint: "فتح تكرتشارت — يعمل فقط عند الضغط",
+  tickchartOpenHint: "تكرتشارت يفتح تلقائياً مع دخول المنصة",
   tickchartRefresh: "تحديث بيانات الجلسة",
   sahmkFallback: "احتياط سهمك اليدوي",
   sahmkFallbackBusy: "جاري الاحتياط اليدوي...",
