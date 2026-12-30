@@ -37,6 +37,8 @@ export interface OverviewReadyRow {
   deepLink: OverviewDeepLink;
   entry: number | null;
   stop: number | null;
+  target1: number | null;
+  target2: number | null;
   unsynced: boolean;
   distributive: boolean;
 }
@@ -99,16 +101,58 @@ function finitePrice(value: string | number | null | undefined): number | null {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+function roundPx(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/** Display targets from the plan already on the row. Missing levels fall back to 1R / 2R, otherwise null. */
+export function overviewPlanLevels(input: {
+  entry: number | null;
+  stop: number | null;
+  target1?: number | null;
+  target2?: number | null;
+}): { target1: number | null; target2: number | null } {
+  const entry = input.entry;
+  const stop = input.stop;
+  let target1 = finitePrice(input.target1);
+  let target2 = finitePrice(input.target2);
+  const risk = entry != null && stop != null && entry > stop ? entry - stop : null;
+  if (target1 == null && risk != null && entry != null) target1 = roundPx(entry + risk);
+  if (target2 == null && target1 != null && entry != null && target1 > entry) {
+    target2 = roundPx(entry + (target1 - entry) * 2);
+  } else if (target2 == null && risk != null && entry != null) {
+    target2 = roundPx(entry + risk * 2);
+  }
+  return { target1, target2 };
+}
+
 function proximityOf(price: number | null, trigger: number | null): number {
   if (price == null || trigger == null || !(price > 0) || !(trigger > 0)) return Number.POSITIVE_INFINITY;
   return Math.abs(trigger - price) / price;
 }
 
+function withPlanFallback(winner: OverviewReadyRow, other: OverviewReadyRow): OverviewReadyRow {
+  const entry = winner.entry ?? other.entry;
+  const stop = winner.stop ?? other.stop;
+  const levels = overviewPlanLevels({
+    entry,
+    stop,
+    target1: winner.target1 ?? other.target1,
+    target2: winner.target2 ?? other.target2,
+  });
+  return { ...winner, entry, stop, ...levels };
+}
+
 function betterReady(current: OverviewReadyRow | undefined, next: OverviewReadyRow): OverviewReadyRow {
   if (!current) return next;
   const rank = { pullback: 0, tradeBurst: 1, recommendation: 2 };
-  if (rank[next.source] < rank[current.source]) return { ...next, reason: `${next.reason} · ${current.reason}` };
-  return { ...current, reason: current.reason.includes(next.reason) ? current.reason : `${current.reason} · ${next.reason}` };
+  if (rank[next.source] < rank[current.source]) {
+    return withPlanFallback({ ...next, reason: `${next.reason} · ${current.reason}` }, current);
+  }
+  return withPlanFallback(
+    { ...current, reason: current.reason.includes(next.reason) ? current.reason : `${current.reason} · ${next.reason}` },
+    next,
+  );
 }
 
 export function collectReadyRows(input: {
@@ -137,6 +181,8 @@ export function collectReadyRows(input: {
       deepLink: "tradeBurst",
       entry: null,
       stop: null,
+      target1: null,
+      target2: null,
       unsynced: row.unsynced || quote?.unsynced === true || quote?.price == null,
       distributive: input.distributive.has(row.symbol),
     };
@@ -160,6 +206,7 @@ export function collectReadyRows(input: {
       deepLink: "pullback",
       entry: row.entry,
       stop: row.stop,
+      ...overviewPlanLevels({ entry: row.entry, stop: row.stop, target1: row.target1, target2: row.target2 }),
       unsynced,
       distributive: input.distributive.has(row.symbol),
     };
@@ -185,6 +232,11 @@ export function collectReadyRows(input: {
       deepLink: "recommendations",
       entry: finitePrice(row.entry_price),
       stop: finitePrice(row.stop_loss),
+      ...overviewPlanLevels({
+        entry: finitePrice(row.entry_price),
+        stop: finitePrice(row.stop_loss),
+        target1: finitePrice(row.target_price),
+      }),
       unsynced: false,
       distributive: false,
     };

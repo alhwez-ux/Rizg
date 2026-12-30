@@ -1,25 +1,31 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useIchimokuFallback } from "@/hooks/useIchimokuFallback";
 import { useSessionOverview } from "@/hooks/useSessionOverview";
 import { ar } from "@/lib/ar";
+import { cachedDailySeries } from "@/lib/dailySeries";
+import { ichimokuReading } from "@/lib/ichimoku";
 import { ICT_TIMING_CHASE, ICT_TIMING_OK, ICT_TIMING_SYNC, ICT_TIMING_WAIT, type IctTimingResult } from "@/lib/ictTiming";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { OverviewAlertRow, OverviewDeepLink, OverviewReadyRow, OverviewWatchRow } from "@/lib/sessionOverview";
 import type { ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
-const HEAD = "hidden min-h-8 items-center border-b border-zinc-700/80 bg-zinc-950/70 px-1.5 py-1 text-[10px] font-bold text-zinc-300 md:grid";
-const ROW = "grid min-h-[3.25rem] items-center gap-1 border-b border-zinc-800/90 px-1.5 py-1.5 last:border-b-0 md:min-h-11";
-const CELL = "min-w-0 px-0.5 text-center";
-const LABEL = "mb-0.5 block text-[9px] font-bold text-zinc-500 md:hidden";
+const HEAD =
+  "grid min-h-9 items-center border-b border-zinc-500/70 bg-zinc-800 px-1 py-1.5 text-[10px] font-bold text-zinc-50";
+const ROW = "grid min-h-11 items-center gap-0.5 border-b border-zinc-800/90 px-1 py-1.5 last:border-b-0";
+const CELL = "min-w-0 px-0.5 text-center tabular-nums";
+const LABEL = "hidden";
 
-const READY_GRID = "grid-cols-1 md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,0.75fr)_minmax(0,1.05fr)]";
-const WATCH_GRID = "grid-cols-1 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,0.9fr)]";
-const ALERT_GRID = "grid-cols-1 md:grid-cols-[minmax(0,1.55fr)_minmax(0,0.8fr)_minmax(0,1.35fr)_minmax(0,0.95fr)]";
+const READY_GRID =
+  "min-w-[52rem] grid-cols-[minmax(5.5rem,1.5fr)_minmax(3.1rem,0.72fr)_minmax(3.1rem,0.7fr)_minmax(3.4rem,0.95fr)_minmax(4.4rem,1.05fr)_minmax(3.2rem,0.72fr)_minmax(3.1rem,0.68fr)_minmax(3.1rem,0.68fr)_minmax(3.1rem,0.68fr)_minmax(3.1rem,0.68fr)]";
+const WATCH_GRID =
+  "min-w-[36rem] grid-cols-[minmax(5.5rem,1.55fr)_minmax(3.2rem,0.75fr)_minmax(3.2rem,0.72fr)_minmax(4.2rem,1.15fr)_minmax(4.4rem,1.2fr)_minmax(3.4rem,0.8fr)]";
+const ALERT_GRID =
+  "min-w-[28rem] grid-cols-[minmax(5.5rem,1.55fr)_minmax(3.2rem,0.8fr)_minmax(4.4rem,1.35fr)_minmax(3.6rem,0.95fr)]";
 
 const ICT_TONE: Record<IctTimingResult["status"], string> = {
   [ICT_TIMING_OK]: "border-emerald-400/50 bg-emerald-500/15 text-emerald-100",
@@ -27,6 +33,60 @@ const ICT_TONE: Record<IctTimingResult["status"], string> = {
   [ICT_TIMING_CHASE]: "border-rose-400/50 bg-rose-500/15 text-rose-100",
   [ICT_TIMING_SYNC]: "border-zinc-600 bg-zinc-900/80 text-zinc-300",
 };
+
+const ICT_RANK: Record<IctTimingResult["status"], number> = {
+  [ICT_TIMING_OK]: 4,
+  [ICT_TIMING_WAIT]: 3,
+  [ICT_TIMING_CHASE]: 2,
+  [ICT_TIMING_SYNC]: 1,
+};
+
+type SortDir = "asc" | "desc";
+type ReadySortColumn =
+  | "identity"
+  | "price"
+  | "change"
+  | "reason"
+  | "ict"
+  | "ichimoku"
+  | "entry"
+  | "target1"
+  | "target2"
+  | "stop";
+type WatchSortColumn = "identity" | "price" | "change" | "status" | "level" | "alert";
+
+interface TableSort<C extends string> {
+  column: C;
+  dir: SortDir;
+}
+
+function nextSort<C extends string>(current: TableSort<C> | null, column: C): TableSort<C> {
+  if (current?.column !== column || current.dir === "desc") return { column, dir: "asc" };
+  return { column, dir: "desc" };
+}
+
+function cmpText(left: string, right: string, dir: SortDir): number {
+  const value = left.localeCompare(right, "ar");
+  return dir === "asc" ? value : -value;
+}
+
+function cmpNum(left: number | null | undefined, right: number | null | undefined, dir: SortDir): number {
+  const a = left != null && Number.isFinite(left) ? left : null;
+  const b = right != null && Number.isFinite(right) ? right : null;
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return dir === "asc" ? a - b : b - a;
+}
+
+function ichimokuRank(symbol: string): number | null {
+  const series = cachedDailySeries(symbol);
+  const trend = series ? ichimokuReading(series.bars)?.trend ?? null : null;
+  if (trend === "up") return 3;
+  if (trend === "range") return 2;
+  if (trend === "down") return 1;
+  return null;
+}
 
 function IchimokuNote({ symbol }: { symbol: string }) {
   const reading = useIchimokuFallback(symbol, true);
@@ -81,8 +141,16 @@ function Slot({ label, children, className = "" }: { label: string; children: Re
   return (
     <div className={`${CELL} ${className}`}>
       <span className={LABEL}>{label}</span>
-      {children}
+      <div className="flex min-w-0 items-center justify-center">{children}</div>
     </div>
+  );
+}
+
+function PlanNum({ value }: { value: number | null }) {
+  return (
+    <span className="whitespace-nowrap font-mono text-[10px] tabular-nums text-zinc-100" dir="ltr">
+      {value == null ? "—" : formatPrice(value)}
+    </span>
   );
 }
 
@@ -116,14 +184,32 @@ function IdentityCell({
   );
 }
 
-function PriceCell({ price, changePct }: { price: number | null; changePct: number | null }) {
+function SortHead<C extends string>({
+  label,
+  column,
+  sort,
+  onSort,
+}: {
+  label: string;
+  column: C;
+  sort: TableSort<C> | null;
+  onSort: (column: C) => void;
+}) {
+  const active = sort?.column === column ? sort.dir : null;
   return (
-    <div className="flex min-w-0 flex-col items-center justify-center gap-0.5">
-      <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-zinc-100" dir="ltr">
-        {formatPrice(price)}
+    <button
+      type="button"
+      aria-sort={active === "asc" ? "ascending" : active === "desc" ? "descending" : "none"}
+      onClick={() => onSort(column)}
+      className={`${CELL} flex w-full flex-col items-center justify-center text-[10px] font-bold leading-tight ${
+        active ? "text-sky-200" : "text-zinc-50"
+      }`}
+    >
+      <span aria-hidden className="h-2 text-[8px] leading-none text-sky-300">
+        {active === "asc" ? "▲" : active === "desc" ? "▼" : ""}
       </span>
-      <ChangeText value={changePct} />
-    </div>
+      <span className="max-w-full truncate">{label}</span>
+    </button>
   );
 }
 
@@ -142,10 +228,47 @@ export function SessionOverviewCard({
 }) {
   const book = useSessionOverview(enabled, shariahFilter, trackedSymbols);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [readySort, setReadySort] = useState<TableSort<ReadySortColumn> | null>(null);
+  const [watchSort, setWatchSort] = useState<TableSort<WatchSortColumn> | null>(null);
 
   const scrollTo = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+
+  const readyRows = useMemo(() => {
+    if (!readySort) return book.ready;
+    const dir = readySort.dir;
+    return [...book.ready].sort((left, right) => {
+      let value = 0;
+      if (readySort.column === "identity") value = cmpText(left.name, right.name, dir);
+      else if (readySort.column === "price") value = cmpNum(left.price, right.price, dir);
+      else if (readySort.column === "change") value = cmpNum(left.changePct, right.changePct, dir);
+      else if (readySort.column === "reason") value = cmpText(left.reason.split(" · ")[0] ?? left.reason, right.reason.split(" · ")[0] ?? right.reason, dir);
+      else if (readySort.column === "ict") {
+        value = cmpNum(ICT_RANK[book.ict.get(left.symbol)?.status ?? ICT_TIMING_SYNC], ICT_RANK[book.ict.get(right.symbol)?.status ?? ICT_TIMING_SYNC], dir);
+      } else if (readySort.column === "ichimoku") value = cmpNum(ichimokuRank(left.symbol), ichimokuRank(right.symbol), dir);
+      else if (readySort.column === "entry") value = cmpNum(left.entry, right.entry, dir);
+      else if (readySort.column === "target1") value = cmpNum(left.target1, right.target1, dir);
+      else if (readySort.column === "target2") value = cmpNum(left.target2, right.target2, dir);
+      else if (readySort.column === "stop") value = cmpNum(left.stop, right.stop, dir);
+      return value !== 0 ? value : left.symbol.localeCompare(right.symbol, "en");
+    });
+  }, [book.ict, book.ready, readySort]);
+
+  const watchRows = useMemo(() => {
+    if (!watchSort) return book.watch;
+    const dir = watchSort.dir;
+    return [...book.watch].sort((left, right) => {
+      let value = 0;
+      if (watchSort.column === "identity") value = cmpText(left.name, right.name, dir);
+      else if (watchSort.column === "price") value = cmpNum(left.price, right.price, dir);
+      else if (watchSort.column === "change") value = cmpNum(left.changePct, right.changePct, dir);
+      else if (watchSort.column === "status") value = cmpText(left.reason.split(" · ")[0] ?? left.reason, right.reason.split(" · ")[0] ?? right.reason, dir);
+      else if (watchSort.column === "level") value = cmpNum(left.trigger, right.trigger, dir) || cmpText(left.triggerLabel, right.triggerLabel, dir);
+      else if (watchSort.column === "alert") value = cmpNum(left.distributive ? 1 : 0, right.distributive ? 1 : 0, dir);
+      return value !== 0 ? value : left.symbol.localeCompare(right.symbol, "en");
+    });
+  }, [book.watch, watchSort]);
 
   return (
     <section
@@ -153,10 +276,6 @@ export function SessionOverviewCard({
       dir="rtl"
       className="min-w-0 max-w-full space-y-3 overflow-x-hidden rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-3 text-zinc-100 shadow-glow sm:p-4"
     >
-      <div className="text-center">
-        <h2 className="text-lg font-bold text-zinc-50">{ar.overviewTitle}</h2>
-      </div>
-
       <div data-overview-pulse className="flex w-full min-w-0 flex-wrap items-center justify-center gap-1.5">
         {book.tapeLate ? (
           <span className="whitespace-nowrap rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-100">
@@ -209,15 +328,20 @@ export function SessionOverviewCard({
         ) : book.ready.length === 0 ? (
           <p className="rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-xs text-zinc-500">{ar.overviewReadyEmpty}</p>
         ) : (
-          <div dir="rtl" className="w-full min-w-0 overflow-hidden rounded-lg border border-zinc-800">
+          <div dir="rtl" className="w-full min-w-0 overflow-x-auto rounded-lg border border-zinc-700/80">
             <div className={`${HEAD} ${READY_GRID}`}>
-              <div className={CELL}>{ar.overviewColIdentity}</div>
-              <div className={CELL}>{ar.overviewColPrice}</div>
-              <div className={CELL}>{ar.overviewColReasonIct}</div>
-              <div className={CELL}>{ar.overviewColIchimoku}</div>
-              <div className={CELL}>{ar.overviewColPlan}</div>
+              <SortHead label={ar.overviewColIdentity} column="identity" sort={readySort} onSort={(column) => setReadySort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColPrice} column="price" sort={readySort} onSort={(column) => setReadySort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColChange} column="change" sort={readySort} onSort={(column) => setReadySort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColReason} column="reason" sort={readySort} onSort={(column) => setReadySort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColIct} column="ict" sort={readySort} onSort={(column) => setReadySort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColIchimoku} column="ichimoku" sort={readySort} onSort={(column) => setReadySort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColEntry} column="entry" sort={readySort} onSort={(column) => setReadySort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColTarget1} column="target1" sort={readySort} onSort={(column) => setReadySort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColTarget2} column="target2" sort={readySort} onSort={(column) => setReadySort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColStop} column="stop" sort={readySort} onSort={(column) => setReadySort((current) => nextSort(current, column))} />
             </div>
-            {book.ready.map((row) => (
+            {readyRows.map((row) => (
               <ReadyRow key={row.symbol} row={row} timing={book.ict.get(row.symbol)} onOpen={onOpenSymbol} />
             ))}
           </div>
@@ -229,14 +353,16 @@ export function SessionOverviewCard({
         {book.watch.length === 0 ? (
           <p className="rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-xs text-zinc-500">{ar.overviewWatchEmpty}</p>
         ) : (
-          <div dir="rtl" className="w-full min-w-0 overflow-hidden rounded-lg border border-zinc-800">
+          <div dir="rtl" className="w-full min-w-0 overflow-x-auto rounded-lg border border-zinc-700/80">
             <div className={`${HEAD} ${WATCH_GRID}`}>
-              <div className={CELL}>{ar.overviewColIdentity}</div>
-              <div className={CELL}>{ar.overviewColPrice}</div>
-              <div className={CELL}>{ar.overviewColStatus}</div>
-              <div className={CELL}>{ar.overviewColWarn}</div>
+              <SortHead label={ar.overviewColIdentity} column="identity" sort={watchSort} onSort={(column) => setWatchSort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColPrice} column="price" sort={watchSort} onSort={(column) => setWatchSort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColChange} column="change" sort={watchSort} onSort={(column) => setWatchSort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColStatus} column="status" sort={watchSort} onSort={(column) => setWatchSort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColLevel} column="level" sort={watchSort} onSort={(column) => setWatchSort((current) => nextSort(current, column))} />
+              <SortHead label={ar.overviewColWarn} column="alert" sort={watchSort} onSort={(column) => setWatchSort((current) => nextSort(current, column))} />
             </div>
-            {book.watch.map((row) => (
+            {watchRows.map((row) => (
               <WatchRow key={row.symbol} row={row} onOpen={onOpenSymbol} />
             ))}
           </div>
@@ -262,7 +388,7 @@ export function SessionOverviewCard({
           book.alerts.length === 0 ? (
             <p className="rounded-lg border border-dashed border-zinc-800 px-3 py-3 text-center text-xs text-zinc-500">{ar.overviewAlertEmpty}</p>
           ) : (
-            <div dir="rtl" className="w-full min-w-0 overflow-hidden rounded-lg border border-zinc-800">
+            <div dir="rtl" className="w-full min-w-0 overflow-x-auto rounded-lg border border-zinc-700/80">
               <div className={`${HEAD} ${ALERT_GRID}`}>
                 <div className={CELL}>{ar.overviewColIdentity}</div>
                 <div className={CELL}>{ar.followedColChange}</div>
@@ -295,26 +421,33 @@ function ReadyRow({
         <IdentityCell name={row.name} symbol={row.symbol} onOpen={onOpen} />
       </Slot>
       <Slot label={ar.overviewColPrice}>
-        <PriceCell price={row.price} changePct={row.changePct} />
+        <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-zinc-100" dir="ltr">
+          {formatPrice(row.price)}
+        </span>
       </Slot>
-      <Slot label={ar.overviewColReasonIct}>
-        <div className="flex min-w-0 flex-col items-center justify-center gap-1">
-          <Badge text={row.reason.split(" · ")[0] ?? row.reason} tone="ready" />
-          <IctBadge result={timing} />
-        </div>
+      <Slot label={ar.overviewColChange}>
+        <ChangeText value={row.changePct} />
+      </Slot>
+      <Slot label={ar.overviewColReason}>
+        <Badge text={row.reason.split(" · ")[0] ?? row.reason} tone="ready" />
+      </Slot>
+      <Slot label={ar.overviewColIct}>
+        <IctBadge result={timing} />
       </Slot>
       <Slot label={ar.overviewColIchimoku}>
         <IchimokuNote symbol={row.symbol} />
       </Slot>
-      <Slot label={ar.overviewColPlan}>
-        <div className="flex min-w-0 flex-col items-center justify-center gap-0.5 font-mono text-[10px] tabular-nums text-zinc-200" dir="ltr">
-          <span className="whitespace-nowrap">
-            {ar.overviewEntry} {row.entry == null ? "—" : formatPrice(row.entry)}
-          </span>
-          <span className="whitespace-nowrap">
-            {ar.overviewStop} {row.stop == null ? "—" : formatPrice(row.stop)}
-          </span>
-        </div>
+      <Slot label={ar.overviewColEntry}>
+        <PlanNum value={row.entry} />
+      </Slot>
+      <Slot label={ar.overviewColTarget1}>
+        <PlanNum value={row.target1} />
+      </Slot>
+      <Slot label={ar.overviewColTarget2}>
+        <PlanNum value={row.target2} />
+      </Slot>
+      <Slot label={ar.overviewColStop}>
+        <PlanNum value={row.stop} />
       </Slot>
     </div>
   );
@@ -333,15 +466,20 @@ function WatchRow({
         <IdentityCell name={row.name} symbol={row.symbol} onOpen={onOpen} />
       </Slot>
       <Slot label={ar.overviewColPrice}>
-        <PriceCell price={row.price} changePct={row.changePct} />
+        <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-zinc-100" dir="ltr">
+          {formatPrice(row.price)}
+        </span>
+      </Slot>
+      <Slot label={ar.overviewColChange}>
+        <ChangeText value={row.changePct} />
       </Slot>
       <Slot label={ar.overviewColStatus}>
-        <div className="flex min-w-0 flex-col items-center justify-center gap-1">
-          <Badge text={row.reason.split(" · ")[0] ?? row.reason} tone="watch" />
-          <span className="max-w-full truncate whitespace-nowrap font-mono text-[10px] tabular-nums text-zinc-300" dir="ltr" title={row.triggerLabel}>
-            {row.triggerLabel}
-          </span>
-        </div>
+        <Badge text={row.reason.split(" · ")[0] ?? row.reason} tone="watch" />
+      </Slot>
+      <Slot label={ar.overviewColLevel}>
+        <span className="max-w-full truncate whitespace-nowrap font-mono text-[10px] tabular-nums text-zinc-300" dir="ltr" title={row.triggerLabel}>
+          {row.triggerLabel}
+        </span>
       </Slot>
       <Slot label={ar.overviewColWarn}>
         {row.distributive ? <Badge text={ar.overviewDistributiveShort} tone="warn" /> : <span className="text-[10px] text-zinc-600">—</span>}
