@@ -267,6 +267,10 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
         });
         continue;
       }
+      if (!sessionLive && !closeLocked && Number.isFinite(row.close_price) && row.close_price > 0) {
+        next.push({ ...overlay, last_price: row.close_price });
+        continue;
+      }
       next.push({ ...overlay, close_price: Number.NaN, last_price: null, change_percent: null });
     }
     return next;
@@ -298,11 +302,14 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       const key = row.symbol.trim().toUpperCase();
       if (blocked.has(key)) return false;
       const fields = canonicalCloseFields(quoteSession.quoteMap.get(key));
-      if (fields.unsynced || fields.outOfBand) return false;
-      if (entryCloseConflict(row.entry_price, fields.price, fields.changePct)) return false;
+      const closedBook = !sessionLive && !closeLocked;
+      if (fields.outOfBand) return false;
+      if (fields.unsynced && !(closedBook && Number.isFinite(row.close_price) && row.close_price > 0)) return false;
+      const close = fields.price ?? (closedBook && Number.isFinite(row.close_price) ? row.close_price : null);
+      if (entryCloseConflict(row.entry_price, close, fields.changePct ?? row.change_percent)) return false;
       return true;
     });
-  }, [outflowRows, priced, quoteSession]);
+  }, [closeLocked, outflowRows, priced, quoteSession, sessionLive]);
   const flowCandidates = useMemo<FlowCandidate[]>(
     () =>
       priced.map((row) => ({
@@ -544,7 +551,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
                       </span>
                     </td>
                     <td className="p-3 font-bold tabular-nums" dir="ltr" title={row.change_percent != null ? formatPercent(row.change_percent, 2) : undefined}>
-                      {canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced
+                      {canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced && (sessionLive || closeLocked || !Number.isFinite(row.close_price))
                         ? "-"
                         : formatPrice(sessionLive ? (row.last_price ?? null) : Number.isFinite(row.close_price) ? row.close_price : null)}
                       <UnsyncedPriceMark show={canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced} />

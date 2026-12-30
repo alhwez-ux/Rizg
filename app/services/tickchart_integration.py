@@ -1897,7 +1897,7 @@ class TickChartFeed:
         for raw in rows:
             row = dict(raw)
             symbol = str(row.get("symbol") or "").strip().upper()
-            official = self._quotes.official_close(symbol)
+            official = self.completed_close(symbol)
             current = _json_number(row.get("close_price") or row.get("last_price"))
             if not symbol or official is None or current is None or abs(float(official) - current) < 0.005:
                 aligned.append(row)
@@ -2427,6 +2427,42 @@ class TickChartFeed:
                 merged[partial["date"]] = partial
         return [merged[day] for day in sorted(merged)]
 
+    def completed_close(self, symbol: str) -> float | None:
+        """Newest persisted close on or before the completed session. Does not write quotes."""
+
+        from app.services.tasi_clock import latest_completed_session
+
+        ticker = str(symbol or "").strip().upper()
+        if not ticker:
+            return None
+        cutoff = latest_completed_session().isoformat()
+        best_day = ""
+        best_price: float | None = None
+        for bar in self.daily_closes(ticker):
+            day = str(bar.get("date") or "")[:10]
+            price = _json_number(bar.get("close"))
+            if len(day) < 10 or day > cutoff or price is None or price <= 0:
+                continue
+            if not best_day or day >= best_day:
+                best_day = day
+                best_price = float(price)
+        quote = self._quotes.get(ticker) or {}
+        quote_day = str(quote.get("session_date") or "")[:10]
+        quote_price = _json_number(quote.get("last_price") or quote.get("close"))
+        if quote_price is not None and quote_price > 0 and quote_day == cutoff:
+            return float(quote_price)
+        if (
+            quote_price is not None
+            and quote_price > 0
+            and len(quote_day) == 10
+            and quote_day <= cutoff
+            and quote_day >= best_day
+        ):
+            return float(quote_price)
+        if best_price is not None:
+            return best_price
+        return self._quotes.official_close(ticker)
+
     def intraday_closes(self, symbol: str, interval: str) -> list[dict[str, Any]]:
         """Intraday bars from a candle store, if one exists. Never substitutes daily bars."""
 
@@ -2696,11 +2732,13 @@ class TickChartFeed:
             if in_session:
                 last = live.get("last_price") or self._quotes.display_price(symbol) or ranked_price
             else:
-                last = self._quotes.official_close(symbol) or self._quotes.display_price(symbol)
-                bars_for_day = history.get(symbol) or []
+                last = self.completed_close(symbol) or self._quotes.official_close(symbol) or self._quotes.display_price(symbol)
+                bars_for_day = self.daily_closes(symbol) or history.get(symbol) or []
                 close_day = str(stored.get("session_date") or "")[:10]
-                if len(close_day) < 10 and bars_for_day:
-                    close_day = str(bars_for_day[-1].get("date") or "")[:10]
+                if bars_for_day:
+                    stored_day = str(bars_for_day[-1].get("date") or "")[:10]
+                    if len(stored_day) == 10 and (len(close_day) < 10 or stored_day > close_day):
+                        close_day = stored_day
                 stale_close = len(close_day) >= 10 and close_day < completed_day
                 # A ranking print may fill a missing close. It must not replace the official close.
                 if last is None and ranked_price and stale_close:
@@ -2709,7 +2747,7 @@ class TickChartFeed:
                     last = ranked_price
             if not last:
                 continue
-            bars = history.get(symbol) or []
+            bars = self.daily_closes(symbol) or history.get(symbol) or []
             closes = [float(bar["close"]) for bar in bars if bar.get("close")]
             volumes = [float(bar.get("volume") or 0) for bar in bars]
             name = stored.get("name") or ranked.get("name") or names.get(symbol) or symbol

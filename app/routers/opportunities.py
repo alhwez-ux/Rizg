@@ -98,6 +98,28 @@ async def get_weekly_gift(
 
     feed = getattr(request.app.state, "tickchart", None)
     payload = scan_weekly_gift(feed, pure_only=pure_only, consensus_min=min_consensus)
+    return WeeklyGiftResponse.model_validate(_gift_payload(payload, pure_only=pure_only))
+
+
+@router.post("/weekly-gift/scan", response_model=WeeklyGiftResponse)
+async def scan_weekly_gift_snapshots(
+    request: Request,
+    pure_only: bool = Query(default=False, description="الأسهم النقية فقط"),
+    min_consensus: int = Query(default=4, ge=3, le=6, description="حد الإجماع لنشر هدية المنصة"),
+) -> WeeklyGiftResponse:
+    """Score a read-only close book. The live quote map is not written."""
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    snapshots = body.get("snapshots") if isinstance(body, dict) else None
+    rows = [row for row in snapshots or [] if isinstance(row, dict)]
+    payload = scan_weekly_gift(None, snapshots=rows, pure_only=pure_only, consensus_min=min_consensus)
+    return WeeklyGiftResponse.model_validate(_gift_payload(payload, pure_only=pure_only))
+
+
+def _gift_payload(payload: dict, *, pure_only: bool) -> dict:
     picks = [row for row in payload.get("picks") or [] if isinstance(row, dict) and _row_allowed(row, pure_only=pure_only)]
     payload["picks"] = picks
     payload["pick"] = picks[0] if picks else None
@@ -110,7 +132,7 @@ async def get_weekly_gift(
         payload["message"] = payload.get("message") or NO_CONSENSUS_MESSAGE
     else:
         payload["message"] = payload.get("message") or EMPTY_MESSAGE
-    return WeeklyGiftResponse.model_validate(payload)
+    return payload
 
 
 @router.get("/opening-breakout", response_model=OpeningBreakoutResponse)

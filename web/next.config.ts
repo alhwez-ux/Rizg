@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
     "/api/radar/stocks": ["./prisma/dev.db"],
     "/api/market/dividends": ["./data/dividends/snapshot.json"],
     "/api/market/history/[symbol]": ["./data/ohlc_cache/**/*.json", "./data/tickchart_daily.json"],
+    "/api/v1/opportunities/weekly-gift": ["./data/ohlc_cache/**/*.json", "./data/tickchart_daily.json"],
   },
   async headers() {
     const noStore = [

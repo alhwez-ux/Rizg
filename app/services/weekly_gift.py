@@ -793,16 +793,25 @@ def _symbols(feed: Any) -> list[str]:
 def _feed_bars(feed: Any, symbol: str, session: date) -> list[dict[str, Any]]:
     """History through the completed session. A later print never replaces that close."""
 
-    book = getattr(feed, "_quotes", None)
-    history = getattr(book, "close_history", None)
     rows: list[Any] = []
-    if callable(history):
+    reader = getattr(feed, "daily_closes", None)
+    if callable(reader):
         try:
-            loaded = history(symbol)
+            loaded = reader(symbol)
         except Exception:
             loaded = []
         if isinstance(loaded, list):
             rows.extend(loaded)
+    book = getattr(feed, "_quotes", None)
+    if not rows:
+        history = getattr(book, "close_history", None)
+        if callable(history):
+            try:
+                loaded = history(symbol)
+            except Exception:
+                loaded = []
+            if isinstance(loaded, list):
+                rows.extend(loaded)
     cutoff = session.isoformat()
     official = _official_session_bar(book, symbol, cutoff)
     completed: list[Any] = []
