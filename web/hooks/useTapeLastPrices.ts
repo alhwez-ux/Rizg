@@ -9,7 +9,7 @@ import { useYahooQuoteSync } from "@/hooks/useYahooQuoteSync";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 import { isPostCloseSession } from "@/lib/tasiClock";
-import { buildQuoteSession, canonicalCloseFields, rememberExternalQuote, subscribeYahooQuotes, watchQuoteSymbols } from "@/lib/quoteSession";
+import { buildQuoteSession, canonicalCloseFields, subscribeYahooQuotes, watchQuoteSymbols } from "@/lib/quoteSession";
 
 const radarPrices = new Map<string, number>();
 const tapeChanges = new Map<string, number>();
@@ -20,7 +20,6 @@ export function publishRadarShownPrice(symbol: string, price: number | null | un
   if (!key || price == null || !Number.isFinite(price) || price <= 0) return;
   if (radarPrices.get(key) === price) return;
   radarPrices.set(key, price);
-  rememberExternalQuote(key, price, "radar");
   radarListeners.forEach((listener) => listener());
 }
 
@@ -69,7 +68,6 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
     () => new Set(wantedKey ? wantedKey.split(",") : []),
     [wantedKey],
   );
-  const [tape, setTape] = useState<Map<string, number>>(new Map());
   const [tick, setTick] = useState(0);
   const wantedRef = useRef(wanted);
   wantedRef.current = wanted;
@@ -93,25 +91,15 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
         const response = await apiFetch("/api/v1/tickchart/tape", { timeoutMs: 20_000 });
         const payload = (await response.json().catch(() => null)) as { data?: unknown } | null;
         if (!response.ok || !payload || !Array.isArray(payload.data) || stopped) return;
-        const batch = new Map<string, number>();
         for (const item of payload.data) {
           if (!item || typeof item !== "object") continue;
           const row = item as { symbol?: unknown; last_price?: unknown; price?: unknown; price_change_pct?: unknown };
           const symbol = String(row.symbol || "").trim().toUpperCase();
-          const price = Number(row.last_price ?? row.price);
-          if (!wantedRef.current.has(symbol) || !Number.isFinite(price) || price <= 0) continue;
-          if (session.quoteMap.get(symbol)?.source === "live") continue;
-          batch.set(symbol, price);
-          rememberExternalQuote(symbol, price, "tape");
+          if (!wantedRef.current.has(symbol)) continue;
           const change = Number(row.price_change_pct);
           if (Number.isFinite(change)) tapeChanges.set(symbol, change);
         }
-        if (batch.size === 0) return;
-        setTape((prev) => {
-          const next = new Map(prev);
-          for (const [symbol, price] of batch) next.set(symbol, price);
-          return next;
-        });
+        setTick((value) => value + 1);
       } catch {
         // The next tape poll retries. Canonical last-valid quotes stay on screen.
       }
@@ -144,20 +132,5 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
     };
   }, []);
 
-  return useMemo(() => {
-    const next = pricesFromSession(wanted);
-    const closed = isPostCloseSession();
-    for (const symbol of wanted) {
-      if (next.has(symbol)) continue;
-      if (closed) continue;
-      const tapePrice = tape.get(symbol);
-      if (tapePrice != null) {
-        next.set(symbol, tapePrice);
-        continue;
-      }
-      const radar = radarPrices.get(symbol);
-      if (radar != null) next.set(symbol, radar);
-    }
-    return next;
-  }, [tape, tick, wanted]);
+  return useMemo(() => pricesFromSession(wanted), [tick, wanted]);
 }

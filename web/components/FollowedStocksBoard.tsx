@@ -23,7 +23,8 @@ import { useLiveRadar } from "@/hooks/useLiveRadar";
 import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLastPrices";
 import { lastSuppressedReason } from "@/lib/alertEligibility";
 import { liveStockQuote } from "@/lib/liveFeedQuote";
-import { quoteDisplayReady, quoteMapBridge, watchQuoteSymbols, type CanonicalQuote } from "@/lib/quoteSession";
+import { canonicalCloseFields, quoteDisplayReady, quoteLinkAttrs, quoteMapBridge, watchQuoteSymbols, type CanonicalQuote } from "@/lib/quoteSession";
+import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 import { quoteGateHealthy, quoteGateLabel, symbolQuoteGate } from "@/lib/quoteGate";
 import { ar } from "@/lib/ar";
@@ -32,7 +33,7 @@ import { sectorRankForSymbol } from "@/lib/sectorOrder";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { readFiredSurges, SURGE_EVENT } from "@/lib/surgeSession";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
-import { canonicalScreenQuote, outsideDailyBand } from "@/lib/canonicalScreenQuote";
+import { outsideDailyBand } from "@/lib/canonicalScreenQuote";
 import { fallbackExitForQuote, LIQUIDITY_EXIT_CRITICAL } from "@/lib/liquidityExitFallback";
 import { PriceZoneFilterChips, PriceZoneHint } from "@/components/PriceZoneHint";
 import {
@@ -333,12 +334,13 @@ function FollowedStockRow({
   const liveFeed = useLiveFeedQuotes();
   /** The 127.0.0.1:4000 store stays canonical when stale; the header freshness badge carries the stale/closed tag. */
   const tape = liveStockQuote(liveFeed.stocks, company.symbol);
-  const verified = quoteDisplayReady(mapped);
-  const bridge = verified ? quoteMapBridge(mapped, tape) : null;
-  const screen = canonicalScreenQuote(bridge, report, { feedAt: liveFeed.receivedAt });
+  const fields = canonicalCloseFields(mapped);
+  const verified = quoteDisplayReady(mapped) && !fields.unsynced;
+  const bridge = verified ? quoteMapBridge(mapped, null) : null;
+  const link = quoteLinkAttrs(mapped);
   useEffect(() => {
-    publishRadarShownPrice(company.symbol, screen.price ?? bridge?.price ?? null);
-  }, [bridge?.price, company.symbol, screen.price]);
+    publishRadarShownPrice(company.symbol, fields.price);
+  }, [company.symbol, fields.price]);
   useEffect(() => () => clearRadarShownPrice(company.symbol), [company.symbol]);
 
   const name = company.nameLocked
@@ -346,35 +348,23 @@ function FollowedStockRow({
     : shortCompanyName(displayCompanyTitle(company.symbol, company.symbolName) || company.symbolName || company.symbol);
   const pending = loading && !report;
   const dash = "—";
-  /** Price cells stay on — until the verified quoteMap close resolves. */
+  const unsyncedDash = "-";
+  /** Price cells stay on - until the verified quoteMap close resolves. */
   const pricePending = !verified;
-  const openPrice = verified ? screen.open ?? shownOpen(company.symbol, report) : null;
-  const currentPrice = verified ? screen.price : null;
-  const highPrice = verified
-    ? screen.high ??
-      shownExtreme(
-        company.symbol,
-        [positivePrice(report?.session_high), positivePrice(report?.book_high), currentPrice],
-        currentPrice,
-        heldHighs,
-        "high",
-      )
-    : null;
-  const lowPrice = verified
-    ? screen.low ??
-      shownExtreme(
-        company.symbol,
-        [positivePrice(report?.session_low), positivePrice(report?.book_low), currentPrice],
-        currentPrice,
-        heldLows,
-        "low",
-      )
-    : null;
+  const openPrice = verified ? fields.open : null;
+  const currentPrice = verified ? fields.price : null;
+  const highPrice = verified && mapped?.high != null && mapped.high > 0 ? mapped.high : null;
+  const lowPrice = verified && mapped?.low != null && mapped.low > 0 ? mapped.low : null;
   /** Displayed النسبة is official day-over-day; open-relative stays in the tooltip only. */
-  const changePercent = finitePercent(screen.changePct);
-  const priorClosePct = finitePercent(screen.priorClosePct);
-  const openPct = finitePercent(screen.openPct);
-  const drawdownPct = screen.drawdownPct;
+  const changePercent = finitePercent(fields.changePct);
+  const priorClosePct = finitePercent(fields.priorClosePct);
+  const openPct = finitePercent(fields.openPct);
+  const drawdownPct =
+    currentPrice != null && highPrice != null && highPrice > 0 && currentPrice < highPrice
+      ? ((highPrice - currentPrice) / highPrice) * 100
+      : currentPrice != null && highPrice != null
+        ? 0
+        : null;
   const drawdownTitle =
     drawdownPct != null && drawdownPct > 0 ? `${ar.sessionDrawdown} -${drawdownPct.toFixed(2)}%` : null;
   const priorCloseTitle =
@@ -384,14 +374,17 @@ function FollowedStockRow({
     quoteStamp(mapped?.asOf ?? report?.quoted_at),
     priorCloseTitle,
     drawdownTitle,
-    screen.lag || !verified ? "غير متزامن" : null,
+    mapped?.sessionDate ?? link["data-session-date"],
+    link["data-sync-status"],
+    !verified ? ar.quoteSyncRetry : null,
+    !verified ? "غير متزامن" : null,
     outsideDailyBand(changePercent, company.symbol) ? "مراجعة مرجع" : null,
   ]
     .filter(Boolean)
     .join(" · ") || undefined;
   const quoteGate = symbolQuoteGate({
     bridge,
-    bridgeLive: liveFeed.live && !screen.lag,
+    bridgeLive: liveFeed.live && verified && mapped?.lag !== true,
     receivedAt: mapped?.asOf ?? liveFeed.receivedAt,
     server: report?.quote_gate,
     localReason: lastSuppressedReason(company.symbol),
@@ -419,11 +412,11 @@ function FollowedStockRow({
   const zone = criticalAlert
     ? readPriceZone(currentPrice, [])
     : readPriceZone(currentPrice, [
-        supportLevel(currentPrice, screen.low ?? report?.session_low, "قاع الجلسة"),
+        supportLevel(currentPrice, lowPrice, "قاع الجلسة"),
         supportLevel(currentPrice, report?.book_low, "دعم التأرجح"),
         supportLevel(currentPrice, report?.stop_loss, "وقف الخسارة"),
         supportLevel(currentPrice, report?.session_vwap ?? report?.vwap, "متوسط الجلسة"),
-        resistanceLevel(currentPrice, screen.high ?? report?.session_high, "قمة الجلسة"),
+        resistanceLevel(currentPrice, highPrice, "قمة الجلسة"),
         resistanceLevel(currentPrice, report?.book_high, "مقاومة التأرجح"),
         resistanceLevel(currentPrice, report?.target_price, "الهدف"),
         resistanceLevel(currentPrice, report?.session_vwap ?? report?.vwap, "متوسط الجلسة"),
@@ -448,6 +441,9 @@ function FollowedStockRow({
   return (
     <tr
       data-followed-row={company.symbol}
+      data-session-date={link["data-session-date"]}
+      data-sync-status={link["data-sync-status"]}
+      data-source-age={link["data-source-age"]}
       tabIndex={0}
       onClick={onRowClick}
       onKeyDown={(event) => {
@@ -537,7 +533,7 @@ function FollowedStockRow({
         data-quote-source={mapped?.feed ?? "TC"}
         data-quote-asof={mapped?.asOf ?? ""}
       >
-        <span dir="ltr">{pricePending ? dash : money(openPrice)}</span>
+        <span dir="ltr">{pricePending ? unsyncedDash : money(openPrice)}</span>
       </td>
       <td
         className={`${NUM} font-mono font-semibold tabular-nums ${toneClass(priceTone)}`}
@@ -546,17 +542,10 @@ function FollowedStockRow({
         data-quote-asof={mapped?.asOf ?? ""}
       >
         <PriceZoneHint reading={pricePending ? readPriceZone(null, []) : zone} override={criticalAlert}>
-          <span dir="ltr" data-followed-price={currentPrice ?? ""}>{pricePending ? dash : money(currentPrice)}</span>
+          <span dir="ltr" data-followed-price={currentPrice ?? ""}>{pricePending ? unsyncedDash : money(currentPrice)}</span>
         </PriceZoneHint>
-        {screen.lag || !verified ? (
-          <span
-            data-quote-lag={company.symbol}
-            data-quote-session={screen.sessionDate ?? ""}
-            title="غير متزامن"
-            className="ms-1 inline-block max-w-[7.5rem] truncate align-middle text-[9px] font-bold leading-none text-amber-200"
-          >
-            غير متزامن
-          </span>
+        {!verified ? (
+          <UnsyncedPriceMark show />
         ) : outsideDailyBand(changePercent, company.symbol) ? (
           <span
             data-quote-band={company.symbol}
@@ -584,7 +573,7 @@ function FollowedStockRow({
         data-quote-source={mapped?.feed ?? "TC"}
         data-quote-asof={mapped?.asOf ?? ""}
       >
-        <span dir="ltr" className="tabular-nums">{pricePending ? dash : changePercent == null ? ar.missingFromSource : formatPercent(changePercent, 2)}</span>
+        <span dir="ltr" className="tabular-nums">{pricePending ? unsyncedDash : changePercent == null ? ar.missingFromSource : formatPercent(changePercent, 2)}</span>
       </td>
       <td
         className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}
@@ -592,7 +581,7 @@ function FollowedStockRow({
         data-quote-source={mapped?.feed ?? "TC"}
         data-quote-asof={mapped?.asOf ?? ""}
       >
-        <span dir="ltr">{pricePending ? dash : money(highPrice)}</span>
+        <span dir="ltr">{pricePending ? unsyncedDash : money(highPrice)}</span>
       </td>
       <td
         className={`${NUM} font-mono font-semibold tabular-nums text-zinc-100`}
@@ -600,7 +589,7 @@ function FollowedStockRow({
         data-quote-source={mapped?.feed ?? "TC"}
         data-quote-asof={mapped?.asOf ?? ""}
       >
-        <span dir="ltr">{pricePending ? dash : money(lowPrice)}</span>
+        <span dir="ltr">{pricePending ? unsyncedDash : money(lowPrice)}</span>
       </td>
       <Cell>
         <span data-ichimoku-desktop>
@@ -755,6 +744,7 @@ export function FollowedStocksBoard({
     return () => window.clearInterval(timer);
   }, []);
   const closeHeader = sessionLive ? ar.followedLive : ar.followedColClose;
+  const quotesPending = companies.some((company) => canonicalCloseFields(quoteSession.quoteMap.get(company.symbol.trim().toUpperCase())).unsynced);
   const [sort, setSort] = useState<FollowedSort | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [zoneFilter, setZoneFilter] = useState<PriceZoneFilter>("all");
@@ -837,6 +827,7 @@ export function FollowedStocksBoard({
         <p className="text-center text-sm text-zinc-500">{emptyLabel}</p>
       ) : (
         <div className="w-full min-w-0 max-w-full overflow-x-hidden">
+          <QuoteSyncHint pending={quotesPending} />
           {mobileColumns === "followed" ? (
             <div className="mb-2 flex justify-center">
               <PriceZoneFilterChips value={zoneFilter} onChange={setZoneFilter} />

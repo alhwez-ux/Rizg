@@ -6,6 +6,9 @@ import { entryPriceClass } from "@/components/EntryPriceMark";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
+import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
+import { quoteLinkAttrs } from "@/lib/quoteSession";
 import { useFastRebound } from "@/hooks/useFastRebound";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { LossFlag } from "@/components/LossFlag";
@@ -132,6 +135,7 @@ export function FastReboundCard({
         </p>
       ) : (
         <div className="w-full min-w-0 max-w-full overflow-x-hidden">
+          <QuoteSyncHint pending={tableRows.some((row) => !Number.isFinite(row.lastPrice) || !(row.lastPrice > 0))} />
           <table data-fast-rebound-table className="w-full max-w-full table-fixed border-collapse text-center">
             <colgroup>
               <col className="w-[16%]" />
@@ -195,8 +199,17 @@ function FastReboundRowView({
   const name = shortCompanyName(row.name) || row.name;
   const klass = fastReboundClassLabel(row.symbol, row.shariahStatus);
   const scoreClass = row.score > 0 ? "num-up" : "num-flat";
+  const quote = useCanonicalQuote(row.symbol);
+  const link = quoteLinkAttrs(quote);
+  const unsynced = !Number.isFinite(row.lastPrice) || !(row.lastPrice > 0);
   return (
-    <tr data-fast-rebound-row={row.symbol} className="bg-zinc-950/40">
+    <tr
+      data-fast-rebound-row={row.symbol}
+      data-session-date={link["data-session-date"]}
+      data-sync-status={unsynced ? "unsynced" : link["data-sync-status"]}
+      data-source-age={link["data-source-age"]}
+      className="bg-zinc-950/40"
+    >
       <td className={CELL}>
         <button
           type="button"
@@ -267,7 +280,8 @@ function FastReboundRowView({
         className={`${NUM} ${tone ? priceToneClass[tone] : ohlc === "up" ? "num-up" : ohlc === "down" ? "num-down" : ""}`}
         dir="ltr"
       >
-        {formatPrice(row.lastPrice)}
+        {unsynced ? "-" : formatPrice(row.lastPrice)}
+        <UnsyncedPriceMark show={unsynced} />
         <StaleSnapshotBadge symbol={row.symbol} />
       </td>
     </tr>

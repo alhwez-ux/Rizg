@@ -118,10 +118,46 @@ function isVerifiedClose(quote: CanonicalQuote | null | undefined): boolean {
   return isYahooQuote(quote) || quote.source === "live" || quote.source === "cached_closed";
 }
 
+/** Display prices may come only from a verified session print, never radar/tape/scan leftovers. */
+export function isCanonicalDisplayQuote(quote: CanonicalQuote | null | undefined): boolean {
+  if (!quote || !(quote.price > 0) || quote.lag) return false;
+  if (isYahooQuote(quote)) return true;
+  if (quote.feed !== "TC") return false;
+  return quote.source === "live" || quote.source === "cached_closed" || (quote.source === "snapshot" && quote.fallback);
+}
+
+export type QuoteSyncStatus = "synced" | "unsynced" | "unhydrated";
+
+export function quoteSyncMeta(
+  quote: CanonicalQuote | null | undefined,
+  now: Date = new Date(),
+): { sessionDate: string; syncStatus: QuoteSyncStatus; sourceAge: number | null } {
+  const sessionDate = quote?.sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(quote.sessionDate) ? quote.sessionDate : activeSessionDate(now);
+  const sourceAge = quote?.ageMs ?? null;
+  if (!quote || !(quote.price > 0)) return { sessionDate, syncStatus: "unhydrated", sourceAge };
+  if (!quoteDisplayReady(quote, now)) return { sessionDate, syncStatus: "unsynced", sourceAge };
+  return { sessionDate, syncStatus: "synced", sourceAge };
+}
+
+export function quoteLinkAttrs(quote: CanonicalQuote | null | undefined, now: Date = new Date()): {
+  "data-session-date": string;
+  "data-sync-status": QuoteSyncStatus;
+  "data-source-age": string;
+} {
+  const meta = quoteSyncMeta(quote, now);
+  return {
+    "data-session-date": meta.sessionDate,
+    "data-sync-status": meta.syncStatus,
+    "data-source-age": meta.sourceAge == null ? "" : String(meta.sourceAge),
+  };
+}
+
 /** After close, wait for Yahoo before painting so a stale TickerChart snapshot cannot flash. */
 export function quoteDisplayReady(quote: CanonicalQuote | null | undefined, now: Date = new Date()): quote is CanonicalQuote {
   if (!quote || !(quote.price > 0) || quote.lag) return false;
-  if (!isPostCloseSession(now)) return isVerifiedClose(quote) || quote.feed === "TC";
+  if (!quote.sessionDate || quoteLagsSession(quote.sessionDate, now)) return false;
+  if (!isCanonicalDisplayQuote(quote)) return false;
+  if (!isPostCloseSession(now)) return true;
   const yahoo = yahooOverlay.get(quote.symbol.trim().toUpperCase());
   if (!yahoo || yahoo.lag || !(yahoo.price > 0)) return false;
   if (isYahooQuote(quote)) return true;
@@ -300,10 +336,9 @@ function positivePrice(value: number | null | undefined): number | null {
 }
 
 function sessionDateOf(asOf: string | null, now: Date): string {
-  const active = activeSessionDate(now);
   const stamped = riyadhDateOf(asOf);
-  if (stamped && stamped > active) return stamped;
-  return active;
+  if (stamped) return stamped;
+  return activeSessionDate(now);
 }
 
 /** Footer/session label: newest verified quote day, never a lagging receivedAt or prior close. */
@@ -347,7 +382,8 @@ function quoteFromStock(
   if (!price) return null;
   const source: QuoteSessionSource = live ? "live" : "cached_closed";
   const rowAsOf = row.asOf ?? asOf;
-  const sessionDate = quoteSessionDate(row, row.asOf ?? asOf) ?? feedSessionDate;
+  const stamped = quoteSessionDate(row, row.asOf ?? asOf);
+  const sessionDate = stamped ?? feedSessionDate;
   const ageMs = liveFeedAgeMs(rowAsOf, now);
   const quote: CanonicalQuote = {
     symbol: String(row.symbol ?? "").trim().toUpperCase(),
@@ -369,7 +405,7 @@ function quoteFromStock(
     fallback: !live,
     ageMs,
     tag: null,
-    lag: quoteLagsSession(sessionDate, now),
+    lag: !stamped || quoteLagsSession(sessionDate, now),
   };
   quote.tag = quoteFallbackTag(quote);
   return quote;
@@ -457,6 +493,7 @@ export function buildQuoteSession(feed: LiveFeedClientSnapshot | null | undefine
       continue;
     }
     if (!held || held.lag) continue;
+    if (!isVerifiedClose(held) && !isYahooQuote(held)) continue;
     const restored: CanonicalQuote = {
       ...held,
       fallback: true,
@@ -501,7 +538,7 @@ export function canonicalCloseFields(quote: CanonicalQuote | null | undefined): 
   unsynced: boolean;
   outOfBand: boolean;
 } {
-  if (!quoteDisplayReady(quote)) {
+  if (!quoteDisplayReady(quote) || !quote) {
     return { price: null, open: null, prevClose: null, changePct: null, priorClosePct: null, openPct: null, unsynced: true, outOfBand: false };
   }
   const open = quote.open != null && quote.open > 0 ? quote.open : null;

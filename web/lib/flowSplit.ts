@@ -170,13 +170,13 @@ export function classifyFlowSplit(
   const name = displayCompanyTitle(symbol, candidate.name) || candidate.name || symbol;
   const ready = quoteDisplayReady(quote);
   const fields = canonicalCloseFields(ready ? quote : null);
-  const price = fields.price ?? positive(candidate.expectedOpen);
-  const open = fields.open ?? positive(candidate.prevClose);
+  const price = fields.price;
+  const open = fields.open;
   const high = ready && quote ? quote.high : null;
   const changePct = fields.changePct;
   const tapePrice = tape?.lastPrice ?? null;
   const sameSessionTape = tapeSameSession(tape, ready ? quote : null);
-  const unsynced = Boolean(sameSessionTape && fields.price != null && tapePrice != null && pricesDisagree(fields.price, tapePrice));
+  const unsynced = !ready || fields.unsynced || Boolean(sameSessionTape && fields.price != null && tapePrice != null && pricesDisagree(fields.price, tapePrice));
   const netFlow = sameSessionTape && !unsynced && tape?.netFlow != null ? tape.netFlow : candidate.netFlow ?? null;
   const rvol = candidate.rvol ?? null;
   const flippedOut = wasReactive && outflowNow(candidate, netFlow);

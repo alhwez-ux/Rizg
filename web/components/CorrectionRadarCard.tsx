@@ -4,10 +4,11 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import { CompanyName } from "@/components/CompanyName";
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
 import { useCorrectionRadar } from "@/hooks/useCorrectionRadar";
-import { useCanonicalQuote } from "@/hooks/useQuoteSession";
+import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
-import { canonicalCloseFields } from "@/lib/quoteSession";
+import { canonicalCloseFields, quoteLinkAttrs } from "@/lib/quoteSession";
 import { ar } from "@/lib/ar";
 import {
   sortCorrectionRows,
@@ -87,6 +88,8 @@ export function CorrectionRadarCard({
   );
   const visible = useMemo(() => sortCorrectionRows(filtered, sort), [filtered, sort]);
   useTapeLastPrices(useMemo(() => scoped.map((row) => row.symbol), [scoped]));
+  const quoteSession = useQuoteSession();
+  const quotesPending = scoped.some((row) => canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced);
   const approachCount = scoped.filter((row) => row.signal_kind === "approach").length;
   const reboundCount = scoped.filter((row) => row.signal_kind === "rebound").length;
 
@@ -111,6 +114,7 @@ export function CorrectionRadarCard({
       ) : (
         <>
           {late ? <p className="mb-3 text-center text-xs text-zinc-500">{ar.liveTicksUpdating}</p> : null}
+          <QuoteSyncHint pending={quotesPending} />
           <div className="mb-4 flex flex-wrap items-center justify-center gap-2">
             {(
               [
@@ -219,9 +223,17 @@ function CorrectionPriceRow({
   row: CorrectionRadarRow;
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
-  const last = canonicalCloseFields(useCanonicalQuote(row.symbol)).price;
+  const quote = useCanonicalQuote(row.symbol);
+  const last = canonicalCloseFields(quote).price;
+  const link = quoteLinkAttrs(quote);
   return (
-    <tr key={row.symbol} className="block border-b border-zinc-800/80 py-3 text-start md:table-row md:py-0 md:align-top">
+    <tr
+      key={row.symbol}
+      data-session-date={link["data-session-date"]}
+      data-sync-status={link["data-sync-status"]}
+      data-source-age={link["data-source-age"]}
+      className="block border-b border-zinc-800/80 py-3 text-start md:table-row md:py-0 md:align-top"
+    >
       <td className="block pb-1 md:table-cell md:p-3">
         <button
           type="button"
@@ -232,7 +244,8 @@ function CorrectionPriceRow({
         </button>
       </td>
       <td className="block whitespace-nowrap pb-2 font-mono text-sm tabular-nums text-zinc-100 md:table-cell md:p-3" dir="ltr">
-        {formatPrice(last)}
+        {last == null ? "-" : formatPrice(last)}
+        <UnsyncedPriceMark show={last == null} />
       </td>
       <td className="block pb-2 md:table-cell md:p-3">
         <AlertBadge row={row} />

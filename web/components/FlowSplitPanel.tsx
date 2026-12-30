@@ -2,9 +2,12 @@
 
 import { useState } from "react";
 
+import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { ar } from "@/lib/ar";
 import { formatMoney, formatPercent, formatPrice } from "@/lib/liquidity";
 import type { FlowSplitRow } from "@/lib/flowSplit";
+import { quoteLinkAttrs } from "@/lib/quoteSession";
 
 type FlowTab = "reactive" | "accumulation" | "outflow";
 
@@ -28,9 +31,16 @@ function FlowRow({
   tab: FlowTab;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
+  const quote = useCanonicalQuote(row.symbol);
+  const link = quoteLinkAttrs(quote);
   const changeClass = row.changePct == null ? "" : row.changePct > 0 ? "followed-up" : row.changePct < 0 ? "followed-down" : "";
   return (
-    <li className="min-w-0 space-y-1.5 rounded-xl border border-white/10 bg-zinc-950/40 px-2 py-2">
+    <li
+      data-session-date={link["data-session-date"]}
+      data-sync-status={row.unsynced ? "unsynced" : link["data-sync-status"]}
+      data-source-age={link["data-source-age"]}
+      className="min-w-0 space-y-1.5 rounded-xl border border-white/10 bg-zinc-950/40 px-2 py-2"
+    >
       <div className="flex min-w-0 flex-wrap items-center justify-center gap-2">
         <button
           type="button"
@@ -44,11 +54,12 @@ function FlowRow({
           {row.symbol}
         </span>
         <span className="font-mono text-xs tabular-nums text-zinc-100" dir="ltr">
-          {formatPrice(row.price)}
+          {row.unsynced || row.price == null ? "-" : formatPrice(row.price)}
         </span>
         <span className={`font-mono text-xs tabular-nums ${changeClass}`} dir="ltr">
-          {row.changePct == null ? "—" : formatPercent(row.changePct, 2)}
+          {row.unsynced || row.changePct == null ? "-" : formatPercent(row.changePct, 2)}
         </span>
+        <UnsyncedPriceMark show={row.unsynced || row.price == null} />
       </div>
       <div className="flex min-w-0 flex-wrap items-center justify-center gap-1.5 text-[10px] font-bold">
         {row.netFlow != null ? (
@@ -121,6 +132,7 @@ export function FlowSplitPanel({
         ))}
       </div>
       {tab === "accumulation" ? <p className="mt-2 text-[11px] leading-5 text-zinc-400">{ar.flowAccumulationHint}</p> : null}
+      <QuoteSyncHint pending={rows.some((row) => row.unsynced || row.price == null)} />
       {rows.length === 0 ? (
         <p className="mt-3 text-xs text-zinc-500">{empty}</p>
       ) : (

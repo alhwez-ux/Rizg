@@ -4,8 +4,11 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useIchimokuFallback } from "@/hooks/useIchimokuFallback";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { useSessionOverview } from "@/hooks/useSessionOverview";
+import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
 import { ar } from "@/lib/ar";
+import { quoteLinkAttrs } from "@/lib/quoteSession";
 import { cachedDailySeries } from "@/lib/dailySeries";
 import { ichimokuReading } from "@/lib/ichimoku";
 import { ICT_TIMING_CHASE, ICT_TIMING_OK, ICT_TIMING_SYNC, ICT_TIMING_WAIT, type IctTimingResult } from "@/lib/ictTiming";
@@ -355,6 +358,8 @@ export function SessionOverviewCard({
         </button>
       </div>
 
+      <QuoteSyncHint pending={book.tapeLate || (book.ready.length === 0 && book.watch.length === 0 && Boolean(book.error))} />
+
       {book.error && book.ready.length === 0 && book.watch.length === 0 ? (
         <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{book.error}</p>
       ) : null}
@@ -453,18 +458,26 @@ function ReadyRow({
   timing: IctTimingResult | undefined;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
+  const link = quoteLinkAttrs(useCanonicalQuote(row.symbol));
   return (
-    <div dir="rtl" className={`${ROW} ${READY_GRID} bg-zinc-950/40`}>
+    <div
+      dir="rtl"
+      data-session-date={link["data-session-date"]}
+      data-sync-status={row.unsynced ? "unsynced" : link["data-sync-status"]}
+      data-source-age={link["data-source-age"]}
+      className={`${ROW} ${READY_GRID} bg-zinc-950/40`}
+    >
       <Slot label={ar.overviewColIdentity}>
         <IdentityCell name={row.name} symbol={row.symbol} onOpen={onOpen} />
       </Slot>
       <Slot label={ar.overviewColPrice}>
         <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-zinc-100" dir="ltr">
-          {formatPrice(row.price)}
+          {row.unsynced || row.price == null ? "-" : formatPrice(row.price)}
         </span>
+        <UnsyncedPriceMark show={row.unsynced || row.price == null} />
       </Slot>
       <Slot label={ar.overviewColChange}>
-        <ChangeText value={row.changePct} />
+        <ChangeText value={row.unsynced ? null : row.changePct} />
       </Slot>
       <Slot label={ar.overviewColReason}>
         <Badge text={row.reason.split(" · ")[0] ?? row.reason} tone="ready" />
@@ -498,18 +511,26 @@ function WatchRow({
   row: OverviewWatchRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
+  const link = quoteLinkAttrs(useCanonicalQuote(row.symbol));
   return (
-    <div dir="rtl" className={`${ROW} ${WATCH_GRID} bg-zinc-950/40`}>
+    <div
+      dir="rtl"
+      data-session-date={link["data-session-date"]}
+      data-sync-status={row.unsynced ? "unsynced" : link["data-sync-status"]}
+      data-source-age={link["data-source-age"]}
+      className={`${ROW} ${WATCH_GRID} bg-zinc-950/40`}
+    >
       <Slot label={ar.overviewColIdentity}>
         <IdentityCell name={row.name} symbol={row.symbol} onOpen={onOpen} />
       </Slot>
       <Slot label={ar.overviewColPrice}>
         <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-zinc-100" dir="ltr">
-          {formatPrice(row.price)}
+          {row.unsynced || row.price == null ? "-" : formatPrice(row.price)}
         </span>
+        <UnsyncedPriceMark show={row.unsynced || row.price == null} />
       </Slot>
       <Slot label={ar.overviewColChange}>
-        <ChangeText value={row.changePct} />
+        <ChangeText value={row.unsynced ? null : row.changePct} />
       </Slot>
       <Slot label={ar.overviewColStatus}>
         {row.rebound === "—" ? (

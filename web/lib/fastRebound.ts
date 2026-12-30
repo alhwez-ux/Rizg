@@ -166,7 +166,8 @@ export function fastReboundOhlcTone(row: Pick<FastReboundRow, "lastPrice" | "ses
 }
 
 export function applyFastReboundLivePrice(row: FastReboundRow, quote: number | null | undefined): FastReboundRow {
-  if (quote == null || !Number.isFinite(quote) || quote <= 0 || quote === row.lastPrice) return row;
+  if (quote == null || !Number.isFinite(quote) || quote <= 0) return { ...row, lastPrice: Number.NaN };
+  if (quote === row.lastPrice) return row;
   return { ...row, lastPrice: quote };
 }
 

@@ -7,6 +7,9 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { IctTimingPill } from "@/components/IctTimingPill";
 import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
+import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
+import { canonicalCloseFields, quoteLinkAttrs } from "@/lib/quoteSession";
 import { useIctTiming } from "@/hooks/useIctTiming";
 import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { usePullbackDip } from "@/hooks/usePullbackDip";
@@ -102,7 +105,11 @@ export function PullbackDipCard({
     const session = buildQuoteSession(liveFeed);
     const flags = new Map<string, boolean>();
     for (const row of filtered) {
-      flags.set(row.symbol, pullbackQuoteUnsynced(row, stale, liveFeed, session.quoteMap.get(row.symbol)?.lag === true));
+      flags.set(
+        row.symbol,
+        canonicalCloseFields(session.quoteMap.get(row.symbol)).unsynced ||
+          pullbackQuoteUnsynced(row, stale, liveFeed, session.quoteMap.get(row.symbol)?.lag === true),
+      );
     }
     return flags;
   }, [filtered, liveFeed, stale]);
@@ -153,6 +160,7 @@ export function PullbackDipCard({
         <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.pullbackEmpty}</p>
       ) : (
         <div className="w-full min-w-0 max-w-full overflow-x-hidden">
+          <QuoteSyncHint pending={[...unsynced.values()].some(Boolean)} />
           <table data-pullback-table className="w-full max-w-full table-fixed border-collapse text-center">
             <colgroup>
               <col className="w-[13%]" />
@@ -237,8 +245,16 @@ function PullbackRowView({
   const qualified = isSnatchQualified(row, { unsynced });
   const name = shortCompanyName(row.name) || row.name;
   const companyTitle = qualified ? `${row.name} · ${ar.pullbackQualified}` : row.name;
+  const quote = useCanonicalQuote(row.symbol);
+  const link = quoteLinkAttrs(quote);
   return (
-    <tr data-pullback-row={row.symbol} className="bg-zinc-950/40">
+    <tr
+      data-pullback-row={row.symbol}
+      data-session-date={link["data-session-date"]}
+      data-sync-status={unsynced ? "unsynced" : link["data-sync-status"]}
+      data-source-age={link["data-source-age"]}
+      className="bg-zinc-950/40"
+    >
       <td className={CELL} data-snatch-qualified={qualified ? "true" : "false"}>
         <button
           type="button"
@@ -257,7 +273,8 @@ function PullbackRowView({
         {row.symbol}
       </td>
       <td data-price-tone={tone ?? "none"} className={`${NUM} ${tone ? priceToneClass[tone] : ""}`} dir="ltr">
-        {formatPrice(row.lastPrice)}
+        {unsynced || !Number.isFinite(row.lastPrice) ? "-" : formatPrice(row.lastPrice)}
+        <UnsyncedPriceMark show={unsynced || !Number.isFinite(row.lastPrice)} />
         <StaleSnapshotBadge symbol={row.symbol} />
       </td>
       <td className={CELL}>

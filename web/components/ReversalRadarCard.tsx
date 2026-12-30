@@ -7,7 +7,9 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { priceToneClass } from "@/components/priceToneClass";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
-import { useCanonicalQuote } from "@/hooks/useQuoteSession";
+import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
+import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
+import { quoteLinkAttrs } from "@/lib/quoteSession";
 import { useReversalRadar } from "@/hooks/useReversalRadar";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { canonicalCloseFields } from "@/lib/quoteSession";
@@ -64,12 +66,15 @@ export function ReversalRadarCard({
   const complete = useMemo(() => orderReversalRows(frameRows.filter((row) => reversalIsComplete(row)), sort), [frameRows, sort]);
   const near = useMemo(() => orderReversalRows(frameRows.filter((row) => !reversalIsComplete(row)), sort), [frameRows, sort]);
   useTapeLastPrices(useMemo(() => allowed.map((row) => row.symbol), [allowed]));
+  const quoteSession = useQuoteSession();
+  const quotesPending = allowed.some((row) => canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced);
 
   return (
     <section data-reversal-radar className="min-w-0 max-w-full touch-pan-y overflow-x-hidden rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-4 text-center text-zinc-100 shadow-glow sm:p-6">
       <div className="mb-4 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{ar.reversalTitle}</h2>
         <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{payload?.hint || ar.reversalHint}</p>
+        <QuoteSyncHint pending={quotesPending} />
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-center gap-1.5" role="group" aria-label={ar.reversalTitle}>
         {(
@@ -193,7 +198,10 @@ function ReversalTableRow({
   row: ReversalRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
-  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price;
+  const quote = useCanonicalQuote(row.symbol);
+  const fields = canonicalCloseFields(quote);
+  const shownPrice = fields.price;
+  const link = quoteLinkAttrs(quote);
   const shown = shownPrice == null ? { ...row, lastPrice: Number.NaN } : shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
   const progress = reversalProgress(shown);
   const pending = progress.total - progress.met;
@@ -201,7 +209,14 @@ function ReversalTableRow({
   const status = reversalStatus(shown);
   const name = shortCompanyName(row.name) || row.name;
   return (
-    <tr data-reversal-row={row.symbol} data-near={reversalIsComplete(row) ? "no" : "yes"} className="bg-zinc-950/40">
+    <tr
+      data-reversal-row={row.symbol}
+      data-near={reversalIsComplete(row) ? "no" : "yes"}
+      data-session-date={link["data-session-date"]}
+      data-sync-status={link["data-sync-status"]}
+      data-source-age={link["data-source-age"]}
+      className="bg-zinc-950/40"
+    >
       <td className={CELL}>
         <button
           type="button"
@@ -218,8 +233,9 @@ function ReversalTableRow({
       </td>
       <td className={CELL}>
         <span data-price-tone={tone ?? "none"} dir="ltr" className={`inline-block max-w-full rounded px-0.5 font-mono font-bold tabular-nums ${tone ? priceToneClass[tone] : ""}`}>
-          {formatPrice(shown.lastPrice)}
+          {shownPrice == null ? "-" : formatPrice(shown.lastPrice)}
         </span>
+        <UnsyncedPriceMark show={shownPrice == null} />
         <StaleSnapshotBadge symbol={row.symbol} />
         {shown.entryReady ? (
           <span dir="ltr" className={`mt-0.5 inline-block max-w-full rounded border px-0.5 font-mono font-black tabular-nums ${entryPriceClass}`}>

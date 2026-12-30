@@ -519,8 +519,8 @@ export function collectAlertRows(input: {
     bySymbol.set(row.symbol, {
       symbol: row.symbol,
       name: row.name,
-      price: quote?.price ?? row.price,
-      changePct: quote?.changePct ?? row.changePct,
+      price: quote?.price ?? null,
+      changePct: quote?.changePct ?? null,
       reason: OVERVIEW_DISTRIBUTIVE,
       netFlow: row.netFlow,
       tracked: input.tracked.has(row.symbol),
@@ -536,8 +536,8 @@ export function collectAlertRows(input: {
     const next: OverviewAlertRow = {
       symbol: row.symbol,
       name: row.name,
-      price: quote?.price ?? row.price,
-      changePct: quote?.changePct ?? row.changePct,
+      price: quote?.price ?? null,
+      changePct: quote?.changePct ?? null,
       reason: current?.reason ?? "خروج سيولة عالٍ",
       netFlow: row.netFlow,
       tracked: input.tracked.has(row.symbol),

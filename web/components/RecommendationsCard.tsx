@@ -34,12 +34,13 @@ import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { useQuoteSession } from "@/hooks/useQuoteSession";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
-import { canonicalCloseFields, entryCloseConflict, quoteMapBridge, watchQuoteSymbols } from "@/lib/quoteSession";
+import { canonicalCloseFields, entryCloseConflict, quoteLinkAttrs, quoteMapBridge, watchQuoteSymbols } from "@/lib/quoteSession";
 import { fallbackExitForQuote } from "@/lib/liquidityExitFallback";
 import { formatRecommendationCountdown, recommendationWindow } from "@/lib/tasiClock";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import { FlowSplitPanel } from "@/components/FlowSplitPanel";
+import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
 import { IctTimingPill } from "@/components/IctTimingPill";
 import { useFlowSplit } from "@/hooks/useFlowSplit";
 import { useIctTiming } from "@/hooks/useIctTiming";
@@ -451,6 +452,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       {late && visible.length > 0 ? (
         <p className="mb-3 text-center text-xs text-zinc-500">{ar.liveTicksUpdating}</p>
       ) : null}
+      <QuoteSyncHint pending={visible.some((row) => canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced)} />
       <div className="mb-4">
         <FlowSplitPanel
           reactive={flowSplit.reactive}
@@ -491,6 +493,9 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
                 return (
                   <tr
                     key={row.symbol}
+                    data-session-date={quoteLinkAttrs(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase()))["data-session-date"]}
+                    data-sync-status={quoteLinkAttrs(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase()))["data-sync-status"]}
+                    data-source-age={quoteLinkAttrs(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase()))["data-source-age"]}
                     className={`cursor-pointer transition-colors hover:bg-zinc-950/50 ${active ? "bg-sky-950/30" : ""}`}
                     tabIndex={0}
                     onClick={() => setSelected(row)}
@@ -539,7 +544,10 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
                       </span>
                     </td>
                     <td className="p-3 font-bold tabular-nums" dir="ltr" title={row.change_percent != null ? formatPercent(row.change_percent, 2) : undefined}>
-                      {formatPrice(sessionLive ? (row.last_price ?? null) : Number.isFinite(row.close_price) ? row.close_price : null)}
+                      {canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced
+                        ? "-"
+                        : formatPrice(sessionLive ? (row.last_price ?? null) : Number.isFinite(row.close_price) ? row.close_price : null)}
+                      <UnsyncedPriceMark show={canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced} />
                       <StaleSnapshotBadge symbol={row.symbol} />
                     </td>
                     <td

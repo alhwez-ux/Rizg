@@ -2,13 +2,14 @@
 
 import { useMemo } from "react";
 
-import { useCanonicalQuote } from "@/hooks/useQuoteSession";
+import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
+import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
 import { formatMoney, formatPercent, formatPrice, formatVolume } from "@/lib/liquidity";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { signedClass } from "@/lib/market-tone";
-import { canonicalCloseFields } from "@/lib/quoteSession";
+import { canonicalCloseFields, quoteLinkAttrs } from "@/lib/quoteSession";
 import { EXPLOSIVE_WATCH_FLAG, HIDDEN_ACCUM_FLAG, type UnderWatchRow } from "@/lib/underWatch";
 
 export function UnderWatchSection({
@@ -22,6 +23,8 @@ export function UnderWatchSection({
 }) {
   const symbols = useMemo(() => rows.map((row) => row.symbol), [rows]);
   useTapeLastPrices(symbols);
+  const quoteSession = useQuoteSession();
+  const quotesPending = rows.some((row) => canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced);
   return (
     <section className="rounded-2xl border border-amber-500/25 bg-gradient-to-b from-amber-500/10 to-tape-panel/90 p-5 text-center shadow-[0_0_36px_rgba(245,158,11,0.08)] sm:p-6">
       <div className="mb-4 flex flex-col items-center gap-2">
@@ -33,6 +36,7 @@ export function UnderWatchSection({
           {ar.underWatchTitle}
         </p>
         <p className="text-xs text-zinc-400">{ar.underWatchHint}</p>
+        <QuoteSyncHint pending={quotesPending} />
         {onClose ? (
           <button
             type="button"
@@ -63,13 +67,18 @@ export function UnderWatchSection({
 
 function UnderWatchCard({ row }: { row: UnderWatchRow }) {
   const title = displayCompanyTitle(row.symbol, row.name);
-  const fields = canonicalCloseFields(useCanonicalQuote(row.symbol));
+  const quote = useCanonicalQuote(row.symbol);
+  const fields = canonicalCloseFields(quote);
+  const link = quoteLinkAttrs(quote);
   const price = fields.price;
   const change = fields.changePct;
   const explosive = row.explosive || row.flag === EXPLOSIVE_WATCH_FLAG;
   const hidden = row.hidden_accumulation || row.flag === HIDDEN_ACCUM_FLAG;
   return (
     <article
+      data-session-date={link["data-session-date"]}
+      data-sync-status={link["data-sync-status"]}
+      data-source-age={link["data-source-age"]}
       className={`h-full min-w-0 rounded-2xl border p-4 text-start ${
         explosive
           ? "border-amber-400/50 bg-amber-500/10 shadow-[0_0_22px_rgba(245,158,11,0.16)]"
@@ -103,10 +112,11 @@ function UnderWatchCard({ row }: { row: UnderWatchRow }) {
 
       <div className="mt-3 flex items-baseline justify-between gap-3">
         <p dir="ltr" className="font-mono text-xl tabular-nums text-zinc-100">
-          {formatPrice(price)}
+          {fields.unsynced || price == null ? "-" : formatPrice(price)}
         </p>
+        <UnsyncedPriceMark show={fields.unsynced || price == null} />
         <p dir="ltr" className={`text-sm tabular-nums ${signedClass(change)}`} title={fields.openPct != null ? `من الافتتاح ${formatPercent(fields.openPct, 2)}` : undefined}>
-          {formatPercent(change, 2)}
+          {fields.unsynced || change == null ? "-" : formatPercent(change, 2)}
         </p>
       </div>
 

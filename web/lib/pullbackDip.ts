@@ -132,7 +132,8 @@ export function isSnatchQualified(row: PullbackRow, quote?: SnatchQuoteState | n
 
 /** Replace the scanned quote with the shared session price. Entry, stop, and targets stay. */
 export function applyPullbackLivePrice(row: PullbackRow, quote: number | null | undefined): PullbackRow {
-  if (quote == null || !Number.isFinite(quote) || quote <= 0 || quote === row.lastPrice) return row;
+  if (quote == null || !Number.isFinite(quote) || quote <= 0) return { ...row, lastPrice: Number.NaN };
+  if (quote === row.lastPrice) return row;
   return { ...row, lastPrice: quote };
 }
 

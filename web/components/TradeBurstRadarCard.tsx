@@ -7,8 +7,11 @@ import { IctTimingPill } from "@/components/IctTimingPill";
 import { LossFlag } from "@/components/LossFlag";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useIctTiming } from "@/hooks/useIctTiming";
+import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { useTradeBurstRadar } from "@/hooks/useTradeBurstRadar";
+import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
 import { ar } from "@/lib/ar";
+import { quoteLinkAttrs } from "@/lib/quoteSession";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
 import type { IctTimingResult } from "@/lib/ictTiming";
 import type { ShariahFilter } from "@/lib/shariah";
@@ -81,9 +84,13 @@ export function TradeBurstRadarCard({
       ) : loading ? (
         <DataSkeleton kind="table" rows={4} />
       ) : rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.tradeBurstEmpty}</p>
+        <>
+          <QuoteSyncHint pending={!live} />
+          <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.tradeBurstEmpty}</p>
+        </>
       ) : (
         <div className="w-full min-w-0 max-w-full overflow-x-hidden">
+          <QuoteSyncHint pending={rows.some((row) => row.unsynced || row.price == null)} />
           <table data-trade-burst-table className="w-full max-w-full table-fixed border-collapse text-center">
             <colgroup>
               <col className="w-[16%]" />
@@ -149,9 +156,17 @@ function TradeBurstRowView({
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const name = shortCompanyName(row.name) || row.name;
+  const quote = useCanonicalQuote(row.symbol);
+  const link = quoteLinkAttrs(quote);
   const changeClass = row.changePct == null ? "" : row.changePct > 0 ? "followed-up" : row.changePct < 0 ? "followed-down" : "";
   return (
-    <tr data-trade-burst-row={row.symbol} className="bg-zinc-950/40">
+    <tr
+      data-trade-burst-row={row.symbol}
+      data-session-date={link["data-session-date"]}
+      data-sync-status={row.unsynced ? "unsynced" : link["data-sync-status"]}
+      data-source-age={link["data-source-age"]}
+      className="bg-zinc-950/40"
+    >
       <td className={CELL}>
         <button
           type="button"
@@ -167,11 +182,12 @@ function TradeBurstRowView({
         {row.symbol}
       </td>
       <td className={NUM} dir="ltr">
-        {formatPrice(row.price)}
+        {row.unsynced || row.price == null ? "-" : formatPrice(row.price)}
+        <UnsyncedPriceMark show={row.unsynced || row.price == null} />
         <StaleSnapshotBadge symbol={row.symbol} />
       </td>
       <td className={`${NUM} ${changeClass}`} dir="ltr">
-        {row.changePct == null ? "—" : formatPercent(row.changePct, 2)}
+        {row.unsynced || row.changePct == null ? "-" : formatPercent(row.changePct, 2)}
       </td>
       <td className={NUM} dir="ltr">
         {metric(row.rvol, 2, "×")}
