@@ -7,7 +7,7 @@ import { requestTickerChartAutoStart } from "@/lib/tickerchartAutoStart";
 /** Opens TickerChart Net as soon as Rizg is entered, including the login screen. */
 export function TickerChartAutoStart() {
   useEffect(() => {
-    requestTickerChartAutoStart();
+    requestTickerChartAutoStart(true);
     const onVisible = () => {
       if (document.visibilityState === "visible") requestTickerChartAutoStart();
     };
