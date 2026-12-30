@@ -27,7 +27,8 @@ DEFAULT_PATH = Path(__file__).resolve().parents[2] / "data" / "tickchart_daily.j
 CAPTURE_AFTER = time(15, 31)
 MIN_SESSION_STOCKS = 50
 HISTORY_KEEP = 90
-CONTEXT_SESSIONS = 30
+# Ichimoku needs 78 complete daily bars; publish the full kept window, not a 30-session slice.
+CONTEXT_SESSIONS = HISTORY_KEEP - 1
 PROBE_SYMBOL = "2222"
 CHECK_INTERVAL_S = 60.0
 REMOTE_CHECK_S = 600.0
@@ -189,6 +190,13 @@ def post_history(url: str, payload: dict[str, Any], token: str = "") -> bool:
 def remote_latest_day(url: str, symbol: str = PROBE_SYMBOL) -> str | None:
     """Newest close date the web backend holds for one liquid symbol."""
 
+    day, _complete = remote_history_state(url, symbol)
+    return day
+
+
+def remote_history_state(url: str, symbol: str = PROBE_SYMBOL) -> tuple[str | None, int]:
+    """Newest close date and complete OHLC count held by the web backend."""
+
     import httpx
 
     from app.core.local_only import external_permit
@@ -198,10 +206,12 @@ def remote_latest_day(url: str, symbol: str = PROBE_SYMBOL) -> str | None:
     with external_permit(parsed.hostname or ""):
         response = httpx.get(probe, timeout=30.0)
     if response.status_code >= 400:
-        return None
-    bars = response.json().get("bars") or []
+        return None, 0
+    payload = response.json()
+    bars = payload.get("bars") or []
     days = [str(bar.get("date") or "")[:10] for bar in bars if isinstance(bar, dict)]
-    return max(days) if days else None
+    complete = int(payload.get("completeCount") or 0)
+    return (max(days) if days else None), complete
 
 
 async def run_daily_close_publisher(
@@ -234,9 +244,9 @@ async def run_daily_close_publisher(
             url = publish_url()
             latest = book.latest_day()
             if url and latest and loop.time() - remote_checked >= REMOTE_CHECK_S:
-                remote = await asyncio.to_thread(remote_latest_day, url)
+                remote, complete = await asyncio.to_thread(remote_history_state, url)
                 remote_checked = loop.time()
-                if remote is None or remote < latest:
+                if remote is None or remote < latest or complete < 78:
                     payload = publish_payload(book, latest, ohlc_root)
                     if await asyncio.to_thread(post_history, url, payload, token):
                         logger.info("TickerChart close %s published to the web backend (%s bars)", latest, len(payload["bars"]))

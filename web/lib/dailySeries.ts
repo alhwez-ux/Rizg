@@ -1,4 +1,3 @@
-import { apiFetch } from "@/lib/api";
 import { activeSessionDate } from "@/lib/liquidityGuard";
 
 export interface OhlcBar {
@@ -73,7 +72,11 @@ export function mergeSeries(primary: OhlcBar[], fallback: OhlcBar[]): OhlcBar[] 
 
 async function readTickChart(symbol: string): Promise<OhlcBar[]> {
   try {
-    const response = await apiFetch(`/api/v1/tickchart/closes/${encodeURIComponent(symbol)}?interval=1d`, { timeoutMs: 12_000 });
+    const response = await fetch(`/api/market/history/${encodeURIComponent(symbol)}?interval=1d`, {
+      cache: "no-store",
+      credentials: "include",
+      signal: AbortSignal.timeout(12_000),
+    });
     const payload = (await response.json().catch(() => null)) as { bars?: unknown } | null;
     return response.ok ? parseOhlcBars(payload?.bars) : [];
   } catch {

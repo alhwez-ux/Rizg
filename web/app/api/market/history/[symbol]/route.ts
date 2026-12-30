@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
 import { NextResponse } from "next/server";
 
 import { API_BASE } from "@/lib/api";
@@ -67,6 +70,42 @@ function parseIntradayBars(raw: unknown): HistoryBar[] {
   return bars.sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
 
+function mergeDaily(primary: HistoryBar[], fallback: HistoryBar[]): HistoryBar[] {
+  const bars = new Map<string, HistoryBar>();
+  for (const bar of fallback) bars.set(bar.date, bar);
+  for (const bar of primary) bars.set(bar.date, bar);
+  return [...bars.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+async function readJson(file: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(file, "utf8")) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+async function bundledDailyBars(symbol: string): Promise<HistoryBar[]> {
+  const roots = [path.join(process.cwd(), "data"), path.join(process.cwd(), "..", "data")];
+  let cache: HistoryBar[] = [];
+  let daily: HistoryBar[] = [];
+  for (const root of roots) {
+    if (!cache.length) {
+      const payload = await readJson(path.join(root, "ohlc_cache", `${symbol}.json`));
+      const rows = payload && typeof payload === "object" ? (payload as { bars?: unknown }).bars : null;
+      cache = parseDailyBars(rows);
+    }
+    if (!daily.length) {
+      const payload = await readJson(path.join(root, "tickchart_daily.json"));
+      const book = payload && typeof payload === "object" ? (payload as { bars?: unknown }).bars : null;
+      const rows = book && typeof book === "object" ? (book as Record<string, unknown>)[symbol] : null;
+      daily = parseDailyBars(rows);
+    }
+    if (cache.length || daily.length) break;
+  }
+  return mergeDaily(daily, cache).slice(-90);
+}
+
 function requestedInterval(request: Request): string {
   const raw = new URL(request.url).searchParams.get("interval");
   return String(raw ?? "1d").trim().toLowerCase() || "1d";
@@ -106,7 +145,8 @@ export async function GET(request: Request, context: { params: Promise<{ symbol:
         reason: shortSeries ? "intraday_unavailable" : null,
       });
     }
-    const bars = response.ok ? parseDailyBars(payload?.bars) : [];
+    const remote = response.ok ? parseDailyBars(payload?.bars) : [];
+    const bars = remote.length >= 78 ? remote : mergeDaily(remote, await bundledDailyBars(symbol));
     return NextResponse.json({
       success: bars.length > 0,
       symbol,
@@ -117,6 +157,20 @@ export async function GET(request: Request, context: { params: Promise<{ symbol:
       bars,
     });
   } catch {
+    if (daily) {
+      const bars = await bundledDailyBars(symbol);
+      if (bars.length) {
+        return NextResponse.json({
+          success: true,
+          symbol,
+          interval: "1d",
+          source: "tickerchart",
+          shortSeries: bars.length < 78,
+          count: bars.length,
+          bars,
+        });
+      }
+    }
     return NextResponse.json(
       {
         success: false,

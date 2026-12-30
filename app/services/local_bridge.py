@@ -45,6 +45,8 @@ _persist_path: Path | None = Path(
 _persisted_at = 0.0
 _relay_thread: threading.Thread | None = None
 _relay_stop = threading.Event()
+_daily_thread: threading.Thread | None = None
+_daily_stop = threading.Event()
 
 
 def set_persist_path(path: Path | str | None) -> None:
@@ -336,10 +338,63 @@ def _post_live_feed(url: str, body: dict[str, Any], token: str) -> bool:
     return True
 
 
+def start_daily_close_publisher() -> bool:
+    """Keep the web backend's daily history filled from the local TickerChart close book."""
+
+    global _daily_thread
+    with _lock:
+        if _daily_thread is not None and _daily_thread.is_alive():
+            return True
+        _daily_stop.clear()
+
+        def run() -> None:
+            async def main() -> None:
+                import asyncio
+
+                from app.core.config import settings
+                from app.services.tickchart_daily import run_daily_close_publisher
+
+                stop = asyncio.Event()
+
+                async def watch() -> None:
+                    while not _daily_stop.is_set():
+                        await asyncio.sleep(0.5)
+                    stop.set()
+
+                root = Path(__file__).resolve().parents[2] / "data" / "ohlc_cache"
+                token = str(settings.tickchart_ingest_token or "").strip()
+                await asyncio.gather(
+                    watch(),
+                    run_daily_close_publisher(stop, ohlc_root=root, token=token),
+                )
+
+            try:
+                import asyncio
+
+                asyncio.run(main())
+            except Exception:
+                logger.warning("daily close publisher stopped", exc_info=True)
+
+        _daily_thread = threading.Thread(target=run, name="rizg-daily-close", daemon=True)
+        _daily_thread.start()
+    logger.info("daily close publisher watching the local TickerChart book")
+    return True
+
+
+def stop_daily_close_publisher() -> None:
+    global _daily_thread
+    thread = _daily_thread
+    _daily_thread = None
+    _daily_stop.set()
+    if thread is not None and thread.is_alive():
+        thread.join(timeout=2.0)
+
+
 def start_cloud_relay(*, interval_s: float = CLOUD_RELAY_INTERVAL_S) -> bool:
     """Copy live bridge prints to the web feed on one daemon thread. Ingest on :4000 is unaffected."""
 
     global _relay_thread
+    start_daily_close_publisher()
     if not cloud_relay_url():
         return False
     with _lock:
@@ -363,6 +418,7 @@ def stop_cloud_relay() -> None:
     thread = _relay_thread
     _relay_thread = None
     _relay_stop.set()
+    stop_daily_close_publisher()
     if thread is not None and thread.is_alive():
         thread.join(timeout=2.0)
 
