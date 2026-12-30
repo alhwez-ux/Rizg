@@ -10,7 +10,17 @@ import { cachedDailySeries } from "@/lib/dailySeries";
 import { ichimokuReading } from "@/lib/ichimoku";
 import { ICT_TIMING_CHASE, ICT_TIMING_OK, ICT_TIMING_SYNC, ICT_TIMING_WAIT, type IctTimingResult } from "@/lib/ictTiming";
 import { formatPercent, formatPrice } from "@/lib/liquidity";
-import type { OverviewAlertRow, OverviewDeepLink, OverviewReadyRow, OverviewWatchRow } from "@/lib/sessionOverview";
+import {
+  OVERVIEW_REBOUND_DIP,
+  OVERVIEW_REBOUND_FAKE,
+  OVERVIEW_REBOUND_OPEN,
+  OVERVIEW_REBOUND_TRUE,
+  type OverviewAlertRow,
+  type OverviewDeepLink,
+  type OverviewReadyRow,
+  type OverviewReboundLabel,
+  type OverviewWatchRow,
+} from "@/lib/sessionOverview";
 import type { ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
@@ -109,7 +119,15 @@ function ChangeText({ value }: { value: number | null }) {
   );
 }
 
-function Badge({ text, tone }: { text: string; tone: "ready" | "watch" | "alert" | "warn" }) {
+function Badge({
+  text,
+  tone,
+  title,
+}: {
+  text: string;
+  tone: "ready" | "watch" | "alert" | "warn" | "mute";
+  title?: string;
+}) {
   const cls =
     tone === "ready"
       ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-100"
@@ -117,12 +135,32 @@ function Badge({ text, tone }: { text: string; tone: "ready" | "watch" | "alert"
         ? "border-amber-400/40 bg-amber-500/10 text-amber-100"
         : tone === "warn"
           ? "border-rose-400/50 bg-rose-500/15 text-rose-100"
-          : "border-rose-400/40 bg-rose-500/10 text-rose-100";
+          : tone === "mute"
+            ? "border-zinc-600 bg-zinc-900/80 text-zinc-300"
+            : "border-rose-400/40 bg-rose-500/10 text-rose-100";
   return (
-    <span className={`inline-flex max-w-full items-center whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-bold leading-none ${cls}`}>
+    <span
+      title={title}
+      className={`inline-flex max-w-full items-center whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-bold leading-none ${title ? "cursor-help" : ""} ${cls}`}
+    >
       {text}
     </span>
   );
+}
+
+function reboundTone(label: OverviewReboundLabel): "ready" | "watch" | "warn" | "mute" {
+  if (label === OVERVIEW_REBOUND_TRUE) return "ready";
+  if (label === OVERVIEW_REBOUND_FAKE) return "warn";
+  if (label === OVERVIEW_REBOUND_DIP) return "watch";
+  return "mute";
+}
+
+function reboundRank(label: OverviewReboundLabel): number {
+  if (label === OVERVIEW_REBOUND_TRUE) return 4;
+  if (label === OVERVIEW_REBOUND_DIP) return 3;
+  if (label === OVERVIEW_REBOUND_OPEN) return 2;
+  if (label === OVERVIEW_REBOUND_FAKE) return 1;
+  return 0;
 }
 
 function IctBadge({ result }: { result: IctTimingResult | undefined }) {
@@ -263,7 +301,7 @@ export function SessionOverviewCard({
       if (watchSort.column === "identity") value = cmpText(left.name, right.name, dir);
       else if (watchSort.column === "price") value = cmpNum(left.price, right.price, dir);
       else if (watchSort.column === "change") value = cmpNum(left.changePct, right.changePct, dir);
-      else if (watchSort.column === "status") value = cmpText(left.reason.split(" · ")[0] ?? left.reason, right.reason.split(" · ")[0] ?? right.reason, dir);
+      else if (watchSort.column === "status") value = cmpNum(reboundRank(left.rebound), reboundRank(right.rebound), dir);
       else if (watchSort.column === "level") value = cmpNum(left.trigger, right.trigger, dir) || cmpText(left.triggerLabel, right.triggerLabel, dir);
       else if (watchSort.column === "alert") value = cmpNum(left.distributive ? 1 : 0, right.distributive ? 1 : 0, dir);
       return value !== 0 ? value : left.symbol.localeCompare(right.symbol, "en");
@@ -474,7 +512,13 @@ function WatchRow({
         <ChangeText value={row.changePct} />
       </Slot>
       <Slot label={ar.overviewColStatus}>
-        <Badge text={row.reason.split(" · ")[0] ?? row.reason} tone="watch" />
+        {row.rebound === "—" ? (
+          <span className="cursor-help text-[10px] text-zinc-500" title={row.reboundTitle}>
+            —
+          </span>
+        ) : (
+          <Badge text={row.rebound} tone={reboundTone(row.rebound)} title={`${row.reboundTitle} · ${row.reason}`} />
+        )}
       </Slot>
       <Slot label={ar.overviewColLevel}>
         <span className="max-w-full truncate whitespace-nowrap font-mono text-[10px] tabular-nums text-zinc-300" dir="ltr" title={row.triggerLabel}>

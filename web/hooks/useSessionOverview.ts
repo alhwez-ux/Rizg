@@ -213,6 +213,8 @@ export function useSessionOverview(enabled: boolean, shariahFilter: ShariahFilte
       collectWatchRows({
         accumulation: flow.accumulation,
         pullbacks: pricedPullbacks,
+        bursts: bursts.rows,
+        recommendations,
         ict,
         quotes,
         ready: readyKeys,
@@ -220,7 +222,7 @@ export function useSessionOverview(enabled: boolean, shariahFilter: ShariahFilte
         distributive,
         filter: shariahFilter,
       }),
-    [distributive, flow.accumulation, ict, names, pricedPullbacks, quotes, readyKeys, shariahFilter],
+    [bursts.rows, distributive, flow.accumulation, ict, names, pricedPullbacks, quotes, readyKeys, recommendations, shariahFilter],
   );
 
   const tracked = useMemo(() => {

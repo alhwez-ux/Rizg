@@ -10,9 +10,10 @@ import {
 } from "@/lib/pullbackDip";
 import { pullbackKindLabel } from "@/lib/pullbackTableSort";
 import { entryCloseConflict, type CanonicalQuote } from "@/lib/quoteSession";
-import type { FlowSplitRow } from "@/lib/flowSplit";
+import { FLOW_INFLOW_MIN, FLOW_RVOL_MIN, type FlowSplitRow } from "@/lib/flowSplit";
 import type { MarketRecommendation } from "@/lib/recommendations";
 import { TRADE_BURST_LABEL, type TradeBurstRow } from "@/lib/tradeBurstRadar";
+import { cachedDailySeries } from "@/lib/dailySeries";
 
 export const OVERVIEW_UNSYNCED = "غير متزامن";
 export const OVERVIEW_DISTRIBUTIVE = "تحذير: انفجار تصريفي";
@@ -23,9 +24,23 @@ export type OverviewDeepLink = "tradeBurst" | "pullback" | "recommendations" | "
 export interface OverviewQuote {
   price: number | null;
   changePct: number | null;
+  open: number | null;
+  high: number | null;
+  low: number | null;
   unsynced: boolean;
   outOfBand: boolean;
 }
+
+export const OVERVIEW_REBOUND_TRUE = "ارتداد حقيقي";
+export const OVERVIEW_REBOUND_FAKE = "ارتداد وهمي";
+export const OVERVIEW_REBOUND_DIP = "اختبار هبوط";
+export const OVERVIEW_REBOUND_OPEN = "غير محسوم";
+export type OverviewReboundLabel =
+  | typeof OVERVIEW_REBOUND_TRUE
+  | typeof OVERVIEW_REBOUND_FAKE
+  | typeof OVERVIEW_REBOUND_DIP
+  | typeof OVERVIEW_REBOUND_OPEN
+  | "—";
 
 export interface OverviewReadyRow {
   symbol: string;
@@ -55,6 +70,10 @@ export interface OverviewWatchRow {
   deepLink: OverviewDeepLink;
   unsynced: boolean;
   distributive: boolean;
+  entry: number | null;
+  stop: number | null;
+  rebound: OverviewReboundLabel;
+  reboundTitle: string;
 }
 
 export interface OverviewAlertRow {
@@ -77,13 +96,19 @@ export function overviewSymbolAllowed(symbol: string, name: string, filter: Shar
   return passesShariahFilter(ticker, filter);
 }
 
-export function overviewQuoteOf(quote: CanonicalQuote | null | undefined, fields: OverviewQuote): OverviewQuote {
+export function overviewQuoteOf(
+  quote: CanonicalQuote | null | undefined,
+  fields: { price: number | null; changePct: number | null; open?: number | null; unsynced: boolean; outOfBand: boolean },
+): OverviewQuote {
   if (!quote || fields.unsynced || fields.price == null) {
-    return { price: null, changePct: null, unsynced: true, outOfBand: false };
+    return { price: null, changePct: null, open: null, high: null, low: null, unsynced: true, outOfBand: false };
   }
   return {
     price: fields.price,
     changePct: fields.changePct,
+    open: quote.open != null && quote.open > 0 ? quote.open : fields.open ?? null,
+    high: quote.high != null && quote.high > 0 ? quote.high : null,
+    low: quote.low != null && quote.low > 0 ? quote.low : null,
     unsynced: false,
     outOfBand: fields.outOfBand || outsideDailyBand(fields.changePct, quote.symbol),
   };
@@ -129,6 +154,123 @@ export function overviewPlanLevels(input: {
 function proximityOf(price: number | null, trigger: number | null): number {
   if (price == null || trigger == null || !(price > 0) || !(trigger > 0)) return Number.POSITIVE_INFINITY;
   return Math.abs(trigger - price) / price;
+}
+
+function nearLevel(price: number | null, level: number | null, band = 0.015): boolean {
+  return proximityOf(price, level) <= band;
+}
+
+function sessionShapeReady(symbol: string, quote: OverviewQuote | undefined): boolean {
+  if (quote?.open != null && quote.high != null && quote.low != null && quote.high >= quote.low) return true;
+  const bars = cachedDailySeries(symbol)?.bars.length ?? 0;
+  return bars >= 5;
+}
+
+function candleShape(quote: OverviewQuote): { closePos: number; upperWick: number } | null {
+  const price = quote.price;
+  const high = quote.high;
+  const low = quote.low;
+  if (price == null || high == null || low == null || !(high > low)) return null;
+  const open = quote.open ?? price;
+  const range = high - low;
+  return {
+    closePos: (price - low) / range,
+    upperWick: (high - Math.max(open, price)) / range,
+  };
+}
+
+export function overviewReboundOf(input: {
+  symbol: string;
+  quote: OverviewQuote | undefined;
+  distributive: boolean;
+  unsynced: boolean;
+  netFlow: number | null;
+  rvol: number | null;
+  trigger: number | null;
+  entry: number | null;
+  stop: number | null;
+  reason: string;
+}): { rebound: OverviewReboundLabel; reboundTitle: string } {
+  const quote = input.quote;
+  if (input.unsynced || !quote || quote.unsynced || quote.price == null) {
+    return { rebound: "—", reboundTitle: "غير متزامن: لا تُحسب قراءة الارتداد قبل مزامنة السعر." };
+  }
+  if (quote.outOfBand) {
+    return { rebound: "—", reboundTitle: "خارج نطاق ±10%: قراءة الارتداد موقوفة حتى يعود السعر للنطاق." };
+  }
+  if (!sessionShapeReady(input.symbol, quote)) {
+    return { rebound: "—", reboundTitle: "شموع غير كافية: لا يتوفر مدى الجلسة أو سلسلة يومية كافية لحسم الارتداد." };
+  }
+
+  const shape = candleShape(quote);
+  const change = quote.changePct;
+  const bounced = (change != null && change > 0) || (quote.open != null && quote.price > quote.open);
+  const inflow = (input.netFlow != null && input.netFlow >= FLOW_INFLOW_MIN) || (input.rvol != null && input.rvol >= FLOW_RVOL_MIN && (change ?? 0) > 0);
+  const outflow = (input.netFlow != null && input.netFlow <= -FLOW_INFLOW_MIN) || ((change ?? 0) < 0 && (input.rvol ?? 0) >= 1.2);
+  const weakWick = shape != null && shape.upperWick >= 0.4;
+  const closeConfirmed = shape != null && shape.closePos >= 0.62 && shape.upperWick < 0.38;
+  const reference = input.trigger ?? input.entry ?? quote.open;
+  const heldReference = reference == null || quote.price >= reference;
+  const testingStop = nearLevel(quote.price, input.stop, 0.018) || (input.stop != null && quote.price <= input.stop * 1.01);
+  const testingEntry =
+    nearLevel(quote.price, input.entry ?? input.trigger, 0.018) ||
+    input.reason.includes("اقتراب دخول الهبوط") ||
+    input.reason.includes("انتظار إعادة اختبار");
+
+  if (input.distributive) {
+    return {
+      rebound: OVERVIEW_REBOUND_FAKE,
+      reboundTitle: "ارتداد وهمي: تحذير: انفجار تصريفي — ضغط تصريف يمنع اعتبار الارتداد حقيقياً.",
+    };
+  }
+  if (bounced && closeConfirmed && inflow && heldReference && !weakWick && !testingStop) {
+    return {
+      rebound: OVERVIEW_REBOUND_TRUE,
+      reboundTitle: "ارتداد حقيقي: الإغلاق قرب قمة الجلسة مع تأكيد الحجم/السيولة والثبات فوق المستوى المرجعي.",
+    };
+  }
+  if (bounced && (outflow || weakWick || (shape != null && shape.closePos < 0.45) || !heldReference)) {
+    return {
+      rebound: OVERVIEW_REBOUND_FAKE,
+      reboundTitle: outflow
+        ? "ارتداد وهمي: السعر يرتفع لحظياً بينما صافي السيولة خارج أو الحجم لا يؤكد الإغلاق."
+        : "ارتداد وهمي: ذيل علوي ضعيف أو إغلاق بعيد عن القمة بعد محاولة الارتداد.",
+    };
+  }
+  if (testingStop || testingEntry || ((change ?? 0) < 0 && (input.stop == null || quote.price > input.stop))) {
+    return {
+      rebound: OVERVIEW_REBOUND_DIP,
+      reboundTitle: testingStop
+        ? "اختبار هبوط: السعر يختبر الوقف/المستوى المرجعي دون تأكيد ارتداد."
+        : "اختبار هبوط: السعر يقترب من الدخول أو يعيد اختبار المستوى مع سيولة غير مكتملة.",
+    };
+  }
+  return {
+    rebound: OVERVIEW_REBOUND_OPEN,
+    reboundTitle: "غير محسوم: الحجم والإغلاق والقرب من المستوى لم يحسموا ارتداداً حقيقياً أو وهمياً بعد.",
+  };
+}
+
+function withWatchRebound(
+  row: Omit<OverviewWatchRow, "rebound" | "reboundTitle">,
+  quote: OverviewQuote | undefined,
+  flow: { netFlow: number | null; rvol: number | null },
+): OverviewWatchRow {
+  return {
+    ...row,
+    ...overviewReboundOf({
+      symbol: row.symbol,
+      quote,
+      distributive: row.distributive,
+      unsynced: row.unsynced,
+      netFlow: flow.netFlow,
+      rvol: flow.rvol,
+      trigger: row.trigger,
+      entry: row.entry,
+      stop: row.stop,
+      reason: row.reason,
+    }),
+  };
 }
 
 function withPlanFallback(winner: OverviewReadyRow, other: OverviewReadyRow): OverviewReadyRow {
@@ -250,6 +392,8 @@ export function collectReadyRows(input: {
 export function collectWatchRows(input: {
   accumulation: readonly FlowSplitRow[];
   pullbacks: readonly PullbackRow[];
+  bursts?: readonly TradeBurstRow[];
+  recommendations?: readonly MarketRecommendation[];
   ict: ReadonlyMap<string, IctTimingResult>;
   quotes: ReadonlyMap<string, OverviewQuote>;
   ready: ReadonlySet<string>;
@@ -257,7 +401,16 @@ export function collectWatchRows(input: {
   distributive: ReadonlySet<string>;
   filter: ShariahFilter;
 }): OverviewWatchRow[] {
-  const bySymbol = new Map<string, OverviewWatchRow>();
+  const bySymbol = new Map<string, Omit<OverviewWatchRow, "rebound" | "reboundTitle">>();
+  const flow = new Map<string, { netFlow: number | null; rvol: number | null }>();
+  for (const row of input.accumulation) flow.set(row.symbol, { netFlow: row.netFlow, rvol: row.rvol });
+  for (const row of input.bursts ?? []) {
+    if (!flow.has(row.symbol)) flow.set(row.symbol, { netFlow: row.netFlow, rvol: row.rvol });
+  }
+  for (const row of input.recommendations ?? []) {
+    const symbol = row.symbol.trim().toUpperCase();
+    if (!flow.has(symbol)) flow.set(symbol, { netFlow: row.net_flow ?? null, rvol: row.volume_ratio });
+  }
 
   for (const row of input.accumulation) {
     if (input.ready.has(row.symbol)) continue;
@@ -277,6 +430,8 @@ export function collectWatchRows(input: {
       deepLink: "recommendations",
       unsynced: false,
       distributive: input.distributive.has(row.symbol),
+      entry: trigger,
+      stop: null,
     });
   }
 
@@ -287,7 +442,7 @@ export function collectWatchRows(input: {
     if (!quote || quote.unsynced || quote.outOfBand || quote.price == null) continue;
     const priced = applyPullbackLivePrice(row, quote.price);
     if (pullbackReadiness(priced) !== "waiting" && row.status !== "near") continue;
-    const next: OverviewWatchRow = {
+    const next: Omit<OverviewWatchRow, "rebound" | "reboundTitle"> = {
       symbol: row.symbol,
       name: row.name,
       price: quote.price,
@@ -299,6 +454,8 @@ export function collectWatchRows(input: {
       deepLink: "pullback",
       unsynced: false,
       distributive: input.distributive.has(row.symbol),
+      entry: row.entry,
+      stop: row.stop,
     };
     const current = bySymbol.get(row.symbol);
     if (!current || next.proximity < current.proximity) bySymbol.set(row.symbol, next);
@@ -331,13 +488,17 @@ export function collectWatchRows(input: {
       deepLink: "reboundGroup",
       unsynced: false,
       distributive: input.distributive.has(symbol),
+      entry: null,
+      stop: null,
     });
   }
 
-  return [...bySymbol.values()].sort((left, right) => {
-    if (left.proximity !== right.proximity) return left.proximity - right.proximity;
-    return left.symbol.localeCompare(right.symbol, "en");
-  });
+  return [...bySymbol.values()]
+    .map((row) => withWatchRebound(row, input.quotes.get(row.symbol), flow.get(row.symbol) ?? { netFlow: null, rvol: null }))
+    .sort((left, right) => {
+      if (left.proximity !== right.proximity) return left.proximity - right.proximity;
+      return left.symbol.localeCompare(right.symbol, "en");
+    });
 }
 
 export function collectAlertRows(input: {
