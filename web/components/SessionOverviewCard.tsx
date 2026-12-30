@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { useIchimokuFallback } from "@/hooks/useIchimokuFallback";
@@ -271,6 +271,51 @@ export function SessionOverviewCard({
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [readySort, setReadySort] = useState<TableSort<ReadySortColumn> | null>(null);
   const [watchSort, setWatchSort] = useState<TableSort<WatchSortColumn> | null>(null);
+  const seenReady = useRef<Set<string>>(new Set());
+  const seededReady = useRef(false);
+  const readyHighlightTimers = useRef<Map<string, number>>(new Map());
+  const [highlightedReady, setHighlightedReady] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    if (book.loading) return;
+    const symbols = book.ready.map((row) => row.symbol.trim().toUpperCase()).filter(Boolean);
+    if (!seededReady.current) {
+      if (symbols.length === 0) return;
+      for (const symbol of symbols) seenReady.current.add(symbol);
+      seededReady.current = true;
+      return;
+    }
+    const newcomers = symbols.filter((symbol) => !seenReady.current.has(symbol));
+    if (newcomers.length === 0) return;
+    for (const symbol of newcomers) seenReady.current.add(symbol);
+    setHighlightedReady((current) => {
+      const next = new Set(current);
+      for (const symbol of newcomers) next.add(symbol);
+      return next;
+    });
+    for (const symbol of newcomers) {
+      const prior = readyHighlightTimers.current.get(symbol);
+      if (prior) window.clearTimeout(prior);
+      const timer = window.setTimeout(() => {
+        readyHighlightTimers.current.delete(symbol);
+        setHighlightedReady((current) => {
+          if (!current.has(symbol)) return current;
+          const next = new Set(current);
+          next.delete(symbol);
+          return next;
+        });
+      }, 20_000);
+      readyHighlightTimers.current.set(symbol, timer);
+    }
+  }, [book.loading, book.ready]);
+
+  useEffect(() => {
+    const timers = readyHighlightTimers.current;
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   const scrollTo = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -317,6 +362,20 @@ export function SessionOverviewCard({
       dir="rtl"
       className="min-w-0 max-w-full space-y-3 overflow-x-hidden rounded-2xl border border-sky-500/20 bg-tape-panel/90 p-3 text-zinc-100 shadow-glow sm:p-4"
     >
+      <style>{`
+        [data-ready-highlight="1"] .text-zinc-50,
+        [data-ready-highlight="1"] .text-zinc-100,
+        [data-ready-highlight="1"] .text-zinc-300,
+        [data-ready-highlight="1"] .text-zinc-400,
+        [data-ready-highlight="1"] .text-zinc-500 { color: #18181b; }
+        [data-ready-highlight="1"] .followed-up { color: #065f46; }
+        [data-ready-highlight="1"] .followed-down { color: #9f1239; }
+        [data-ready-highlight="1"] .text-orange-300 { color: #9a3412; }
+        [data-ready-highlight="1"] .text-emerald-100 { color: #064e3b; }
+        [data-ready-highlight="1"] .text-amber-100 { color: #78350f; }
+        [data-ready-highlight="1"] .text-rose-100 { color: #881337; }
+        [data-theme="light"] [data-ready-highlight="1"] { background-color: #fde68a; color: #18181b; }
+      `}</style>
       <div data-overview-pulse className="flex w-full min-w-0 flex-wrap items-center justify-center gap-1.5">
         {book.tapeLate ? (
           <span className="whitespace-nowrap rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-100">
@@ -385,7 +444,13 @@ export function SessionOverviewCard({
               <SortHead label={ar.overviewColStop} column="stop" sort={readySort} onSort={(column) => setReadySort((current) => nextSort(current, column))} />
             </div>
             {readyRows.map((row) => (
-              <ReadyRow key={row.symbol} row={row} timing={book.ict.get(row.symbol)} onOpen={onOpenSymbol} />
+              <ReadyRow
+                key={row.symbol}
+                row={row}
+                timing={book.ict.get(row.symbol)}
+                highlighted={highlightedReady.has(row.symbol.trim().toUpperCase())}
+                onOpen={onOpenSymbol}
+              />
             ))}
           </div>
         )}
@@ -452,20 +517,26 @@ export function SessionOverviewCard({
 function ReadyRow({
   row,
   timing,
+  highlighted = false,
   onOpen,
 }: {
   row: OverviewReadyRow;
   timing: IctTimingResult | undefined;
+  highlighted?: boolean;
   onOpen?: (company: { symbol: string; name: string }) => void;
 }) {
   const link = quoteLinkAttrs(useCanonicalQuote(row.symbol));
   return (
     <div
       dir="rtl"
+      data-ready-row={row.symbol}
+      data-ready-highlight={highlighted ? "1" : undefined}
       data-session-date={link["data-session-date"]}
       data-sync-status={row.unsynced ? "unsynced" : link["data-sync-status"]}
       data-source-age={link["data-source-age"]}
-      className={`${ROW} ${READY_GRID} bg-zinc-950/40`}
+      className={`${ROW} ${READY_GRID} transition-colors duration-700 ${
+        highlighted ? "bg-yellow-200 text-zinc-950" : "bg-zinc-950/40"
+      }`}
     >
       <Slot label={ar.overviewColIdentity}>
         <IdentityCell name={row.name} symbol={row.symbol} onOpen={onOpen} />
