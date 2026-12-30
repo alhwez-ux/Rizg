@@ -14,7 +14,7 @@ import { canonicalCloseFields } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
-import { reversalIsComplete, reversalPriceTone, reversalProgress, type LiquidityMark, type ReversalRow, type ReversalTimeframe } from "@/lib/reversalRadar";
+import { reversalEmptyDetail, reversalIsComplete, reversalPriceTone, reversalProgress, type LiquidityMark, type ReversalRow, type ReversalTimeframe } from "@/lib/reversalRadar";
 import { nextReversalSort, orderReversalRows, type ReversalSort, type ReversalSortColumn } from "@/lib/reversalRadarTableSort";
 import { passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
@@ -105,7 +105,12 @@ export function ReversalRadarCard({
       ) : loading && frameRows.length === 0 ? (
         <DataSkeleton kind="table" rows={3} />
       ) : frameRows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.reversalEmpty}</p>
+        <div className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">
+          <p>{ar.reversalEmpty}</p>
+          <p data-reversal-empty-diag className="mx-auto mt-2 max-w-2xl text-xs leading-relaxed text-zinc-400">
+            {reversalEmptyDetail(payload?.diagnostics ?? null, frame)}
+          </p>
+        </div>
       ) : (
         <div className="w-full min-w-0 max-w-full space-y-4 overflow-x-hidden">
           {complete.length > 0 ? (

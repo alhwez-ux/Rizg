@@ -3,7 +3,17 @@ import { isFundName } from "@/lib/purification";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol } from "@/lib/shariah";
 
-const READ_TIMEOUT_MS = 20_000;
+const READ_TIMEOUT_MS = 90_000;
+
+export interface ReversalFrameDiag {
+  evaluated: number;
+  missingBars: number;
+  failedSma200: number;
+  failedBandOrRsi: number;
+  failedFlow: number;
+  missingSeries: number;
+  shown: number;
+}
 
 export type ReversalTimeframe = "daily" | "4h";
 export type LiquidityMark = "confirmed" | "thin" | "anomalous" | "absent";
@@ -43,9 +53,60 @@ export interface ReversalRadarResponse {
   scannedAt: string;
   count: number;
   data: ReversalRow[];
+  diagnostics: { daily: ReversalFrameDiag; "4h": ReversalFrameDiag } | null;
+}
+
+function emptyFrameDiag(): ReversalFrameDiag {
+  return { evaluated: 0, missingBars: 0, failedSma200: 0, failedBandOrRsi: 0, failedFlow: 0, missingSeries: 0, shown: 0 };
+}
+
+function parseFrameDiag(value: unknown): ReversalFrameDiag {
+  const row = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const read = (key: string) => {
+    const parsed = Number(row[key]);
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  return {
+    evaluated: read("evaluated"),
+    missingBars: read("missingBars"),
+    failedSma200: read("failedSma200"),
+    failedBandOrRsi: read("failedBandOrRsi"),
+    failedFlow: read("failedFlow"),
+    missingSeries: read("missingSeries"),
+    shown: read("shown"),
+  };
+}
+
+export function reversalEmptyDetail(diagnostics: ReversalRadarResponse["diagnostics"], frame: ReversalTimeframe): string {
+  const diag = diagnostics?.[frame] ?? emptyFrameDiag();
+  if (frame === "4h" && diag.missingSeries > 0 && diag.evaluated === 0) {
+    return `سلسلة 4 ساعات غير محمّلة أو فارغة لـ ${diag.missingSeries} سهماً، لذلك لم يُحسب متوسط 200. evaluated ${diag.evaluated} · missingSeries ${diag.missingSeries}.`;
+  }
+  if (diag.missingBars > 0 && diag.evaluated === 0) {
+    return `شموع غير كافية لمتوسط 200. evaluated ${diag.evaluated} · missingBars ${diag.missingBars} · failedSma200 ${diag.failedSma200}.`;
+  }
+  if (diag.evaluated > 0 && diag.shown === 0) {
+    return `التقاء الشروط صارم: قُيّم ${diag.evaluated} سهماً دون صف ظاهر. failedBandOrRsi ${diag.failedBandOrRsi} · failedFlow ${diag.failedFlow}.`;
+  }
+  return `التشخيص: evaluated ${diag.evaluated} · missingBars ${diag.missingBars} · failedSma200 ${diag.failedSma200} · failedBandOrRsi ${diag.failedBandOrRsi} · failedFlow ${diag.failedFlow}.`;
 }
 
 export async function fetchReversalRadar(): Promise<ReversalRadarResponse> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
+  try {
+    const local = await fetch("/api/reversal-radar/scan", { cache: "no-store", credentials: "include", signal: controller.signal });
+    const localPayload = await local.json().catch(() => null);
+    if (local.ok && localPayload) {
+      const parsed = parseReversalRadar(localPayload);
+      const evaluated = (parsed.diagnostics?.daily.evaluated ?? 0) + (parsed.diagnostics?.["4h"].evaluated ?? 0);
+      if (parsed.data.length > 0 || evaluated > 0) return parsed;
+    }
+  } catch {
+    /* Fall through to the backend scan when the local series route is unavailable. */
+  } finally {
+    clearTimeout(timer);
+  }
   const response = await apiFetch("/api/v1/reversal-radar/scan", { timeoutMs: READ_TIMEOUT_MS });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload) throw new Error("تعذر جلب رادار الانعكاس");
@@ -55,12 +116,14 @@ export async function fetchReversalRadar(): Promise<ReversalRadarResponse> {
 export function parseReversalRadar(payload: unknown): ReversalRadarResponse {
   const body = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
   const data = Array.isArray(body.data) ? body.data.map(parseRow).filter((row): row is ReversalRow => row != null) : [];
+  const rawDiag = body.diagnostics && typeof body.diagnostics === "object" ? (body.diagnostics as Record<string, unknown>) : null;
   return {
     success: body.success !== false,
     hint: String(body.hint ?? ""),
     scannedAt: String(body.scanned_at ?? ""),
     count: data.length,
     data,
+    diagnostics: rawDiag ? { daily: parseFrameDiag(rawDiag.daily), "4h": parseFrameDiag(rawDiag["4h"]) } : null,
   };
 }
 

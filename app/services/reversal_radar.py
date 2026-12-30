@@ -6,7 +6,10 @@ existing technical score. A missing high, low, or liquidity print stays silent.
 
 from __future__ import annotations
 
-from datetime import datetime
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.models.screener import is_tasi_main_symbol
@@ -154,6 +157,27 @@ def _bars(history: Any) -> list[dict[str, float | bool]]:
     return rows
 
 
+_RIYADH = timezone(timedelta(hours=3))
+_SERIES_TTL = 30 * 60
+_SERIES_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_FRAME_CAP = 40
+
+
+def _as_datetime(stamp: Any) -> datetime | None:
+    if isinstance(stamp, datetime):
+        return stamp
+    if isinstance(stamp, (int, float)) and stamp > 0:
+        seconds = float(stamp) / 1000.0 if float(stamp) > 10_000_000_000 else float(stamp)
+        return datetime.fromtimestamp(seconds, tz=timezone.utc)
+    if isinstance(stamp, str) and stamp.strip():
+        text = stamp.strip().replace("Z", "+00:00")
+        try:
+            return datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    return None
+
+
 def fold_4h(hourly: Any) -> list[dict[str, Any]]:
     """Fold timestamped hourly candles into 4-hour Riyadh buckets."""
 
@@ -163,9 +187,11 @@ def fold_4h(hourly: Any) -> list[dict[str, Any]]:
     for item in hourly:
         if not isinstance(item, dict):
             continue
-        stamp = item.get("timestamp") or item.get("ts")
-        if not isinstance(stamp, datetime):
+        stamp = _as_datetime(item.get("timestamp") or item.get("ts") or item.get("date"))
+        if stamp is None:
             continue
+        if stamp.tzinfo is not None:
+            stamp = stamp.astimezone(_RIYADH)
         close = _positive(item.get("close"))
         if close is None:
             continue
@@ -383,14 +409,126 @@ def _row_rank(row: dict[str, Any]) -> tuple[int, int, str]:
     return ready, -met, str(row.get("symbol") or "")
 
 
+def _empty_diag() -> dict[str, int]:
+    return {
+        "evaluated": 0,
+        "missingBars": 0,
+        "failedSma200": 0,
+        "failedBandOrRsi": 0,
+        "failedFlow": 0,
+        "missingSeries": 0,
+        "shown": 0,
+    }
+
+
+def _yahoo_chart(symbol: str, *, interval: str, range_: str) -> dict[str, Any] | None:
+    if os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1":
+        return None
+    try:
+        import httpx
+    except Exception:
+        return None
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}.SR"
+    try:
+        with httpx.Client(timeout=8.0, headers={"User-Agent": "Mozilla/5.0 RizgRadar", "Accept": "application/json"}) as http:
+            response = http.get(url, params={"interval": interval, "range": range_})
+            response.raise_for_status()
+            body = response.json()
+    except Exception:
+        return None
+    chart = body.get("chart") if isinstance(body, dict) else None
+    result = chart.get("result") if isinstance(chart, dict) else None
+    if not isinstance(result, list) or not result or not isinstance(result[0], dict):
+        return None
+    return result[0]
+
+
+def _chart_bars(symbol: str, payload: dict[str, Any] | None, *, daily: bool) -> list[dict[str, Any]]:
+    if not payload:
+        return []
+    stamps = payload.get("timestamp")
+    indicators = payload.get("indicators") if isinstance(payload.get("indicators"), dict) else {}
+    quote = (indicators.get("quote") or [None])[0] if isinstance(indicators, dict) else None
+    if not isinstance(stamps, list) or not isinstance(quote, dict):
+        return []
+    rows: list[dict[str, Any]] = []
+    for index, stamp in enumerate(stamps):
+        close = _positive((quote.get("close") or [None])[index] if index < len(quote.get("close") or []) else None)
+        if close is None:
+            continue
+        moment = _as_datetime(stamp)
+        if moment is None:
+            continue
+        row = {
+            "symbol": symbol,
+            "close": close,
+            "open": _positive((quote.get("open") or [None])[index] if index < len(quote.get("open") or []) else None) or close,
+            "high": _positive((quote.get("high") or [None])[index] if index < len(quote.get("high") or []) else None) or close,
+            "low": _positive((quote.get("low") or [None])[index] if index < len(quote.get("low") or []) else None) or close,
+            "volume": _num((quote.get("volume") or [None])[index] if index < len(quote.get("volume") or []) else None) or 0.0,
+            "timestamp": moment,
+        }
+        if daily:
+            row["date"] = moment.astimezone(_RIYADH).date().isoformat() if moment.tzinfo else moment.date().isoformat()
+        rows.append(row)
+    return rows
+
+
+def _cached_series(key: str, loader: Any) -> list[dict[str, Any]]:
+    now = time.time()
+    hit = _SERIES_CACHE.get(key)
+    if hit and now - hit[0] < _SERIES_TTL:
+        return [dict(row) for row in hit[1]]
+    rows = loader()
+    _SERIES_CACHE[key] = (now, rows)
+    return [dict(row) for row in rows]
+
+
+def _daily_year(symbol: str) -> list[dict[str, Any]]:
+    return _cached_series(f"{symbol}:1d", lambda: _chart_bars(symbol, _yahoo_chart(symbol, interval="1d", range_="1y"), daily=True)[-260:])
+
+
+def _hourly_half_year(symbol: str) -> list[dict[str, Any]]:
+    return _cached_series(f"{symbol}:60m", lambda: _chart_bars(symbol, _yahoo_chart(symbol, interval="60m", range_="6mo"), daily=False))
+
+
+def _enrich_snapshot(item: dict[str, Any]) -> dict[str, Any]:
+    symbol = str(item.get("symbol") or "").strip().upper()
+    history = item.get("history") if isinstance(item.get("history"), list) else []
+    hourly = item.get("hourly") if isinstance(item.get("hourly"), list) else []
+    next_item = dict(item)
+    if len(_bars(history)) < EMA_PERIOD:
+        longer = _daily_year(symbol)
+        if len(longer) > len(history):
+            next_item["history"] = longer
+    if len(fold_4h(hourly)) < EMA_PERIOD:
+        fetched = _hourly_half_year(symbol)
+        if fetched:
+            next_item["hourly"] = fetched
+    return next_item
+
+
 def scan_reversal_radar(
     feed: Any = None,
     *,
     snapshots: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     raw = snapshots if snapshots is not None else _snapshots(feed)
+    if snapshots is None:
+        pending = [item for item in raw or [] if isinstance(item, dict)]
+        enriched: list[dict[str, Any]] = []
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futures = {pool.submit(_enrich_snapshot, item): item for item in pending}
+            for future in as_completed(futures):
+                original = futures[future]
+                try:
+                    enriched.append(future.result())
+                except Exception:
+                    enriched.append(original)
+        raw = enriched
     data: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
+    diagnostics = {"daily": _empty_diag(), "4h": _empty_diag()}
     for item in raw or []:
         if not isinstance(item, dict):
             continue
@@ -406,20 +544,45 @@ def scan_reversal_radar(
             "buy_volume": item.get("buy_volume"),
             "sell_volume": item.get("sell_volume"),
         }
-        frames = [("daily", item.get("history"))]
-        hourly = fold_4h(item.get("hourly"))
-        if len(hourly) >= EMA_PERIOD:
+        hourly_raw = item.get("hourly")
+        hourly = fold_4h(hourly_raw)
+        frames: list[tuple[str, Any]] = [("daily", item.get("history"))]
+        if hourly:
             frames.append(("4h", hourly))
+        else:
+            diagnostics["4h"]["missingSeries"] += 1
+            diagnostics["4h"]["missingBars"] += 1
         for timeframe, history in frames:
+            bars = _bars(history)
+            diag = diagnostics[timeframe]
+            if len(bars) < EMA_PERIOD:
+                diag["missingBars"] += 1
+                diag["failedSma200"] += 1
+                continue
+            closes = [float(bar["close"]) for bar in bars]
+            if _ema(closes, EMA_PERIOD) is None or _sma(closes, BB_PERIOD) is None or _stdev(closes, BB_PERIOD) is None or len(_rsi_tail(closes)) < 2:
+                diag["failedSma200"] += 1
+                diag["failedBandOrRsi"] += 1
+                continue
+            diag["evaluated"] += 1
             reading = evaluate_reversal(history, flow, timeframe=timeframe, live_price=_positive(item.get("last_price")))
             if reading is None:
+                diag["failedBandOrRsi"] += 1
                 continue
+            if reading.get("liquidity") != LIQ_CONFIRMED:
+                diag["failedFlow"] += 1
             key = (symbol, reading["timeframe"])
             if key in seen:
                 continue
             seen.add(key)
             data.append({"symbol": symbol, "name": name, "sector": sector, **reading})
     data.sort(key=_row_rank)
+    kept: list[dict[str, Any]] = []
+    for timeframe in ("daily", "4h"):
+        frame_rows = [row for row in data if row.get("timeframe") == timeframe][:_FRAME_CAP]
+        diagnostics[timeframe]["shown"] = len(frame_rows)
+        kept.extend(frame_rows)
+    kept.sort(key=_row_rank)
     return {
         "success": True,
         "hint": (
@@ -427,8 +590,9 @@ def scan_reversal_radar(
             "ولا يكتمل الدخول إلا مع سيولة شرائية مؤكدة غير وهمية. وقف الخسارة تحت أدنى ذيل لشمعة ملامسة الحد السفلي."
         ),
         "scanned_at": now_riyadh().isoformat(timespec="seconds"),
-        "count": len(data),
-        "data": data[:30],
+        "count": len(kept),
+        "diagnostics": diagnostics,
+        "data": kept,
     }
 
 
