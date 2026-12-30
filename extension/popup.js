@@ -2,7 +2,7 @@ const statusNode = document.getElementById("status");
 const tokenNode = document.getElementById("token");
 const saveNode = document.getElementById("save");
 const fallbackNode = document.getElementById("fallback");
-const INGEST = "http://127.0.0.1:4000/ingest";
+const INGEST = "https://rizg.vercel.app/api/live-feed";
 const FALLBACK = "http://127.0.0.1:4000/sahmk/fallback";
 
 function paint(state) {
@@ -29,7 +29,11 @@ async function refresh() {
   if (!tokenNode.value && state.token) tokenNode.value = state.token;
   paint(state);
   try {
-    const response = await fetch(INGEST, { cache: "no-store" });
+    const token = String((await chrome.storage.local.get(["token"])).token || "rizg-tc-bridge-2026").trim();
+    const response = await fetch(INGEST, {
+      cache: "no-store",
+      headers: { "X-Rizg-Bridge-Token": token },
+    });
     const body = await response.json().catch(() => null);
     if (!response.ok || !body) return;
     if (body.live) {

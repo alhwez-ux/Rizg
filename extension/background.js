@@ -1,5 +1,10 @@
-const ENDPOINT = "http://127.0.0.1:4000/ingest";
+const LOCAL_ENDPOINT = "http://127.0.0.1:4000/ingest";
+const WEB_ENDPOINT = "https://rizg.vercel.app/api/live-feed";
+// Matches the bridge default (RIZG_BRIDGE_TOKEN unset).
+const DEFAULT_BRIDGE_TOKEN = "rizg-tc-bridge-2026";
+const TICKERCHART_TAB_URLS = ["*://tickerchart.net/*", "*://*.tickerchart.net/*"];
 let ownerTabId = null;
+let lastLivePayload = null;
 
 function isTickerChartNet(url) {
   try {
@@ -10,41 +15,115 @@ function isTickerChartNet(url) {
   }
 }
 
+function pricedPayload(payload) {
+  const body = payload && typeof payload === "object" ? payload : {};
+  const stocks = Array.isArray(body.stocks) ? body.stocks : [];
+  if (body.tasi == null && stocks.length === 0) return null;
+  return {
+    tasi: body.tasi ?? undefined,
+    stocks,
+    fidelity: body.fidelity,
+    expectedCount: body.expectedCount,
+    diff: body.diff === true,
+    sync: body.sync === true,
+    sweep: body.sweep === true,
+  };
+}
+
+function mergeLivePayload(previous, incoming) {
+  const prev = previous && typeof previous === "object" ? previous : {};
+  const next = incoming && typeof incoming === "object" ? incoming : {};
+  const stocks = new Map();
+  for (const row of Array.isArray(prev.stocks) ? prev.stocks : []) {
+    if (row && row.symbol) stocks.set(String(row.symbol), row);
+  }
+  for (const row of Array.isArray(next.stocks) ? next.stocks : []) {
+    if (row && row.symbol) stocks.set(String(row.symbol), row);
+  }
+  return {
+    tasi: next.tasi ?? prev.tasi ?? null,
+    stocks: [...stocks.values()],
+    fidelity: next.fidelity || prev.fidelity || "watch",
+    expectedCount: next.expectedCount ?? prev.expectedCount ?? null,
+  };
+}
+
+async function bindAlreadyOpenTickerChartTab() {
+  if (!chrome.tabs || typeof chrome.tabs.query !== "function") return;
+  const tabs = await chrome.tabs.query({ url: TICKERCHART_TAB_URLS });
+  const open = (tabs || []).filter((tab) => tab && tab.id != null && isTickerChartNet(tab.url || tab.pendingUrl || ""));
+  if (!open.length) {
+    ownerTabId = null;
+    return;
+  }
+  if (ownerTabId != null && open.some((tab) => tab.id === ownerTabId)) return;
+  const active = open.find((tab) => tab.active) || open[0];
+  ownerTabId = active.id;
+}
+
+function senderIsOwner(sender) {
+  const tab = sender && sender.tab;
+  const frameId = sender && typeof sender.frameId === "number" ? sender.frameId : 0;
+  return Boolean(tab && frameId === 0 && isTickerChartNet(tab.url || "") && tab.id === ownerTabId);
+}
+
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (ownerTabId === tabId) ownerTabId = null;
+  void bindAlreadyOpenTickerChartTab();
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  const url = changeInfo.url || (tab && tab.url) || "";
+  if (ownerTabId === tabId && url && !isTickerChartNet(url)) {
+    ownerTabId = null;
+    void bindAlreadyOpenTickerChartTab();
+  }
+});
+
+void bindAlreadyOpenTickerChartTab();
+
+chrome.runtime.onInstalled.addListener(() => {
+  void (async () => {
+    await bindAlreadyOpenTickerChartTab();
+    if (ownerTabId == null || !chrome.scripting) return;
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: ownerTabId, frameIds: [0] }, files: ["content.js"] });
+    } catch {
+      /* the page is mid-load; its manifest content script runs on its own */
+    }
+  })();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  void bindAlreadyOpenTickerChartTab();
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!message || message.type !== "rizg-live-feed") return;
-  const tab = sender && sender.tab;
-  const frameId = sender && typeof sender.frameId === "number" ? sender.frameId : 0;
-  if (!tab || frameId !== 0 || !isTickerChartNet(tab.url || "")) {
-    sendResponse({ ok: false, status: "ignored-frame" });
-    return;
-  }
-  if (ownerTabId == null) ownerTabId = tab.id;
-  if (tab.id !== ownerTabId) {
-    sendResponse({ ok: false, status: "ignored-window" });
-    return;
-  }
-  void postFeed(message.payload)
+  if (!message || (message.type !== "rizg-live-feed" && message.type !== "rizg-owner-check")) return;
+  void bindAlreadyOpenTickerChartTab()
+    .then(() => {
+      if (message.type === "rizg-owner-check") {
+        return { ok: true, owner: senderIsOwner(sender), ownerTabId };
+      }
+      if (!senderIsOwner(sender)) return { ok: false, status: "ignored-window" };
+      const payload = message.payload && typeof message.payload === "object" ? message.payload : {};
+      if (
+        payload.heartbeat !== true &&
+        payload.diff !== true &&
+        payload.tasi == null &&
+        !(Array.isArray(payload.stocks) && payload.stocks.length)
+      ) {
+        return { ok: false, status: "empty-diff" };
+      }
+      return postFeed(payload);
+    })
     .then((result) => sendResponse(result))
     .catch((error) => sendResponse({ ok: false, status: "error", message: String(error && error.message ? error.message : error) }));
   return true;
 });
 
-async function postFeed(payload) {
-  const stored = await chrome.storage.local.get(["token", "enabled"]);
-  if (stored.enabled === false) {
-    await chrome.storage.local.set({ status: "paused", lastError: "" });
-    return { ok: false, status: "paused" };
-  }
-  const token = String(stored.token || "").trim();
-  if (!token) {
-    await chrome.storage.local.set({ status: "need-token", lastError: "أدخل رمز الجسر" });
-    return { ok: false, status: "need-token" };
-  }
-  const response = await fetch(ENDPOINT, {
+async function postJson(url, payload, token) {
+  const response = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -53,17 +132,60 @@ async function postFeed(payload) {
     body: JSON.stringify(payload || {}),
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message = body && body.message ? String(body.message) : `http_${response.status}`;
-    await chrome.storage.local.set({ status: "error", lastError: message, lastStatus: response.status });
+  return { ok: response.ok, status: response.status, body };
+}
+
+async function postFeed(payload) {
+  const stored = await chrome.storage.local.get(["token", "enabled", "lastLivePayload"]);
+  if (stored.enabled === false) {
+    await chrome.storage.local.set({ status: "paused", lastError: "" });
+    return { ok: false, status: "paused" };
+  }
+  const token = String(stored.token || DEFAULT_BRIDGE_TOKEN).trim();
+  if (!token) {
+    await chrome.storage.local.set({ status: "need-token", lastError: "أدخل رمز الجسر" });
+    return { ok: false, status: "need-token" };
+  }
+  if (!lastLivePayload && stored.lastLivePayload && typeof stored.lastLivePayload === "object") {
+    lastLivePayload = stored.lastLivePayload;
+  }
+
+  const heartbeat = payload && payload.heartbeat === true && payload.tasi == null && !(Array.isArray(payload.stocks) && payload.stocks.length);
+  const priced = heartbeat ? lastLivePayload : pricedPayload(payload);
+  if (!priced) {
+    return { ok: false, status: "empty-diff" };
+  }
+  if (!heartbeat) {
+    lastLivePayload = mergeLivePayload(lastLivePayload, priced);
+  }
+
+  const webBody = lastLivePayload;
+  let web = { ok: false, status: 0, body: {} };
+  try {
+    web = await postJson(WEB_ENDPOINT, webBody, token);
+  } catch (error) {
+    web = { ok: false, status: 0, body: { message: String(error && error.message ? error.message : error) } };
+  }
+
+  try {
+    await postJson(LOCAL_ENDPOINT, heartbeat ? { heartbeat: true, diff: true } : payload, token);
+  } catch {
+    /* the web feed is canonical; the local hop is optional */
+  }
+
+  if (!web.ok) {
+    const message = web.body && web.body.message ? String(web.body.message) : `http_${web.status || "network"}`;
+    await chrome.storage.local.set({ status: "error", lastError: message, lastStatus: web.status });
     return { ok: false, status: "error", message };
   }
+
   await chrome.storage.local.set({
     status: "connected",
     lastError: "",
     lastPushAt: new Date().toISOString(),
-    lastCount: Number(body.stockCount || 0),
-    lastTasi: body.tasi && body.tasi.price ? body.tasi.price : null,
+    lastCount: Number(web.body.stockCount || (lastLivePayload && lastLivePayload.stocks ? lastLivePayload.stocks.length : 0)),
+    lastTasi: web.body.tasi && web.body.tasi.price ? web.body.tasi.price : lastLivePayload && lastLivePayload.tasi ? lastLivePayload.tasi.price : null,
+    lastLivePayload,
   });
-  return { ok: true, status: "connected", body };
+  return { ok: true, status: "connected", body: web.body };
 }
