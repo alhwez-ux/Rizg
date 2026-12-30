@@ -24,6 +24,10 @@ export interface TickChartStatus {
   quote_mode?: "live" | "last_close" | "waiting" | string;
   quotes_fresh?: boolean;
   last_quotes?: number;
+  session_date?: string | null;
+  session_phase?: string | null;
+  tick_age_sec?: number | null;
+  source_state?: string | null;
 }
 
 export interface SessionRefreshResult {
@@ -96,7 +100,7 @@ export async function fetchTickChartMarket(): Promise<TickChartQuote[]> {
 
 export async function fetchTickChartStatus(): Promise<TickChartStatus | null> {
   try {
-    const response = await apiFetch("/api/v1/tickchart/status");
+    const response = await apiFetch(`/api/v1/tickchart/status?_=${Date.now()}`);
     const payload = (await response.json().catch(() => null)) as TickChartStatus | null;
     if (!response.ok || !payload) return null;
     return payload;
@@ -111,6 +115,20 @@ export async function refreshTickChartLive(): Promise<SessionRefreshResult> {
     refreshInflight = null;
   });
   return refreshInflight;
+}
+
+/** Force-refresh quoteMap and TickChart sync status. UI re-render alone is not enough. */
+export async function forceQuoteSync(): Promise<TickChartStatus | null> {
+  const { refreshLiveFeedClient } = await import("@/hooks/useLiveFeedQuotes");
+  await refreshLiveFeedClient();
+  try {
+    await refreshTickChartLive();
+  } catch {
+    /* status re-read still runs so a skipped local-bridge pull cannot hide the mismatch */
+  }
+  const status = await fetchTickChartStatus();
+  notifySessionRefreshed();
+  return status;
 }
 
 async function pullSessionTape(): Promise<SessionRefreshResult> {

@@ -378,8 +378,17 @@ export function SessionOverviewCard({
       `}</style>
       <div data-overview-pulse className="flex w-full min-w-0 flex-wrap items-center justify-center gap-1.5">
         {book.tapeLate ? (
-          <span className="whitespace-nowrap rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-100">
+          <span
+            className="whitespace-nowrap rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-100"
+            title={book.tapeDiag}
+            data-tape-diag={book.tapeDiag}
+          >
             {ar.tapeLate}
+          </span>
+        ) : null}
+        {book.tapeLate ? (
+          <span className="max-w-full truncate font-mono text-[9px] text-amber-200/90" title={book.tapeDiag} dir="ltr">
+            {book.tapeDiag}
           </span>
         ) : null}
         <button

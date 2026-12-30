@@ -9,10 +9,10 @@ import { usePullbackDip } from "@/hooks/usePullbackDip";
 import { useQuoteSession } from "@/hooks/useQuoteSession";
 import { useTradeBurstRadar } from "@/hooks/useTradeBurstRadar";
 import type { FlowCandidate } from "@/lib/flowSplit";
-import { activeSessionDate, riyadhDateOf } from "@/lib/liquidityGuard";
 import { readStoredBook } from "@/lib/paperPortfolio";
 import { applyPullbackLivePrice } from "@/lib/pullbackDip";
 import { canonicalCloseFields, verifiedSessionDate, watchQuoteSymbols } from "@/lib/quoteSession";
+import { tapeLateDiagnostic, tapeLateLabel } from "@/lib/tapeLate";
 import {
   collectAlertRows,
   collectReadyRows,
@@ -23,22 +23,12 @@ import {
 } from "@/lib/sessionOverview";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import type { ShariahFilter } from "@/lib/shariah";
-import { fetchTickChartStatus, type TickChartStatus } from "@/lib/tickchartStatus";
+import { fetchTickChartStatus, SESSION_REFRESHED_EVENT, type TickChartStatus } from "@/lib/tickchartStatus";
 import {
   fetchMarketRecommendations,
   recommendationResolved,
   type MarketRecommendation,
 } from "@/lib/recommendations";
-
-function tapeBehind(status: TickChartStatus | null, sessionDate: string): boolean {
-  if (!status) return false;
-  const historyDay = status.history_day && /^\d{4}-\d{2}-\d{2}$/.test(status.history_day) ? status.history_day : null;
-  const syncDay = riyadhDateOf(status.last_sync_at);
-  if (status.quote_mode === "last_close" && sessionDate >= activeSessionDate()) return true;
-  if (historyDay && historyDay < sessionDate) return true;
-  if (syncDay && syncDay < sessionDate) return true;
-  return false;
-}
 
 export function useSessionOverview(enabled: boolean, shariahFilter: ShariahFilter, trackedSymbols: readonly string[]) {
   const session = useQuoteSession();
@@ -95,9 +85,14 @@ export function useSessionOverview(enabled: boolean, shariahFilter: ShariahFilte
       }, sessionPollMs(15_000));
     };
     arm();
+    const onRefresh = () => {
+      void pull();
+    };
+    window.addEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     return () => {
       alive = false;
       window.clearTimeout(timer);
+      window.removeEventListener(SESSION_REFRESHED_EVENT, onRefresh);
     };
   }, [enabled]);
 
@@ -248,8 +243,10 @@ export function useSessionOverview(enabled: boolean, shariahFilter: ShariahFilte
   );
 
   const sessionDate = verifiedSessionDate(session);
+  const tape = tapeLateDiagnostic(status, session, sessionDate);
   return {
-    tapeLate: tapeBehind(status, sessionDate),
+    tapeLate: tape.late,
+    tapeDiag: tapeLateLabel(tape),
     ready,
     watch,
     alerts,

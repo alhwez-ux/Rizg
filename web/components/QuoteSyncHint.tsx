@@ -1,8 +1,7 @@
 "use client";
 
-import { refreshLiveFeedClient } from "@/hooks/useLiveFeedQuotes";
 import { ar } from "@/lib/ar";
-import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
+import { forceQuoteSync } from "@/lib/tickchartStatus";
 
 export function QuoteSyncHint({ pending }: { pending: boolean }) {
   if (!pending) return null;
@@ -13,8 +12,7 @@ export function QuoteSyncHint({ pending }: { pending: boolean }) {
         type="button"
         data-quote-sync-retry
         onClick={() => {
-          void refreshLiveFeedClient();
-          window.dispatchEvent(new Event(SESSION_REFRESHED_EVENT));
+          void forceQuoteSync();
         }}
         className="rounded-full border border-amber-300/70 px-2 py-0.5 text-[10px] font-bold text-amber-50"
       >

@@ -78,6 +78,17 @@ export function isPostCloseSession(moment: Date = new Date()): boolean {
   return phase === "closed" || phase === "weekend";
 }
 
+/** Last Sunday–Thursday session whose close is final (15:30 Asia/Riyadh). */
+export function latestCompletedSession(moment: Date = new Date()): string {
+  const riyadh = nowRiyadh(moment);
+  const weekday = riyadh.getUTCDay();
+  const minutes = riyadh.getUTCHours() * 60 + riyadh.getUTCMinutes();
+  if (weekday !== 5 && weekday !== 6 && minutes >= 15 * 60 + 30) return riyadh.toISOString().slice(0, 10);
+  const day = new Date(riyadh.getTime() - 86_400_000);
+  while (day.getUTCDay() === 5 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}
+
 /** The 09:30–10:00 Asia/Riyadh auction, when pre-open recommendations are the active book. */
 export function isPreOpenSession(moment: Date = new Date()): boolean {
   return tasiSessionPhase(moment) === "preopen";

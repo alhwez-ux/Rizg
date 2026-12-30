@@ -14,7 +14,8 @@ from app.models.schemas import (
 from app.services.shariah import company_name_for, resolve_listed_company, search_listed_companies
 from app.services.session_turnover import published_session_turnover
 from app.services.tickchart_autosync import parse_export_text
-from app.services.history_fallback import fallback_status, schedule_history_fallback
+from app.services.history_fallback import fallback_status, history_day, schedule_history_fallback
+from app.services.tasi_clock import latest_completed_session, now_riyadh, session_phase
 from app.services.tickchart_integration import warm_public_quotes
 
 router = APIRouter(prefix="/api/v1/tickchart", tags=["tickchart"])
@@ -31,11 +32,27 @@ async def tickchart_status(request: Request) -> TickChartStatusResponse:
     schedule_history_fallback(feed)
     fallback = fallback_status()
     payload.update(fallback)
+    if not payload.get("history_day"):
+        payload["history_day"] = history_day(feed)
     payload["last_sync_source"] = "TickChart" if payload.get("last_sync_at") else None
     fetched = fallback.get("history_fallback_at")
     if fetched and _stamp_ms(fetched) > _stamp_ms(payload.get("last_sync_at")):
         payload["last_sync_at"] = fetched
         payload["last_sync_source"] = "Yahoo"
+    phase = session_phase()
+    today = now_riyadh().date().isoformat()
+    payload["session_phase"] = phase
+    payload["session_date"] = today if phase in {"preopen", "open", "auction"} else latest_completed_session().isoformat()
+    payload["quotes_fresh"] = bool(payload.get("quotes_fresh"))
+    payload["tick_age_sec"] = _tick_age_sec(payload.get("last_sync_at"))
+    if payload.get("quote_mode") == "live" or payload["quotes_fresh"]:
+        payload["source_state"] = "live"
+        if phase in {"preopen", "open", "auction"} and payload["quotes_fresh"]:
+            payload["quote_mode"] = "live"
+    elif int(payload.get("last_quotes") or 0) > 0:
+        payload["source_state"] = "cached_closed"
+    else:
+        payload["source_state"] = "awaiting_first_ingest"
     if os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"):
         payload.pop("autosync_dirs", None)
     return TickChartStatusResponse.model_validate(payload)
@@ -278,6 +295,15 @@ def _stamp_ms(value: Any) -> float:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp() * 1000
     except (TypeError, ValueError):
         return 0.0
+
+
+def _tick_age_sec(value: Any) -> int | None:
+    stamp = _stamp_ms(value)
+    if stamp <= 0:
+        return None
+    from datetime import datetime, timezone
+
+    return max(0, int(datetime.now(timezone.utc).timestamp() - stamp / 1000))
 
 
 def _require_feed(request: Request):

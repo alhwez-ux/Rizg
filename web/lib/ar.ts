@@ -816,6 +816,7 @@ export const ar = {
   lastUpdate: "آخر تحديث",
   lastUpdateWaiting: "آخر تحديث: بانتظار أول قراءة",
   tapeLate: "شريط متأخر",
+  tapeLateDiag: "سبب تأخر الشريط",
   missingFromSource: "غير متوفر من المصدر",
   sessionDrawdown: "من قمة الجلسة",
   priorCloseUnsynced: "إغلاق سابق / غير متزامن",

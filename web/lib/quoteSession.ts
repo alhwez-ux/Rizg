@@ -510,15 +510,53 @@ export function buildQuoteSession(feed: LiveFeedClientSnapshot | null | undefine
   const source: QuoteSessionSource = live ? "live" : sourceState === "cached_closed" ? "cached_closed" : "awaiting_first_ingest";
   const tasiPrice = positivePrice(snapshot.tasi?.price) ?? null;
   const resolvedDate = verifiedSessionDate({ quoteMap, asOf, sessionDate, live }, now);
+  const display = sessionDisplayMeta({ quoteMap, asOf, source, live, sourceState, fallbackTag: null }, now);
   return {
     quoteMap,
-    asOf,
-    source,
+    asOf: display.asOf,
+    source: display.source,
     sessionDate: resolvedDate,
-    live,
-    sourceState,
+    live: display.liveTicks || live,
+    sourceState: display.liveTicks ? "live" : sourceState,
     tasiPrice,
-    fallbackTag: live ? null : source === "cached_closed" ? CACHED_CLOSED_LABEL : quoteMap.size ? QUOTE_SOURCE_LABEL.snapshot : null,
+    fallbackTag: display.fallbackTag,
+  };
+}
+
+/** Footer/session flags from verified same-session quoteMap ticks, never a prior close. */
+export function sessionDisplayMeta(
+  store: Pick<QuoteSessionStore, "quoteMap" | "asOf" | "source" | "live" | "sourceState" | "fallbackTag">,
+  now: Date = new Date(),
+): { asOf: string | null; source: QuoteSessionSource; fallbackTag: string | null; liveTicks: boolean; sessionTicks: boolean } {
+  const active = activeSessionDate(now);
+  let asOf: string | null = null;
+  let asOfMs = 0;
+  let liveTicks = false;
+  let yahooTicks = false;
+  let sessionTicks = false;
+  for (const quote of store.quoteMap.values()) {
+    if (quote.lag || !(quote.price > 0) || !quote.sessionDate || quote.sessionDate < active) continue;
+    sessionTicks = true;
+    if (quote.source === "live" && quote.feed === "TC") liveTicks = true;
+    if (isYahooQuote(quote)) yahooTicks = true;
+    const ms = Date.parse(String(quote.asOf ?? ""));
+    if (Number.isFinite(ms) && ms >= asOfMs) {
+      asOfMs = ms;
+      asOf = quote.asOf;
+    }
+  }
+  if (liveTicks) {
+    return { asOf: asOf ?? store.asOf, source: "live", fallbackTag: null, liveTicks: true, sessionTicks: true };
+  }
+  if (yahooTicks && sessionTicks) {
+    return { asOf: asOf ?? store.asOf, source: "yahoo", fallbackTag: QUOTE_SOURCE_LABEL.yahoo, liveTicks: false, sessionTicks: true };
+  }
+  return {
+    asOf: store.asOf,
+    source: store.source,
+    fallbackTag: store.live ? null : store.source === "cached_closed" ? CACHED_CLOSED_LABEL : store.quoteMap.size ? QUOTE_SOURCE_LABEL.snapshot : null,
+    liveTicks: false,
+    sessionTicks,
   };
 }
 

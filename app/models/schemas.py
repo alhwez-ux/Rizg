@@ -153,9 +153,14 @@ class TickChartStatusResponse(BaseModel):
     history_day: str | None = None
     history_fallback_at: str | None = None
     quote_mode: str = "waiting"
+    quotes_fresh: bool = False
     last_quotes: int = 0
     price_source: str = "TickChart"
     sahm_quota: dict[str, Any] | None = None
+    session_date: str | None = None
+    session_phase: str | None = None
+    tick_age_sec: int | None = None
+    source_state: str | None = None
 
 
 class TickChartFollowBody(BaseModel):
