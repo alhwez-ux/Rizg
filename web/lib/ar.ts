@@ -821,7 +821,7 @@ export const ar = {
   sessionDrawdown: "من قمة الجلسة",
   priorCloseUnsynced: "إغلاق سابق / غير متزامن",
   quoteUnsyncedDash: "- غير متزامن",
-  quoteSyncRetry: "بانتظار مزامنة الشريط المعتمد. أعد المحاولة؛ لا يُعرض إغلاق سابق كسعر الجلسة.",
+  quoteSyncRetry: "بانتظار مزامنة الشريط المعتمد. أثناء التداول يُعرض السعر اللحظي، وبعد التداول سعر الإغلاق. لا يُعرض إغلاق سابق كسعر الجلسة.",
   priceZoneAll: "الكل",
   priceZoneSupport: "قرب دعم",
   priceZoneResistance: "قرب مقاومة",

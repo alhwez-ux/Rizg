@@ -62,6 +62,8 @@ export interface TapeEnrichment {
   netFlow: number | null;
   volume: number | null;
   turnover: number | null;
+  quoteMode: string | null;
+  sessionDate: string | null;
 }
 
 export interface TradeBurstRow {
@@ -161,12 +163,15 @@ export function parseTapeEnrichment(payload: unknown): Map<string, TapeEnrichmen
     const row = item as Record<string, unknown>;
     const symbol = String(row.symbol ?? "").trim().toUpperCase();
     if (!/^\d{4}$/.test(symbol)) continue;
+    const sessionDate = String(row.session_date ?? row.sessionDate ?? "").slice(0, 10);
     map.set(symbol, {
       symbol,
       lastPrice: positive(row.last_price ?? row.price),
       netFlow: finite(row.net_flow),
       volume: positive(row.volume),
       turnover: positive(row.value_traded ?? row.turnover),
+      quoteMode: String(row.quote_mode ?? "").trim() || null,
+      sessionDate: /^\d{4}-\d{2}-\d{2}$/.test(sessionDate) ? sessionDate : null,
     });
   }
   return map;
@@ -205,6 +210,16 @@ interface Draft {
   sessionDate: string | null;
 }
 
+/** A last-close tape, or a tape from an earlier session, is not the session price. */
+function tapePrintComparable(enrich: TapeEnrichment | undefined, sessionDate: string | null): boolean {
+  if (!enrich || enrich.lastPrice == null) return false;
+  if (enrich.quoteMode === "last_close") return false;
+  const phase = tasiSessionPhase();
+  if (phase !== "open" && phase !== "preopen" && phase !== "auction") return false;
+  if (enrich.sessionDate && sessionDate && enrich.sessionDate !== sessionDate) return false;
+  return true;
+}
+
 function draftFromQuote(
   mapped: CanonicalQuote,
   tapeQuote: LiveStockQuote | null,
@@ -215,8 +230,9 @@ function draftFromQuote(
   if (fields.price == null) return null;
   const bridge = quoteMapBridge(mapped, tapeQuote);
   const name = displayCompanyTitle(mapped.symbol, tapeQuote?.name || "") || tapeQuote?.name || mapped.symbol;
-  const tapePrice = enrich?.lastPrice ?? tapeQuote?.price ?? null;
-  const unsynced = tapePrice != null && pricesDisagree(fields.price, tapePrice);
+  const tapePrice = enrich?.lastPrice ?? null;
+  const tapeComparable = tapePrintComparable(enrich, mapped.sessionDate);
+  const unsynced = tapeComparable && tapePrice != null && pricesDisagree(fields.price, tapePrice);
   const netFlow = !unsynced && enrich?.netFlow != null && enrich.netFlow !== 0 ? enrich.netFlow : null;
   return {
     symbol: mapped.symbol,

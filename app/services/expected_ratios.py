@@ -438,6 +438,14 @@ def _symbols(feed: Any) -> list[str]:
 
 
 def _history(feed: Any, symbol: str) -> list[Any]:
+    reader = getattr(feed, "daily_closes", None)
+    if callable(reader):
+        try:
+            rows = reader(symbol)
+        except Exception:
+            rows = []
+        if isinstance(rows, list) and rows:
+            return rows
     book = getattr(feed, "_quotes", None)
     loader = getattr(book, "close_history", None)
     if not callable(loader):

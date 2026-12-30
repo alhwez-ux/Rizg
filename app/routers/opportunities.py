@@ -88,6 +88,35 @@ async def get_expected_ratios(
     return ExpectedRatiosResponse.model_validate(payload)
 
 
+@router.post("/expected-ratios/scan", response_model=ExpectedRatiosResponse)
+async def scan_expected_ratio_snapshots(
+    request: Request,
+    pure_only: bool = Query(default=False, description="الأسهم النقية فقط"),
+) -> ExpectedRatiosResponse:
+    """Score a read-only completed-session book. The live quote map is not written."""
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    snapshots = body.get("snapshots") if isinstance(body, dict) else None
+    rows = [row for row in snapshots or [] if isinstance(row, dict)]
+    payload = scan_expected_ratios(None, snapshots=rows, pure_only=False)
+    if payload.get("data"):
+        save_expected_snapshot(payload)
+    if pure_only:
+        payload["data"] = [row for row in payload["data"] if _row_allowed(row, pure_only=True)]
+        payload["near"] = [row for row in payload.get("near") or [] if _row_allowed(row, pure_only=True)]
+        payload["surprises"] = [row for row in payload.get("surprises") or [] if _row_allowed(row, pure_only=True)]
+        payload["count"] = len(payload["data"])
+    else:
+        payload["data"] = [row for row in payload["data"] if _row_allowed(row, pure_only=False)]
+        payload["near"] = [row for row in payload.get("near") or [] if _row_allowed(row, pure_only=False)]
+        payload["surprises"] = [row for row in payload.get("surprises") or [] if _row_allowed(row, pure_only=False)]
+        payload["count"] = len(payload["data"])
+    return ExpectedRatiosResponse.model_validate(payload)
+
+
 @router.get("/weekly-gift", response_model=WeeklyGiftResponse)
 async def get_weekly_gift(
     request: Request,

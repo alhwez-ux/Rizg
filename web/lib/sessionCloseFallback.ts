@@ -209,3 +209,43 @@ export async function buildCompletedGiftSnapshots(now: Date = new Date()): Promi
   }
   return snapshots;
 }
+
+export type ExpectedRatioSnapshot = {
+  symbol: string;
+  close: number;
+  high: number;
+  low: number;
+  open: number;
+  volume: number;
+  change_percent: number | null;
+  session_date: string;
+  bars: HistoryBar[];
+};
+
+/** Completed-session bars for the next-day ratio scan. Prior bars stay behind today's close. */
+export async function buildExpectedRatioSnapshots(now: Date = new Date()): Promise<ExpectedRatioSnapshot[]> {
+  const closes = await readCompletedSessionCloses(now);
+  if (closes.size === 0) return [];
+  const completed = latestCompletedSession(now);
+  const snapshots: ExpectedRatioSnapshot[] = [];
+  for (const close of closes.values()) {
+    const history = (await bundledDailyBars(close.symbol)).filter((bar) => bar.date < completed);
+    if (history.length < 15) continue;
+    const previous = history.at(-1)?.close ?? null;
+    const change =
+      close.changePct ??
+      (previous != null && previous > 0 ? ((close.price - previous) / previous) * 100 : null);
+    snapshots.push({
+      symbol: close.symbol,
+      close: close.price,
+      high: close.high,
+      low: close.low,
+      open: close.open,
+      volume: close.volume,
+      change_percent: change,
+      session_date: completed,
+      bars: history,
+    });
+  }
+  return snapshots;
+}

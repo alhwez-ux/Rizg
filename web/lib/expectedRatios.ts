@@ -1,4 +1,5 @@
-import { apiFetch, HEAVY_API_TIMEOUT_MS } from "@/lib/api";
+import { HEAVY_API_TIMEOUT_MS } from "@/lib/api";
+import { fetchCloseApi } from "@/lib/closeApi";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol } from "@/lib/shariah";
 
@@ -142,9 +143,7 @@ function byInflow(left: ExpectedRatioRow, right: ExpectedRatioRow): number {
 
 export async function fetchExpectedRatios(pureOnly = false): Promise<ExpectedRatiosResponse | null> {
   const query = pureOnly ? "?pure_only=true" : "";
-  const response = await apiFetch(`/api/v1/opportunities/expected-ratios${query}`, {
-    timeoutMs: READ_TIMEOUT_MS,
-  });
+  const response = await fetchCloseApi(`/api/v1/opportunities/expected-ratios${query}`, READ_TIMEOUT_MS);
   if (response.status === 204) return null;
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload) {
