@@ -1,8 +1,8 @@
-import { apiFetch } from "@/lib/api";
+import { fetchCloseApi } from "@/lib/closeApi";
 import { toFiniteNumber } from "@/lib/screener";
 import { isBlockedSymbol } from "@/lib/shariah";
 
-const READ_TIMEOUT_MS = 12_000;
+const READ_TIMEOUT_MS = 30_000;
 
 export interface WeeklyGiftCheck {
   id: string;
@@ -99,9 +99,7 @@ export function orderWeeklyGiftPicks(picks: WeeklyGiftPick[]): WeeklyGiftPick[] 
 
 export async function fetchWeeklyGift(pureOnly = false): Promise<WeeklyGiftResponse | null> {
   const query = pureOnly ? "?pure_only=true" : "";
-  const response = await apiFetch(`/api/v1/opportunities/weekly-gift${query}`, {
-    timeoutMs: READ_TIMEOUT_MS,
-  });
+  const response = await fetchCloseApi(`/api/v1/opportunities/weekly-gift${query}`, READ_TIMEOUT_MS);
   if (response.status === 204) return null;
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload) {

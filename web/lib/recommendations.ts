@@ -1,7 +1,7 @@
-import { apiFetch } from "@/lib/api";
+import { fetchCloseApi } from "@/lib/closeApi";
 import { isValidLongPlan } from "@/lib/tradeGeometry";
 
-const ANALYSIS_TIMEOUT_MS = 10_000;
+const ANALYSIS_TIMEOUT_MS = 20_000;
 
 export type RecommendationKind = "bounce" | "momentum";
 export type RecommendationScanMode = "live" | "end_of_day";
@@ -74,9 +74,7 @@ async function pullMarketRecommendations(refresh = false, closeBook = false): Pr
   if (closeBook) params.set("close_book", "1");
   const query = params.toString();
   const path = query ? `/api/v1/market/recommendations?${query}` : "/api/v1/market/recommendations";
-  const response = await apiFetch(path, {
-    timeoutMs: ANALYSIS_TIMEOUT_MS,
-  });
+  const response = await fetchCloseApi(path, ANALYSIS_TIMEOUT_MS);
   const payload = (await response.json().catch(() => null)) as RecommendationsResponse | null;
   if (!response.ok || !payload) {
     throw new Error("تعذر جلب التوصيات");
