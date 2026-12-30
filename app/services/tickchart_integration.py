@@ -2067,7 +2067,7 @@ class TickChartFeed:
     def refresh_live_session(self, *, force: bool = False, fetcher: Any = None) -> int:
         """Replace the quote book with today's measured prints. Outside the session this is a no-op."""
 
-        if fetcher is None and (self.local_bridge_mode or os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1"):
+        if fetcher is None:
             return 0
         phase = session_phase(now_riyadh())
         if phase not in {"preopen", "open", "auction"}:
@@ -2159,7 +2159,7 @@ class TickChartFeed:
         while the socket is quiet.
         """
 
-        if fetcher is None and (self.local_bridge_mode or os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1"):
+        if fetcher is None:
             return 0
         phase = session_phase(now_riyadh())
         open_session = phase in {"preopen", "open", "auction"}

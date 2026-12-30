@@ -5,11 +5,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { liveFeedClientSnapshot, subscribeLiveFeedClient } from "@/hooks/useLiveFeedQuotes";
-import { useYahooQuoteSync } from "@/hooks/useYahooQuoteSync";
 import { sessionPollMs } from "@/lib/sessionPoll";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 import { isPostCloseSession } from "@/lib/tasiClock";
-import { buildQuoteSession, canonicalCloseFields, subscribeYahooQuotes, watchQuoteSymbols } from "@/lib/quoteSession";
+import { buildQuoteSession, canonicalCloseFields, watchQuoteSymbols } from "@/lib/quoteSession";
 
 const radarPrices = new Map<string, number>();
 const tapeChanges = new Map<string, number>();
@@ -72,10 +71,8 @@ export function useTapeLastPrices(symbols: string[]): Map<string, number> {
   const wantedRef = useRef(wanted);
   wantedRef.current = wanted;
   const { isConnected } = useConnectionGuard();
-  useYahooQuoteSync();
 
   useEffect(() => subscribeLiveFeedClient(() => setTick((value) => value + 1)), []);
-  useEffect(() => subscribeYahooQuotes(() => setTick((value) => value + 1)), []);
   useEffect(() => {
     if (wantedKey) watchQuoteSymbols(wantedKey.split(","));
   }, [wantedKey]);

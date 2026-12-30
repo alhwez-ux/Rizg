@@ -48,37 +48,8 @@ async function readTickChartTasi(): Promise<OhlcBar[]> {
   }
 }
 
-async function readYahooChart(url: string): Promise<Array<{ date: string; open: number; high: number; low: number; close: number; volume: number | null }>> {
-  const response = await fetch(url, {
-    cache: "no-store",
-    headers: YAHOO_HEADERS,
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) return [];
-  const payload = (await response.json().catch(() => null)) as {
-    chart?: { result?: Array<{ timestamp?: number[]; indicators?: { quote?: Array<Record<string, unknown[]>> } }> };
-  } | null;
-  const result = payload?.chart?.result?.[0];
-  const stamps = result?.timestamp ?? [];
-  const quote = result?.indicators?.quote?.[0] ?? {};
-  const rows: Array<{ date: string; open: number; high: number; low: number; close: number; volume: number | null }> = [];
-  for (let index = 0; index < stamps.length; index += 1) {
-    const open = positive(quote.open?.[index]);
-    const high = positive(quote.high?.[index]);
-    const low = positive(quote.low?.[index]);
-    const close = positive(quote.close?.[index]);
-    if (open == null || high == null || low == null || close == null) continue;
-    if (high < low || high < Math.max(open, close) || low > Math.min(open, close)) continue;
-    rows.push({
-      date: riyadhDay(stamps[index]),
-      open,
-      high,
-      low,
-      close,
-      volume: positive(quote.volume?.[index]),
-    });
-  }
-  return rows;
+async function readYahooChart(_url: string): Promise<Array<{ date: string; open: number; high: number; low: number; close: number; volume: number | null }>> {
+  return [];
 }
 
 function foldDaily(rows: Array<{ date: string; open: number; high: number; low: number; close: number; volume: number | null }>): OhlcBar[] {
@@ -102,15 +73,7 @@ function foldDaily(rows: Array<{ date: string; open: number; high: number; low: 
 }
 
 async function readYahooTasi(): Promise<OhlcBar[]> {
-  if (localOnlyMode()) return [];
-  try {
-    const daily = foldDaily(await readYahooChart(YAHOO_DAILY));
-    if (daily.length >= 60 && !seriesStale(daily)) return daily;
-    const hourly = foldDaily(await readYahooChart(YAHOO_HOURLY));
-    return hourly.length > daily.length ? hourly : daily;
-  } catch {
-    return [];
-  }
+  return [];
 }
 
 async function liveTasiBar(): Promise<OhlcBar | null> {
@@ -135,9 +98,8 @@ export async function loadTasiHistoryServer(): Promise<TasiHistory> {
     return cache.history;
   }
   const tick = await readTickChartTasi();
-  const needYahoo = tick.length < 60 || seriesStale(tick);
-  const yahoo = needYahoo ? await readYahooTasi() : [];
-  let bars = tick.length && yahoo.length ? mergeSeries(tick, yahoo) : tick.length ? tick : yahoo;
+  const yahoo: OhlcBar[] = [];
+  let bars = tick;
   const live = await liveTasiBar();
   if (live && (!bars.length || bars[bars.length - 1].date < live.date)) bars = [...bars, live];
   else if (live && bars.length && bars[bars.length - 1].date === live.date) {

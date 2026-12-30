@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { apiFetch } from "@/lib/api";
 import { ANALYST_BOOK, buildAnalystConsensus, buildRollingConsensus, riyadhToday } from "@/lib/analystBook";
 import { isDebtInstrument, isProhibitedStock } from "@/lib/shariah";
-import { fetchYahooLasts } from "@/lib/yahooLast";
+import { readLiveFeed } from "@/lib/liveFeedStore";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +44,12 @@ async function readTapePrices(path: string): Promise<Record<string, number>> {
 async function sessionReferencePrices(symbols: string[]): Promise<Record<string, number>> {
   const wanted = [...new Set(symbols.map((symbol) => symbol.trim().toUpperCase()).filter((symbol) => /^\d{4}$/.test(symbol)))];
   const prices: Record<string, number> = {};
+  const live = await readLiveFeed();
+  for (const row of live?.stocks ?? []) {
+    const symbol = String(row.symbol ?? "").trim().toUpperCase();
+    if (/^\d{4}$/.test(symbol) && row.price > 0) prices[symbol] = row.price;
+  }
+  if (wanted.every((symbol) => prices[symbol] != null)) return prices;
   for (const path of ["/api/v1/tickchart/tape", "/api/v1/tickchart/market"]) {
     let book: Record<string, number> = {};
     try {
@@ -55,12 +61,6 @@ async function sessionReferencePrices(symbols: string[]): Promise<Record<string,
       if (prices[symbol] == null && book[symbol] != null) prices[symbol] = book[symbol];
     }
     if (wanted.every((symbol) => prices[symbol] != null)) return prices;
-  }
-  const missing = wanted.filter((symbol) => prices[symbol] == null);
-  if (!missing.length) return prices;
-  const yahoo = await fetchYahooLasts(missing);
-  for (const [symbol, price] of Object.entries(yahoo)) {
-    if (prices[symbol] == null && price > 0) prices[symbol] = price;
   }
   return prices;
 }

@@ -81,27 +81,13 @@ async function readTickChart(symbol: string): Promise<OhlcBar[]> {
   }
 }
 
-async function readYahoo(symbol: string): Promise<OhlcBar[]> {
-  try {
-    const response = await fetch(`/api/market/history/${encodeURIComponent(symbol)}`, { cache: "no-store", credentials: "include" });
-    const payload = (await response.json().catch(() => null)) as { bars?: unknown } | null;
-    return response.ok ? parseOhlcBars(payload?.bars) : [];
-  } catch {
-    return [];
-  }
+async function readYahoo(_symbol: string): Promise<OhlcBar[]> {
+  return [];
 }
 
 async function load(symbol: string): Promise<DailySeries> {
   const tick = await readTickChart(symbol);
-  if (tick.length >= FULL_SERIES_BARS && !seriesStale(tick)) {
-    return { bars: tick, source: "tickerchart", lastDate: tick.at(-1)?.date ?? null };
-  }
-  const yahoo = await readYahoo(symbol);
-  if (!yahoo.length) {
-    return { bars: tick, source: tick.length ? "tickerchart" : "none", lastDate: tick.at(-1)?.date ?? null };
-  }
-  const bars = tick.length ? mergeSeries(tick, yahoo) : yahoo;
-  return { bars, source: tick.length ? "merged" : "yahoo", lastDate: bars.at(-1)?.date ?? null };
+  return { bars: tick, source: tick.length ? "tickerchart" : "none", lastDate: tick.at(-1)?.date ?? null };
 }
 
 function schedule<T>(task: () => Promise<T>): Promise<T> {

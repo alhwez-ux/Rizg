@@ -71,8 +71,7 @@ const watchedSymbols = new Set<string>();
 const yahooListeners = new Set<() => void>();
 const watchListeners = new Set<() => void>();
 
-export function quoteFeedStamp(quote: Pick<CanonicalQuote, "feed" | "source"> | null | undefined): QuoteFeedStamp {
-  if (quote?.feed === "YF" || quote?.source === "yahoo") return "YF";
+export function quoteFeedStamp(_quote: Pick<CanonicalQuote, "feed" | "source"> | null | undefined): QuoteFeedStamp {
   return "TC";
 }
 
@@ -114,14 +113,13 @@ function isYahooQuote(quote: Pick<CanonicalQuote, "feed" | "source"> | null | un
 }
 
 function isVerifiedClose(quote: CanonicalQuote | null | undefined): boolean {
-  if (!quote || !(quote.price > 0) || quote.lag) return false;
-  return isYahooQuote(quote) || quote.source === "live" || quote.source === "cached_closed";
+  if (!quote || !(quote.price > 0) || quote.lag || isYahooQuote(quote)) return false;
+  return quote.feed === "TC" && (quote.source === "live" || quote.source === "cached_closed");
 }
 
-/** Display prices may come only from a verified session print, never radar/tape/scan leftovers. */
+/** Display prices may come only from a verified TickerChart session print. */
 export function isCanonicalDisplayQuote(quote: CanonicalQuote | null | undefined): boolean {
-  if (!quote || !(quote.price > 0) || quote.lag) return false;
-  if (isYahooQuote(quote)) return true;
+  if (!quote || !(quote.price > 0) || quote.lag || isYahooQuote(quote)) return false;
   if (quote.feed !== "TC") return false;
   return quote.source === "live" || quote.source === "cached_closed" || (quote.source === "snapshot" && quote.fallback);
 }
@@ -152,16 +150,11 @@ export function quoteLinkAttrs(quote: CanonicalQuote | null | undefined, now: Da
   };
 }
 
-/** After close, wait for Yahoo before painting so a stale TickerChart snapshot cannot flash. */
+/** Paint a same-session TickerChart print; Yahoo is never a display source. */
 export function quoteDisplayReady(quote: CanonicalQuote | null | undefined, now: Date = new Date()): quote is CanonicalQuote {
   if (!quote || !(quote.price > 0) || quote.lag) return false;
   if (!quote.sessionDate || quoteLagsSession(quote.sessionDate, now)) return false;
-  if (!isCanonicalDisplayQuote(quote)) return false;
-  if (!isPostCloseSession(now)) return true;
-  const yahoo = yahooOverlay.get(quote.symbol.trim().toUpperCase());
-  if (!yahoo || yahoo.lag || !(yahoo.price > 0)) return false;
-  if (isYahooQuote(quote)) return true;
-  return isVerifiedClose(quote) && !quotePricesDisagree(quote.price, yahoo.price);
+  return isCanonicalDisplayQuote(quote);
 }
 
 function quoteTime(quote: Pick<CanonicalQuote, "asOf"> | null | undefined): number {
@@ -175,23 +168,16 @@ export function quoteBeats(candidate: CanonicalQuote, incumbent: CanonicalQuote 
   if (!(candidate.price > 0)) return false;
   if (candidate.sessionDate !== incumbent.sessionDate) return candidate.sessionDate > incumbent.sessionDate;
   if (candidate.lag !== incumbent.lag) return !candidate.lag;
+  if (isYahooQuote(candidate) !== isYahooQuote(incumbent)) return !isYahooQuote(candidate);
   const closed = isPostCloseSession(now);
   if (closed) {
     const candidateVerified = isVerifiedClose(candidate);
     const incumbentVerified = isVerifiedClose(incumbent);
     if (candidateVerified !== incumbentVerified) return candidateVerified;
-    if (isYahooQuote(candidate) !== isYahooQuote(incumbent)) return isYahooQuote(candidate);
-  } else {
-    const candidateTape = candidate.feed === "TC" && (candidate.source === "live" || candidate.source === "cached_closed");
-    const incumbentTape = incumbent.feed === "TC" && (incumbent.source === "live" || incumbent.source === "cached_closed");
-    if (candidateTape !== incumbentTape && (isYahooQuote(candidate) || isYahooQuote(incumbent))) {
-      return candidateTape;
-    }
-    if (isTasiLiveSession(now)) {
-      const candidateLive = candidate.source === "live" && candidate.feed === "TC";
-      const incumbentLive = incumbent.source === "live" && incumbent.feed === "TC";
-      if (candidateLive !== incumbentLive) return candidateLive;
-    }
+  } else if (isTasiLiveSession(now)) {
+    const candidateLive = candidate.source === "live" && candidate.feed === "TC";
+    const incumbentLive = incumbent.source === "live" && incumbent.feed === "TC";
+    if (candidateLive !== incumbentLive) return candidateLive;
   }
   const candidateRank = SOURCE_RANK[candidate.source] ?? 0;
   const incumbentRank = SOURCE_RANK[incumbent.source] ?? 0;
@@ -216,25 +202,12 @@ function quotePricesDisagree(left: number, right: number): boolean {
 function pickSessionClose(
   now: Date,
   tape: CanonicalQuote | null,
-  yahoo: CanonicalQuote | null,
+  _yahoo: CanonicalQuote | null,
   held: CanonicalQuote | null,
 ): CanonicalQuote | null {
-  if (isPostCloseSession(now)) {
-    const verifiedYahoo = yahoo && !yahoo.lag ? yahoo : held && isYahooQuote(held) && !held.lag ? held : null;
-    const verifiedTape = tape && !tape.lag && tape.feed === "TC" ? tape : null;
-    if (verifiedTape && verifiedYahoo && quotePricesDisagree(verifiedTape.price, verifiedYahoo.price)) return verifiedYahoo;
-    if (verifiedTape && verifiedYahoo) {
-      return {
-        ...verifiedTape,
-        changePct: verifiedYahoo.changePct ?? verifiedTape.changePct,
-        prevClose: verifiedYahoo.prevClose ?? verifiedTape.prevClose,
-        open: verifiedYahoo.open ?? verifiedTape.open,
-      };
-    }
-    if (verifiedTape) return verifiedTape;
-    if (verifiedYahoo) return verifiedYahoo;
-  }
-  return pickQuote(now, tape, yahoo, held && isVerifiedClose(held) ? held : null);
+  const verifiedTape = tape && !tape.lag && tape.feed === "TC" && !isYahooQuote(tape) ? tape : null;
+  if (isPostCloseSession(now) && verifiedTape) return verifiedTape;
+  return pickQuote(now, verifiedTape, held && isVerifiedClose(held) ? held : null);
 }
 
 export function applyYahooSessionQuotes(
@@ -251,38 +224,8 @@ export function applyYahooSessionQuotes(
   }>,
   now: Date = new Date(),
 ): void {
-  let changed = false;
-  for (const row of rows) {
-    const ticker = String(row.symbol ?? "").trim().toUpperCase();
-    const price = positivePrice(row.price);
-    if (!ticker || price == null) continue;
-    const asOf = row.asOf ?? now.toISOString();
-    const sessionDate = row.sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(row.sessionDate) ? row.sessionDate : sessionDateOf(asOf, now);
-    const quote: CanonicalQuote = {
-      symbol: ticker,
-      price,
-      changePct: row.changePct ?? changeFromClose(price, positivePrice(row.prevClose ?? null)),
-      prevClose: positivePrice(row.prevClose ?? null),
-      open: positivePrice(row.open ?? null),
-      high: positivePrice(row.high ?? null),
-      low: positivePrice(row.low ?? null),
-      asOf,
-      source: "yahoo",
-      feed: "YF",
-      sessionDate,
-      fallback: true,
-      ageMs: liveFeedAgeMs(asOf, now),
-      tag: null,
-      lag: quoteLagsSession(sessionDate, now),
-    };
-    quote.tag = quoteFallbackTag(quote);
-    const priorYahoo = yahooOverlay.get(ticker);
-    if (priorYahoo && !quoteBeats(quote, priorYahoo, now) && priorYahoo.sessionDate > quote.sessionDate) continue;
-    yahooOverlay.set(ticker, quote);
-    rememberCanonicalQuote(quote, now);
-    changed = true;
-  }
-  if (changed) notifyYahooQuotes();
+  void rows;
+  void now;
 }
 
 function dropQuoteStorage(): void {
@@ -472,10 +415,10 @@ export function buildQuoteSession(feed: LiveFeedClientSnapshot | null | undefine
     if (!quote) continue;
     quoteMap.set(quote.symbol, quote);
   }
-  const wanted = new Set([...quoteMap.keys(), ...watchedSymbols, ...yahooOverlay.keys(), ...lastValid.keys()]);
+  const wanted = new Set([...quoteMap.keys(), ...watchedSymbols, ...lastValid.keys()]);
   for (const symbol of wanted) {
     const current = quoteMap.get(symbol) ?? null;
-    const yahoo = yahooOverlay.get(symbol) ?? null;
+    const yahoo = null;
     const held = lastValid.get(symbol) ?? null;
     const winner = pickSessionClose(now, current, yahoo, held);
     if (winner) {
@@ -493,7 +436,7 @@ export function buildQuoteSession(feed: LiveFeedClientSnapshot | null | undefine
       continue;
     }
     if (!held || held.lag) continue;
-    if (!isVerifiedClose(held) && !isYahooQuote(held)) continue;
+    if (!isVerifiedClose(held)) continue;
     const restored: CanonicalQuote = {
       ...held,
       fallback: true,
@@ -503,7 +446,7 @@ export function buildQuoteSession(feed: LiveFeedClientSnapshot | null | undefine
       lag: quoteLagsSession(held.sessionDate, now),
     };
     restored.tag = quoteFallbackTag(restored);
-    if (!restored.lag && (!isPostCloseSession(now) || isVerifiedClose(held) || restored.source === "yahoo")) {
+    if (!restored.lag && isVerifiedClose(held)) {
       quoteMap.set(symbol, restored);
     }
   }
@@ -532,13 +475,12 @@ export function sessionDisplayMeta(
   let asOf: string | null = null;
   let asOfMs = 0;
   let liveTicks = false;
-  let yahooTicks = false;
   let sessionTicks = false;
   for (const quote of store.quoteMap.values()) {
     if (quote.lag || !(quote.price > 0) || !quote.sessionDate || quote.sessionDate < active) continue;
+    if (isYahooQuote(quote)) continue;
     sessionTicks = true;
     if (quote.source === "live" && quote.feed === "TC") liveTicks = true;
-    if (isYahooQuote(quote)) yahooTicks = true;
     const ms = Date.parse(String(quote.asOf ?? ""));
     if (Number.isFinite(ms) && ms >= asOfMs) {
       asOfMs = ms;
@@ -547,9 +489,6 @@ export function sessionDisplayMeta(
   }
   if (liveTicks) {
     return { asOf: asOf ?? store.asOf, source: "live", fallbackTag: null, liveTicks: true, sessionTicks: true };
-  }
-  if (yahooTicks && sessionTicks) {
-    return { asOf: asOf ?? store.asOf, source: "yahoo", fallbackTag: QUOTE_SOURCE_LABEL.yahoo, liveTicks: false, sessionTicks: true };
   }
   return {
     asOf: store.asOf,

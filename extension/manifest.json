@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Rizg TickerChart Bridge",
-  "version": "1.3.6",
-  "description": "Opens TickerChart Net with Rizg and posts live quotes to the Rizg web feed.",
+  "version": "1.3.7",
+  "description": "Reads the open TickerChart Net window and posts live quotes to the Rizg web feed.",
   "action": {
     "default_title": "Rizg Bridge",
     "default_popup": "popup.html"
@@ -23,12 +23,6 @@
     {
       "matches": ["*://*.tickerchart.net/*", "*://tickerchart.net/*"],
       "js": ["content.js"],
-      "run_at": "document_idle",
-      "all_frames": false
-    },
-    {
-      "matches": ["https://rizg.vercel.app/*", "http://localhost:3000/*", "http://127.0.0.1:3000/*"],
-      "js": ["rizg.js"],
       "run_at": "document_idle",
       "all_frames": false
     }

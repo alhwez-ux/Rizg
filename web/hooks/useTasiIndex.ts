@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { wsUrlTape } from "@/lib/api";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
+import { refreshLiveFeedClient } from "@/hooks/useLiveFeedQuotes";
 import type { ConnectionStatus } from "@/lib/liquidity";
 import { SESSION_REFRESHED_EVENT } from "@/lib/tickchartStatus";
 import {
@@ -58,43 +59,39 @@ export function useTasiIndex(): TasiIndexState {
 
     const load = async (bust: boolean) => {
       try {
-        const bridge = await fetch("/api/live-feed", { cache: "no-store", credentials: "include" });
-        const livePayload = bridge.ok ? ((await bridge.json().catch(() => null)) as Record<string, unknown> | null) : null;
-        const liveTasi = livePayload?.tasi && typeof livePayload.tasi === "object" ? (livePayload.tasi as Record<string, unknown>) : null;
-        if (livePayload?.live === true && liveTasi && finite(liveTasi.price) != null) {
-          if (!alive) return;
-          failures = 0;
-          setFeed("tickerchart-web");
-          setFromCache(false);
-          setReceivedAt(typeof livePayload.receivedAt === "string" ? livePayload.receivedAt : new Date().toISOString());
-          setQuote((current) =>
-            mergeQuote(
-              current,
-              {
+        const livePayload = await refreshLiveFeedClient();
+        const liveTasi = livePayload.tasi;
+        const bridgeQuote =
+          liveTasi && finite(liveTasi.price) != null
+            ? {
                 value: liveTasi.price,
                 change: liveTasi.change,
                 changePercent: liveTasi.changePct,
-                marketTime: (typeof livePayload.receivedAt === "string" ? livePayload.receivedAt : null) ?? liveTasi.timestamp,
-              },
-              true,
-            ),
-          );
+                marketTime: livePayload.receivedAt ?? liveTasi.timestamp,
+              }
+            : null;
+        if (!alive) return;
+        if (bridgeQuote) {
+          failures = 0;
+          setFeed("tickerchart-web");
+          setFromCache(!livePayload.live);
+          setReceivedAt(livePayload.receivedAt ?? new Date().toISOString());
+          setQuote((current) => mergeQuote(current, bridgeQuote, true));
           return;
         }
         const path = bust ? `/api/market/tasi?bust=${Date.now()}` : "/api/market/tasi";
         const response = await fetch(path, { cache: "no-store" });
         const payload = (await response.json()) as Record<string, unknown>;
         if (!alive) return;
-        if (!response.ok) {
+        if (!response.ok || payload.feed !== "tickerchart-web") {
           failures += 1;
           return;
         }
         failures = 0;
-        const nextFeed = payload.feed === "tickerchart-web" ? "tickerchart-web" : "yahoo";
-        setFeed(nextFeed);
-        setFromCache(payload.cached === true && nextFeed !== "tickerchart-web");
+        setFeed("tickerchart-web");
+        setFromCache(payload.cached === true);
         setReceivedAt(typeof payload.fetchedAt === "string" ? payload.fetchedAt : new Date().toISOString());
-        setQuote((current) => mergeQuote(current, payload, nextFeed === "tickerchart-web"));
+        setQuote((current) => mergeQuote(current, payload, true));
       } catch {
         failures += 1;
         /* the socket remains the live source */
@@ -152,10 +149,6 @@ export function useTasiIndex(): TasiIndexState {
           const next = parseIndexMessage(payload);
           if (!next) return;
           if (feedRef.current === "tickerchart-web") return;
-          setFromCache(false);
-          setFeed("yahoo");
-          setReceivedAt(new Date().toISOString());
-          setQuote((current) => mergeQuote(current, next, false));
         } catch {
           /* ignore non-json frames */
         }

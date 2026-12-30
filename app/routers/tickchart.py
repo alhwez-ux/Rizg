@@ -14,7 +14,7 @@ from app.models.schemas import (
 from app.services.shariah import company_name_for, resolve_listed_company, search_listed_companies
 from app.services.session_turnover import published_session_turnover
 from app.services.tickchart_autosync import parse_export_text
-from app.services.history_fallback import fallback_status, history_day, schedule_history_fallback
+from app.services.history_fallback import history_day
 from app.services.tasi_clock import latest_completed_session, now_riyadh, session_phase
 from app.services.tickchart_integration import warm_public_quotes
 
@@ -29,16 +29,9 @@ async def tickchart_status(request: Request) -> TickChartStatusResponse:
         return TickChartStatusResponse(enabled=False, connected=False, symbols=[], mode="cloud")
     payload = feed.status()
     payload.setdefault("mode", "cloud")
-    schedule_history_fallback(feed)
-    fallback = fallback_status()
-    payload.update(fallback)
+    payload["last_sync_source"] = "TickChart" if payload.get("last_sync_at") else None
     if not payload.get("history_day"):
         payload["history_day"] = history_day(feed)
-    payload["last_sync_source"] = "TickChart" if payload.get("last_sync_at") else None
-    fetched = fallback.get("history_fallback_at")
-    if fetched and _stamp_ms(fetched) > _stamp_ms(payload.get("last_sync_at")):
-        payload["last_sync_at"] = fetched
-        payload["last_sync_source"] = "Yahoo"
     phase = session_phase()
     today = now_riyadh().date().isoformat()
     payload["session_phase"] = phase

@@ -84,7 +84,7 @@ export function classifyTasiQuoteSource(input: {
   const bridgeAge = tasiQuoteAgeMs(input.receivedAt ?? input.marketTime, now);
   if (input.feed === "tickerchart-web" && hasValue && bridgeAge != null && bridgeAge <= LIVE_FEED_UI_MAX_AGE_MS) return "live";
 
-  if (trading && fresh && hasValue) return "live";
+  if (input.feed === "tickerchart-web" && trading && fresh && hasValue) return "live";
   if (!trading) return input.marketTime || hasValue ? "close" : "cache";
   if (input.marketTime && quoteFromPriorSession(input.marketTime, now)) return "close";
   if (input.fromCache || !fresh || !input.marketTime) return "cache";

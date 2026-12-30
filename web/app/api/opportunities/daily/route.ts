@@ -3,8 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { API_BASE } from "@/lib/api";
 import { lockScaledPlan } from "@/lib/liveEntryPlan";
 import { isValidLongPlan } from "@/lib/tradeGeometry";
-import { fetchYahooLasts } from "@/lib/yahooLast";
 import { riyadhToday } from "@/lib/analystBook";
+import { readLiveFeed } from "@/lib/liveFeedStore";
 
 export const dynamic = "force-dynamic";
 
@@ -15,12 +15,7 @@ export async function GET(request: NextRequest) {
   const pureOnly = request.nextUrl.searchParams.get("pure_only") === "true";
   const upstreamPhase = await loadUpstreamPayload(pureOnly);
   const upstream = upstreamPhase.rows;
-  // The backend row carries the TickerChart price; Yahoo only fills rows that have none.
-  const symbols = upstream
-    .filter((row) => !(Number(row.last_price) > 0))
-    .map((row) => String(row.symbol || ""))
-    .filter((symbol) => /^\d{4}$/.test(symbol));
-  const lastPrices = symbols.length ? await fetchYahooLasts(symbols) : {};
+  const lastPrices = await tickerChartLastPrices();
   const today = riyadhToday();
   const data = upstream.map((row) => bindRow(row, lastPrices, today)).filter((row) => row != null);
   const phase = String(upstreamPhase.session_phase || "live");
@@ -72,7 +67,7 @@ async function loadUpstreamPayload(pureOnly: boolean): Promise<{
 function bindRow(row: Record<string, unknown>, lastPrices: Record<string, number>, today: string): Record<string, unknown> | null {
   const symbol = String(row.symbol || "").trim().toUpperCase();
   const quoted = Number(row.last_price);
-  const live = Number.isFinite(quoted) && quoted > 0 ? quoted : lastPrices[symbol];
+  const live = lastPrices[symbol] ?? (Number.isFinite(quoted) && quoted > 0 ? quoted : undefined);
   const templateEntry = priceText(row.entry_price) ?? (live != null ? String(live) : null);
   const templateTarget = priceText(row.target_price);
   const templateStop = priceText(row.stop_loss);
@@ -106,4 +101,14 @@ function priceText(value: unknown): string | null {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   if (typeof value === "string" && value.trim()) return value.trim();
   return null;
+}
+
+async function tickerChartLastPrices(): Promise<Record<string, number>> {
+  const live = await readLiveFeed();
+  const prices: Record<string, number> = {};
+  for (const row of live?.stocks ?? []) {
+    const symbol = String(row.symbol ?? "").trim().toUpperCase();
+    if (/^\d{4}$/.test(symbol) && row.price > 0) prices[symbol] = row.price;
+  }
+  return prices;
 }

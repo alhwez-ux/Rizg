@@ -59,44 +59,45 @@ function blocked(symbol: string, name: string): boolean {
   return false;
 }
 
-async function yahooChart(symbol: string, interval: string, range: string): Promise<EngineBar[]> {
-  const key = `${symbol}:${interval}:${range}`;
+async function yahooChart(symbol: string, interval: string, _range: string): Promise<EngineBar[]> {
+  const key = `${symbol}:${interval}`;
   const hit = seriesCache.get(key);
   if (hit && Date.now() - hit.at < SERIES_MS) return hit.bars.map((bar) => ({ ...bar, timestamp: bar.timestamp ? new Date(bar.timestamp) : undefined }));
-  if (!publicQuotesAllowed()) return [];
-  const response = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}.SR?interval=${interval}&range=${range}`, {
-    cache: "no-store",
-    headers: { "User-Agent": "Mozilla/5.0 RizgRadar", Accept: "application/json" },
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!response.ok) return [];
-  const payload = (await response.json().catch(() => null)) as {
-    chart?: { result?: Array<{ timestamp?: number[]; indicators?: { quote?: Array<Record<string, Array<number | null>>> } }> };
-  } | null;
-  const result = payload?.chart?.result?.[0];
-  const stamps = result?.timestamp ?? [];
-  const quote = result?.indicators?.quote?.[0] ?? {};
-  const bars: EngineBar[] = [];
-  for (let index = 0; index < stamps.length; index += 1) {
-    const close = Number(quote.close?.[index]);
-    if (!(close > 0)) continue;
-    const open = Number(quote.open?.[index]);
-    const high = Number(quote.high?.[index]);
-    const low = Number(quote.low?.[index]);
-    const volume = Number(quote.volume?.[index]);
-    bars.push({
-      open: open > 0 ? open : close,
-      high: high > 0 ? high : close,
-      low: low > 0 ? low : close,
-      close,
-      volume: Number.isFinite(volume) && volume > 0 ? volume : 0,
-      ranged: high > 0 && low > 0,
-      timestamp: new Date(stamps[index] * 1000),
-      date: new Date(stamps[index] * 1000).toLocaleDateString("en-CA", { timeZone: "Asia/Riyadh" }),
+  if (interval !== "1d") return [];
+  try {
+    const response = await fetch(`${backendBase()}/api/v1/tickchart/closes/${encodeURIComponent(symbol)}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(8_000),
     });
+    const payload = (await response.json().catch(() => null)) as { bars?: unknown } | null;
+    if (!response.ok || !Array.isArray(payload?.bars)) return [];
+    const bars: EngineBar[] = [];
+    for (const item of payload.bars) {
+      if (!item || typeof item !== "object") continue;
+      const row = item as Record<string, unknown>;
+      const close = Number(row.close);
+      if (!(close > 0)) continue;
+      const open = Number(row.open);
+      const high = Number(row.high);
+      const low = Number(row.low);
+      const volume = Number(row.volume);
+      const date = String(row.date ?? row.session_date ?? "").slice(0, 10);
+      bars.push({
+        open: open > 0 ? open : close,
+        high: high > 0 ? high : close,
+        low: low > 0 ? low : close,
+        close,
+        volume: Number.isFinite(volume) && volume > 0 ? volume : 0,
+        ranged: high > 0 && low > 0,
+        timestamp: date ? new Date(`${date}T12:00:00+03:00`) : undefined,
+        date,
+      });
+    }
+    seriesCache.set(key, { at: Date.now(), bars });
+    return bars.map((bar) => ({ ...bar, timestamp: bar.timestamp ? new Date(bar.timestamp) : undefined }));
+  } catch {
+    return [];
   }
-  seriesCache.set(key, { at: Date.now(), bars });
-  return bars.map((bar) => ({ ...bar, timestamp: bar.timestamp ? new Date(bar.timestamp) : undefined }));
 }
 
 async function readTape(): Promise<TapeRow[]> {
