@@ -54,7 +54,7 @@ async function bindAlreadyOpenTickerChartTab() {
   const tabs = await chrome.tabs.query({ url: TICKERCHART_TAB_URLS });
   const open = (tabs || []).filter((tab) => tab && tab.id != null && isTickerChartNet(tab.url || tab.pendingUrl || ""));
   if (!open.length) {
-    ownerTabId = null;
+    // A transient tabs.query miss must not drop the window that is already posting.
     return;
   }
   if (ownerTabId != null && open.some((tab) => tab.id === ownerTabId)) return;
@@ -76,10 +76,31 @@ function armKeepAlive() {
   chrome.alarms.create(KEEP_ALIVE_ALARM, { periodInMinutes: 1 });
 }
 
-function senderIsOwner(sender) {
+function senderPageUrl(sender) {
   const tab = sender && sender.tab;
+  return String((sender && sender.url) || (tab && (tab.url || tab.pendingUrl)) || (sender && sender.origin) || "");
+}
+
+function senderIsTickerChart(sender) {
   const frameId = sender && typeof sender.frameId === "number" ? sender.frameId : 0;
-  return Boolean(tab && frameId === 0 && isTickerChartNet(tab.url || "") && tab.id === ownerTabId);
+  if (frameId !== 0) return false;
+  const raw = senderPageUrl(sender);
+  if (isTickerChartNet(raw)) return true;
+  try {
+    const host = new URL(raw.includes("://") ? raw : `https://${raw}`).hostname.toLowerCase();
+    return host === "tickerchart.net" || host.endsWith(".tickerchart.net");
+  } catch {
+    return false;
+  }
+}
+
+function adoptTickerChartSender(sender) {
+  const tab = sender && sender.tab;
+  if (tab && tab.id != null && senderIsTickerChart(sender)) ownerTabId = tab.id;
+}
+
+function senderIsOwner(sender) {
+  return senderIsTickerChart(sender);
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -119,6 +140,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || (message.type !== "rizg-live-feed" && message.type !== "rizg-owner-check")) return;
   void bindAlreadyOpenTickerChartTab()
     .then(() => {
+      if (senderIsTickerChart(sender)) adoptTickerChartSender(sender);
       if (message.type === "rizg-owner-check") {
         return { ok: true, owner: senderIsOwner(sender), ownerTabId };
       }

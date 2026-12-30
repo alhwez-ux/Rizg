@@ -124,7 +124,9 @@ function expectedFromBody(body: Record<string, unknown>, tasi: LiveTasiQuote | n
 
 function parseTasi(raw: unknown, body: Record<string, unknown>): LiveTasiQuote | null {
   const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : body;
-  const price = finite(row.price ?? row.value ?? row.last);
+  const rawPrice = finite(row.price ?? row.value ?? row.last);
+  // A down-day reader can mark the index level negative. The level itself stays positive.
+  const price = rawPrice != null && rawPrice < 0 ? Math.abs(rawPrice) : rawPrice;
   if (price == null || !(price > 1000) || !(price < 30_000)) return null;
   const turnover = turnoverSar(row.turnover ?? row.value_traded ?? row.valueTraded ?? row.amount ?? row.liquidity);
   const marketFlowPct = flowPct(row.marketFlowPct ?? row.market_flow_pct ?? row.flowPct ?? row.liquidity);

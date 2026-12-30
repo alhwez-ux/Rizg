@@ -2,6 +2,20 @@ let lastFingerprint = "";
 let lastSnapshot = null;
 let observer = null;
 let scheduled = 0;
+let orphaned = false;
+
+/** After the extension reloads, this copy can no longer reach it; background.js injects a fresh one. */
+function contextAlive() {
+  if (orphaned) return false;
+  try {
+    if (chrome.runtime && chrome.runtime.id) return true;
+  } catch {
+    /* Extension context invalidated */
+  }
+  orphaned = true;
+  if (observer) observer.disconnect();
+  return false;
+}
 
 function westernDigits(value) {
   return String(value || "").replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
@@ -40,10 +54,12 @@ function readTasi() {
       visibleText(section.querySelector(".first-line")).includes("المؤشر العام"),
     );
     const values = indexSection ? [...indexSection.querySelectorAll(".second-line .english, .second-line div")] : [];
-    const price = signedNumber(values.find((node) => {
+    // The index level is colored `negative` on a down day, but the level itself is never below zero.
+    const priceNode = values.find((node) => {
       const number = parseNumber(node.innerText);
       return number != null && number > 1000 && number < 30000;
-    }));
+    });
+    const price = priceNode ? parseNumber(priceNode.innerText) : null;
     if (price != null) {
       const changeNode = values.find((node) => {
         const number = parseNumber(node.innerText);
@@ -276,7 +292,7 @@ function stockKey(row) {
 }
 
 function diffPayload(previous, next) {
-  if (!previous) return next;
+  if (!previous) return { ...next, diff: true };
   const changed = [];
   const before = new Map((previous.stocks || []).map((row) => [row.symbol, stockKey(row)]));
   for (const row of next.stocks || []) {
@@ -295,17 +311,27 @@ function diffPayload(previous, next) {
   };
 }
 
+function tabCanPublish() {
+  return contextAlive() && window === window.top;
+}
+
 async function publishDiff() {
+  if (!tabCanPublish()) return;
   const payload = snapshot();
   if (!payload.tasi && payload.stocks.length === 0) return;
   const next = fingerprint(payload);
   if (next === lastFingerprint) return;
   const outgoing = diffPayload(lastSnapshot, payload);
   if (!outgoing) return;
-  lastFingerprint = next;
-  lastSnapshot = payload;
   try {
-    await chrome.runtime.sendMessage({ type: "rizg-live-feed", payload: outgoing });
+    const reply = await chrome.runtime.sendMessage({ type: "rizg-live-feed", payload: outgoing });
+    if (!reply || reply.ok === false) {
+      lastFingerprint = "";
+      lastSnapshot = null;
+      return;
+    }
+    lastFingerprint = next;
+    lastSnapshot = payload;
   } catch {
     lastFingerprint = "";
     lastSnapshot = null;
@@ -320,13 +346,169 @@ function schedulePublish() {
   }, 250);
 }
 
+async function publishHeartbeat() {
+  if (!tabCanPublish()) return;
+  const payload = snapshot();
+  // A logged-out or idle-closed TickerChart page shows no index; stay silent so the bridge serves cached_closed.
+  if (!payload.tasi && payload.stocks.length === 0) return;
+  try {
+    const reply = await chrome.runtime.sendMessage({
+      type: "rizg-live-feed",
+      payload: { ...payload, sync: true, heartbeat: true },
+    });
+    if (reply && reply.ok) {
+      lastFingerprint = fingerprint(payload);
+      lastSnapshot = payload;
+    }
+  } catch {
+    /* the next hold window retries */
+  }
+}
+
+function scheduleHeartbeat() {
+  window.setTimeout(() => {
+    if (!contextAlive()) return;
+    void publishHeartbeat();
+    scheduleHeartbeat();
+  }, 15_000);
+}
+
+const FULL_SYNC_MS = 90_000;
+
+/** Re-send every visible quote even without a diff, so a quiet market stays live on :4000. */
+async function publishFullSync() {
+  if (!tabCanPublish()) return;
+  const payload = snapshot();
+  // A logged-out or idle-closed page shows no quotes; stay silent so the bridge serves cached_closed.
+  if (!payload.tasi && payload.stocks.length === 0) return;
+  try {
+    const reply = await chrome.runtime.sendMessage({ type: "rizg-live-feed", payload: { ...payload, sync: true } });
+    if (!reply || reply.ok === false) return;
+    lastFingerprint = fingerprint(payload);
+    lastSnapshot = payload;
+  } catch {
+    /* the next sync retries */
+  }
+}
+
+const SWEEP_IDLE_MS = 15_000;
+const SWEEP_BUSY_RETRY_MS = 30_000;
+const SWEEP_STEP_WAIT_MS = 160;
+let sweeping = false;
+let lastUserInput = 0;
+
+for (const type of ["pointerdown", "wheel", "keydown", "touchstart"]) {
+  window.addEventListener(type, () => { lastUserInput = Date.now(); }, { capture: true, passive: true });
+}
+
+function riyadhSessionOpen(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Riyadh",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const part = (type) => (parts.find((item) => item.type === type) || {}).value || "";
+  const minutes = Number(part("hour")) * 60 + Number(part("minute"));
+  return !["Fri", "Sat"].includes(part("weekday")) && minutes >= 600 && minutes <= 920;
+}
+
+function sweepIntervalMs() {
+  return riyadhSessionOpen() ? 120_000 : 600_000;
+}
+
+function watchViewport() {
+  const viewports = [...document.querySelectorAll(".marketwatch .slick-viewport")].filter(
+    (node) => node.scrollHeight - node.clientHeight > 4,
+  );
+  viewports.sort((left, right) => right.scrollHeight - right.clientHeight - (left.scrollHeight - left.clientHeight));
+  return viewports[0] || null;
+}
+
+function wait(ms) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+/**
+ * SlickGrid only renders the rows in view. Scroll the open watchlist top to bottom, collect every
+ * row, put the scroll back, and post the whole list. Never while the user is using the page.
+ */
+async function sweepWatchlist() {
+  if (sweeping || !contextAlive()) return "skip";
+  if (Date.now() - lastUserInput < SWEEP_IDLE_MS) return "busy";
+  if (!tabCanPublish()) return "skip";
+  const viewport = watchViewport();
+  if (!viewport) return "skip";
+  sweeping = true;
+  const startInput = lastUserInput;
+  const original = viewport.scrollTop;
+  const collected = new Map();
+  const take = () => {
+    for (const row of readStocks()) collected.set(row.symbol, row);
+  };
+  let completed = false;
+  try {
+    take();
+    const step = Math.max(40, viewport.clientHeight - 24);
+    for (let top = 0; ; top += step) {
+      // The user took over: leave the grid where they put it.
+      if (lastUserInput !== startInput || !contextAlive()) return "busy";
+      viewport.scrollTop = top;
+      await wait(SWEEP_STEP_WAIT_MS);
+      take();
+      if (top >= viewport.scrollHeight - viewport.clientHeight) break;
+    }
+    completed = true;
+  } finally {
+    if (lastUserInput === startInput) viewport.scrollTop = original;
+    sweeping = false;
+  }
+  if (!completed || collected.size === 0) return "skip";
+  const tasi = readTasi();
+  const payload = { tasi, stocks: [...collected.values()], fidelity: readFidelity(), expectedCount: expectedCount(tasi) };
+  try {
+    await chrome.runtime.sendMessage({ type: "rizg-live-feed", payload: { ...payload, sync: true, sweep: true } });
+  } catch {
+    /* the next sweep retries */
+  }
+  return "done";
+}
+
+function scheduleSweep(delay = sweepIntervalMs()) {
+  window.setTimeout(async () => {
+    if (!contextAlive()) return;
+    const result = await sweepWatchlist();
+    scheduleSweep(result === "busy" ? SWEEP_BUSY_RETRY_MS : sweepIntervalMs());
+  }, delay);
+}
+
+function scheduleFullSync() {
+  window.setTimeout(() => {
+    if (!contextAlive()) return;
+    void publishFullSync();
+    scheduleFullSync();
+  }, FULL_SYNC_MS);
+}
+
 function watchOpenWindow() {
   if (observer) observer.disconnect();
-  observer = new MutationObserver(() => schedulePublish());
+  observer = new MutationObserver(() => {
+    if (!sweeping && contextAlive()) schedulePublish();
+  });
   observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
   void publishDiff();
+  scheduleHeartbeat();
+  scheduleFullSync();
+  scheduleSweep(5_000);
 }
 
 if (window === window.top && typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
-  watchOpenWindow();
+  // Keep-alive reinjects this file. Restart only when the previous copy lost the extension context.
+  if (window.__rizgBridgeRuntime === chrome.runtime && contextAlive()) {
+    void publishDiff();
+  } else {
+    window.__rizgBridgeRuntime = chrome.runtime;
+    watchOpenWindow();
+  }
 }

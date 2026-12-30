@@ -534,6 +534,9 @@ def _parse_tasi(raw: Any) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
     price = _finite(raw.get("price") if raw.get("price") is not None else raw.get("value") or raw.get("last"))
+    # A down-day reader can mark the index level negative. The level itself stays positive.
+    if price is not None and price < 0:
+        price = abs(price)
     if price is None or not (1000 < price < 30000):
         return None
     turnover = _turnover(raw.get("turnover") or raw.get("value_traded") or raw.get("valueTraded") or raw.get("amount") or raw.get("liquidity"))
