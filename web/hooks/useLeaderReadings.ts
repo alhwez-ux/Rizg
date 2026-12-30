@@ -22,7 +22,13 @@ export function useLeaderBars(symbolsKey: string, interval: LeaderInterval, enab
       const worker = async () => {
         while (alive && queue.length) {
           const symbol = queue.shift();
-          if (symbol) next.set(symbol, await fetchIntradayBars(symbol, interval));
+          if (!symbol) continue;
+          try {
+            const bars = await fetchIntradayBars(symbol, interval);
+            next.set(symbol, Array.isArray(bars) ? bars : []);
+          } catch {
+            next.set(symbol, []);
+          }
         }
       };
       await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));

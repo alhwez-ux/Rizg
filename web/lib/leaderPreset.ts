@@ -76,8 +76,8 @@ export function parseIntradayBars(raw: unknown): IntradayBar[] {
     const high = positive(row.high);
     const low = positive(row.low);
     const close = positive(row.close);
-    const at = String(row.date ?? row.at ?? "");
-    if (!at || open == null || high == null || low == null || close == null) continue;
+    const at = String(row.at ?? row.date ?? "");
+    if (at.length < 16 || open == null || high == null || low == null || close == null) continue;
     bars.push({ at, open, high, low, close, volume: positive(row.volume) ?? 0 });
   }
   return bars.sort((a, b) => a.at.localeCompare(b.at));
@@ -113,8 +113,8 @@ export function wilderRsi(closes: number[], period = RSI_PERIOD): number | null 
 }
 
 /** Leader / safe-liquidity reading on the last intraday bar; `entryLow` is the scalp stop when known. */
-export function leaderReading(bars: IntradayBar[], entryLow: number | null = null, now: Date = new Date()): LeaderReading | null {
-  if (bars.length < EMA_SLOW + 2) return null;
+export function leaderReading(bars: IntradayBar[] | null | undefined, entryLow: number | null = null, now: Date = new Date()): LeaderReading | null {
+  if (!Array.isArray(bars) || bars.length < EMA_SLOW + 2) return null;
   const closes = bars.map((bar) => bar.close);
   const fast = ema(closes, EMA_FAST);
   const slow = ema(closes, EMA_SLOW);
@@ -180,8 +180,14 @@ export function fetchIntradayBars(symbol: string, interval: LeaderInterval): Pro
   if (pending) return pending;
   const task = fetch(`/api/market/history/${encodeURIComponent(symbol)}?interval=${interval}`, { cache: "no-store", credentials: "include" })
     .then(async (response) => {
-      const payload = (await response.json().catch(() => null)) as { bars?: unknown } | null;
-      const bars = response.ok ? parseIntradayBars(payload?.bars) : [];
+      const payload = (await response.json().catch(() => null)) as {
+        bars?: unknown;
+        interval?: unknown;
+        shortSeries?: unknown;
+      } | null;
+      const echoed = String(payload?.interval ?? interval).trim().toLowerCase();
+      const bars =
+        response.ok && echoed === interval && payload?.shortSeries !== true ? parseIntradayBars(payload?.bars) : [];
       cache.set(key, { at: Date.now(), bars });
       return bars;
     })

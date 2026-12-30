@@ -88,7 +88,12 @@ export function IntradayScalpCard({
     const now = new Date();
     for (const row of held) {
       const bars = leaderBars.get(row.symbol);
-      if (bars) out.set(row.symbol, leaderReading(bars, row.stop, now));
+      if (!bars) continue;
+      try {
+        out.set(row.symbol, leaderReading(Array.isArray(bars) ? bars : [], row.stop, now));
+      } catch {
+        out.set(row.symbol, null);
+      }
     }
     return out;
   }, [held, leader, leaderBars, signalWindow]);

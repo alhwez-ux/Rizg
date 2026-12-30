@@ -73,7 +73,7 @@ export function mergeSeries(primary: OhlcBar[], fallback: OhlcBar[]): OhlcBar[] 
 
 async function readTickChart(symbol: string): Promise<OhlcBar[]> {
   try {
-    const response = await apiFetch(`/api/v1/tickchart/closes/${encodeURIComponent(symbol)}`, { timeoutMs: 12_000 });
+    const response = await apiFetch(`/api/v1/tickchart/closes/${encodeURIComponent(symbol)}?interval=1d`, { timeoutMs: 12_000 });
     const payload = (await response.json().catch(() => null)) as { bars?: unknown } | null;
     return response.ok ? parseOhlcBars(payload?.bars) : [];
   } catch {
@@ -81,13 +81,18 @@ async function readTickChart(symbol: string): Promise<OhlcBar[]> {
   }
 }
 
+/** Yahoo is not a live quote or index source. Historical Yahoo fetch stays off. */
 async function readYahoo(_symbol: string): Promise<OhlcBar[]> {
   return [];
 }
 
 async function load(symbol: string): Promise<DailySeries> {
   const tick = await readTickChart(symbol);
-  return { bars: tick, source: tick.length ? "tickerchart" : "none", lastDate: tick.at(-1)?.date ?? null };
+  if (tick.length) {
+    return { bars: tick, source: "tickerchart", lastDate: tick.at(-1)?.date ?? null };
+  }
+  const yahoo = await readYahoo(symbol);
+  return { bars: yahoo, source: yahoo.length ? "yahoo" : "none", lastDate: yahoo.at(-1)?.date ?? null };
 }
 
 function schedule<T>(task: () => Promise<T>): Promise<T> {
@@ -106,7 +111,7 @@ function schedule<T>(task: () => Promise<T>): Promise<T> {
   });
 }
 
-/** Daily OHLC for one symbol: TickChart first, Yahoo `.SR` when TickChart is short or stale. Cached and deduped. */
+/** Daily OHLC for one symbol from the TickChart historical series. Yahoo live quotes stay off. Cached and deduped. */
 export function fetchDailySeries(symbol: string): Promise<DailySeries> {
   const ticker = symbol.trim().toUpperCase();
   const hit = cache.get(ticker);

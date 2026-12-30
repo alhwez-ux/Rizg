@@ -2285,7 +2285,7 @@ class TickChartFeed:
                 "low": stored.get("low"),
                 "close": stored.get("last_price"),
             }
-        reading = ichimoku_reading(self._quotes.close_history(ticker), today)
+        reading = ichimoku_reading(self.daily_closes(ticker), today)
         if not reading:
             return {"ichimoku_trend": None, "ichimoku_signal": None, "ichimoku_position": None}
         from app.services.ichimoku import publish_cloud
@@ -2395,24 +2395,90 @@ class TickChartFeed:
         return value
 
     def daily_closes(self, symbol: str) -> list[dict[str, Any]]:
-        """Dated daily closes already stored for one symbol. Display input only."""
+        """Complete daily OHLC for charts. Reads the candle store; does not write quotes."""
 
-        bars: list[dict[str, Any]] = []
-        for row in self._quotes.close_history(symbol):
-            day = str(row.get("date") or "")[:10]
-            price = _json_number(row.get("close"))
-            if len(day) < 10 or price is None or price <= 0:
+        ticker = _history_ticker(symbol)
+        if not ticker:
+            return []
+        merged: dict[str, dict[str, Any]] = {}
+        for row in self._candle_store_bars(ticker):
+            bar = _history_bar(row, complete_only=True)
+            if bar:
+                merged[bar["date"]] = bar
+        for row in self._tickerchart_daily_bars(ticker):
+            bar = _history_bar(row, complete_only=True)
+            if bar:
+                merged[bar["date"]] = bar
+        for row in self._quotes.close_history(ticker):
+            complete = _history_bar(row, complete_only=True)
+            if complete:
+                merged[complete["date"]] = complete
                 continue
-            bar: dict[str, Any] = {"date": day, "close": price}
-            volume = _json_number(row.get("volume"))
-            if volume is not None and volume > 0:
-                bar["volume"] = volume
-            for key in ("open", "high", "low"):
-                value = _json_number(row.get(key))
-                if value is not None and value > 0:
-                    bar[key] = value
-            bars.append(bar)
-        return bars
+            partial = _history_bar(row, complete_only=False)
+            if not partial:
+                continue
+            prior = merged.get(partial["date"])
+            if prior and _bar_complete(prior):
+                kept = dict(prior)
+                if partial.get("volume") is not None:
+                    kept["volume"] = partial["volume"]
+                merged[partial["date"]] = kept
+            else:
+                merged[partial["date"]] = partial
+        return [merged[day] for day in sorted(merged)]
+
+    def intraday_closes(self, symbol: str, interval: str) -> list[dict[str, Any]]:
+        """Intraday bars from a candle store, if one exists. Never substitutes daily bars."""
+
+        del symbol, interval
+        return []
+
+    def _candle_roots(self) -> list[Path]:
+        roots: list[Path] = []
+        book_path = getattr(self._quotes, "_path", None)
+        if book_path is not None:
+            roots.append(Path(book_path).resolve().parent)
+        roots.append(Path(__file__).resolve().parents[2] / "data")
+        roots.append(Path("data").resolve())
+        unique: list[Path] = []
+        for root in roots:
+            if root not in unique:
+                unique.append(root)
+        return unique
+
+    def _candle_store_bars(self, ticker: str) -> list[dict[str, Any]]:
+        for root in self._candle_roots():
+            path = root / "ohlc_cache" / f"{ticker}.json"
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            rows = payload.get("bars") if isinstance(payload, dict) else None
+            if isinstance(rows, list):
+                return [dict(row) for row in rows if isinstance(row, dict)]
+        return []
+
+    def _tickerchart_daily_bars(self, ticker: str) -> list[dict[str, Any]]:
+        for root in self._candle_roots():
+            path = root / "tickchart_daily.json"
+            try:
+                stamp = path.stat().st_mtime
+            except OSError:
+                continue
+            memo = getattr(self, "_daily_store_memo", None)
+            if not isinstance(memo, tuple) or memo[0] != stamp or memo[1] != str(path):
+                try:
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                bars = payload.get("bars") if isinstance(payload, dict) else None
+                book = bars if isinstance(bars, dict) else {}
+                self._daily_store_memo = (stamp, str(path), book)
+                memo = self._daily_store_memo
+            rows = memo[2].get(ticker) if isinstance(memo[2], dict) else None
+            if isinstance(rows, list):
+                return [dict(row) for row in rows if isinstance(row, dict)]
+        return []
 
     def hydrate_tickerchart_history(self, root: Path | None = None) -> int:
         """Load completed daily OHLC from the TickerChart FlatFiles; these bars outrank public history."""
@@ -3686,6 +3752,41 @@ def _optional_decimal(value: Any) -> Decimal | None:
     except (InvalidOperation, TypeError, ValueError):
         return None
     return number if number.is_finite() else None
+
+
+def _history_ticker(symbol: str) -> str:
+    ticker = str(symbol or "").strip().upper()
+    if not ticker or not ticker.replace(".", "").isalnum():
+        return ""
+    return ticker
+
+
+def _bar_complete(bar: dict[str, Any]) -> bool:
+    return all(_json_number(bar.get(key)) not in (None, 0) and float(bar[key]) > 0 for key in ("open", "high", "low", "close"))
+
+
+def _history_bar(row: dict[str, Any], *, complete_only: bool) -> dict[str, Any] | None:
+    day = str(row.get("date") or row.get("session_date") or "")[:10]
+    close = _json_number(row.get("close"))
+    if len(day) < 10 or close is None or close <= 0:
+        return None
+    bar: dict[str, Any] = {"date": day, "close": close}
+    volume = _json_number(row.get("volume"))
+    if volume is not None and volume > 0:
+        bar["volume"] = volume
+    for key in ("open", "high", "low"):
+        value = _json_number(row.get(key))
+        if value is not None and value > 0:
+            bar[key] = value
+    if complete_only and not _bar_complete(bar):
+        return None
+    if _bar_complete(bar) and (
+        bar["high"] < bar["low"]
+        or bar["high"] < max(bar["open"], bar["close"])
+        or bar["low"] > min(bar["open"], bar["close"])
+    ):
+        return None
+    return bar
 
 
 def _json_number(value: Any) -> float | None:

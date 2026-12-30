@@ -32,11 +32,15 @@ async function pool<T>(items: T[], worker: (item: T) => Promise<void>): Promise<
 }
 
 function readingOf(series: DailySeries | undefined): KellReading | null {
-  if (!series || series.bars.length < KELL_MIN_BARS) return null;
-  return readOliverKell(dailyBarsToKell(series.bars), kellSourceNote(series.source));
+  if (!series || !Array.isArray(series.bars) || series.bars.length < KELL_MIN_BARS) return null;
+  try {
+    return readOliverKell(dailyBarsToKell(series.bars), kellSourceNote(series.source));
+  } catch {
+    return null;
+  }
 }
 
-/** Shared TickChart daily series, with Yahoo `.SR` fallback, loaded only while the Kell mode is open. */
+/** Shared TickChart daily series, loaded only while the Kell mode is open. Yahoo live quotes stay off. */
 export function useOliverKell(symbolsKey: string, enabled: boolean): KellBook {
   const symbols = useMemo(
     () => (symbolsKey ? symbolsKey.split(",").filter(Boolean).slice(0, MAX_SYMBOLS) : []),
@@ -59,8 +63,12 @@ export function useOliverKell(symbolsKey: string, enabled: boolean): KellBook {
     const load = async () => {
       const next = new Map<string, DailySeries>();
       await pool(symbols, async (symbol) => {
-        const daily = await fetchDailySeries(symbol);
-        next.set(symbol, daily);
+        try {
+          const daily = await fetchDailySeries(symbol);
+          next.set(symbol, daily && Array.isArray(daily.bars) ? daily : { bars: [], source: "none", lastDate: null });
+        } catch {
+          next.set(symbol, { bars: [], source: "none", lastDate: null });
+        }
         if (alive) setSeries(new Map(next));
       });
       if (!alive) return;

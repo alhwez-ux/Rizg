@@ -63,15 +63,21 @@ function readSeries(series: DailySeries | null): IchimokuFallback {
   if (!series) {
     return { trend: null, note: "جارٍ جلب الشموع اليومية", fallback: false, bars: null, seriesPending: true, gap: "pending" };
   }
-  const reading = ichimokuReading(series.bars);
+  const bars = Array.isArray(series.bars) ? series.bars : [];
+  let reading: ReturnType<typeof ichimokuReading> = null;
+  try {
+    reading = ichimokuReading(bars);
+  } catch {
+    reading = null;
+  }
   const fallback = series.source === "yahoo" || series.source === "merged";
   const source = fallback ? ICHIMOKU_SOURCE_YAHOO : ICHIMOKU_SOURCE_TICKCHART;
   if (!reading) {
     return {
       trend: null,
-      note: `${ICHIMOKU_INSUFFICIENT} (${series.bars.length}/${FULL_SERIES_BARS})`,
+      note: `${ICHIMOKU_INSUFFICIENT} (${bars.length}/${FULL_SERIES_BARS})`,
       fallback: false,
-      bars: series.bars.length,
+      bars: bars.length,
       seriesPending: false,
       gap: "insufficient",
     };
@@ -82,7 +88,7 @@ function readSeries(series: DailySeries | null): IchimokuFallback {
       trend: null,
       note: `${source}${last} · ${reading.position === "above" ? "فوق" : "تحت"} السحابة بلا تأكيد`,
       fallback,
-      bars: series.bars.length,
+      bars: bars.length,
       seriesPending: false,
       gap: "mixed",
     };
@@ -91,7 +97,7 @@ function readSeries(series: DailySeries | null): IchimokuFallback {
     trend: reading.trend,
     note: `${source}${last}`,
     fallback,
-    bars: series.bars.length,
+    bars: bars.length,
     seriesPending: false,
     gap: null,
   };
@@ -105,9 +111,13 @@ export function useIchimokuFallback(symbol: string, enabled: boolean): IchimokuF
     let alive = true;
     const hit = cachedDailySeries(symbol);
     if (hit) setSeries(hit);
-    void fetchDailySeries(symbol).then((next) => {
-      if (alive) setSeries(next);
-    });
+    void fetchDailySeries(symbol)
+      .then((next) => {
+        if (alive) setSeries(next);
+      })
+      .catch(() => {
+        if (alive) setSeries({ bars: [], source: "none", lastDate: null });
+      });
     return () => {
       alive = false;
     };

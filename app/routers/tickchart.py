@@ -54,12 +54,41 @@ async def tickchart_status(request: Request) -> TickChartStatusResponse:
 @router.get("/closes/{symbol}")
 async def tickchart_symbol_closes(symbol: str, request: Request) -> dict[str, Any]:
     feed = getattr(request.app.state, "tickchart", None)
+    ticker = str(symbol or "").strip().upper()
+    interval = str(request.query_params.get("interval") or "1d").strip().lower() or "1d"
+    daily = interval in {"1d", "1day", "d", "daily"}
+    if not daily:
+        reader = getattr(feed, "intraday_closes", None)
+        bars = reader(ticker, interval) if callable(reader) else []
+        if not isinstance(bars, list):
+            bars = []
+        short = len(bars) < 22
+        return {
+            "success": not short,
+            "symbol": ticker,
+            "timeframe": interval,
+            "interval": interval,
+            "shortSeries": short,
+            "count": len(bars),
+            "bars": bars,
+            "reason": None if not short else "intraday_unavailable",
+        }
     reader = getattr(feed, "daily_closes", None)
-    bars = reader(symbol) if callable(reader) else []
+    bars = reader(ticker) if callable(reader) else []
+    if not isinstance(bars, list):
+        bars = []
+    complete = sum(
+        1
+        for bar in bars
+        if isinstance(bar, dict) and all(bar.get(key) for key in ("open", "high", "low", "close"))
+    )
     return {
         "success": True,
-        "symbol": str(symbol or "").strip().upper(),
+        "symbol": ticker,
         "timeframe": "daily",
+        "interval": "1d",
+        "shortSeries": complete < 78,
+        "completeCount": complete,
         "count": len(bars),
         "bars": bars,
     }

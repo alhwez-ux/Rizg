@@ -118,7 +118,7 @@ export function OliverKellPanel({
       {!ready || (!book.settled && rows.length === 0) ? (
         <p className="mt-3 text-center text-sm text-zinc-400">جارٍ قراءة سلسلة EMA…</p>
       ) : null}
-      {ready && book.settled && rows.length === 0 ? (
+      {ready && book.settled && rows.length === 0 && book.insufficient.size === 0 ? (
         <p className="mt-3 rounded-lg border border-dashed border-zinc-800 px-4 py-8 text-sm text-zinc-500">
           {symbols.length === 0 ? "لا توجد أسماء مباحة لفحص Oliver Kell الآن." : "لا يوجد توافق أو شارة في هذا المرشح."}
         </p>
@@ -136,24 +136,26 @@ export function OliverKellPanel({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <KellRow
-                  key={row.symbol}
-                  name={row.name}
-                  symbol={row.symbol}
-                  reading={row.reading!}
-                  capital={capitalValue}
-                  riskPct={riskPct}
-                  onOpen={onOpenSymbol}
-                />
-              ))}
+              {rows.map((row) =>
+                row.reading ? (
+                  <KellRow
+                    key={row.symbol}
+                    name={row.name}
+                    symbol={row.symbol}
+                    reading={row.reading}
+                    capital={capitalValue}
+                    riskPct={riskPct}
+                    onOpen={onOpenSymbol}
+                  />
+                ) : null,
+              )}
             </tbody>
           </table>
         </div>
       ) : null}
-      {book.settled && book.insufficient.size > 0 && rows.length === 0 ? (
+      {book.settled && book.insufficient.size > 0 ? (
         <p title={KELL_INSUFFICIENT} className="mt-2 text-center text-[11px] text-amber-200">
-          {KELL_INSUFFICIENT}
+          {KELL_INSUFFICIENT} ({book.insufficient.size})
         </p>
       ) : null}
     </div>
