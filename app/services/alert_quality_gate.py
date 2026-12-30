@@ -9,6 +9,7 @@ fields are blank.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 ALERT_MAX_QUOTE_AGE_S = 180.0
@@ -65,6 +66,60 @@ FEED_STALE = "FEED_STALE"
 FLOW_MISSING = "FLOW_MISSING"
 NEGATIVE_FLOW = "NEGATIVE_FLOW"
 THIN_LIQUIDITY = "THIN_LIQUIDITY"
+
+
+@dataclass(frozen=True)
+class QuoteFacts:
+    """Quote snapshot the weekly-gift and alert gates score against."""
+
+    price_source: str
+    price: float | None
+    prev_close: float | None
+    age_sec: float | None
+    is_stale_snapshot: bool
+    net_flow: float | None
+    volume_ratio: float | None
+
+
+def is_top_entry(notice: dict[str, Any]) -> bool:
+    """Surge onsets, live entry signals, and entry recommendations. Retrace notes and traps are not entries."""
+
+    kind = str(notice.get("kind") or "")
+    ident = str(notice.get("id") or "")
+    if kind == "surge":
+        return notice.get("retrace") is not True
+    return kind == "opportunity" and (ident.startswith("entry-") or ident.startswith("reco-"))
+
+
+def block_reason(notice: dict[str, Any], facts: QuoteFacts, *, trading: bool) -> str | None:
+    """Why this notice may not fire on this quote, or None when it may."""
+
+    if facts.is_stale_snapshot:
+        return STALE_SNAPSHOT
+    if not trading:
+        return None
+    if facts.price is None or facts.price <= 0:
+        return PRICE_MISSING
+    if facts.prev_close is None or facts.prev_close <= 0:
+        return PREV_CLOSE_MISSING
+    if facts.age_sec is None or facts.age_sec > ALERT_MAX_QUOTE_AGE_S:
+        return FEED_STALE
+    if is_top_entry(notice):
+        flow = _number(notice.get("net_flow"))
+        if flow is None:
+            flow = facts.net_flow
+        if flow is None:
+            return FLOW_MISSING
+        if flow <= 0:
+            return NEGATIVE_FLOW
+        ratio = _number(notice.get("liquidity_multiple"))
+        if ratio is None:
+            ratio = _number(notice.get("volume_ratio"))
+        if ratio is None:
+            ratio = facts.volume_ratio
+        if ratio is None or ratio < ENTRY_MIN_VOLUME_RATIO:
+            return THIN_LIQUIDITY
+    return None
 
 
 def _number(value: Any) -> float | None:
