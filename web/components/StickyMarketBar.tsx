@@ -149,7 +149,7 @@ export function StickyMarketBar({
 
   useEffect(() => {
     setNow(new Date());
-    const timer = window.setInterval(() => setNow(new Date()), 15_000);
+    const timer = window.setInterval(() => setNow(new Date()), 1_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -256,8 +256,11 @@ export function StickyMarketBar({
         title={`${ar.overviewSession} · Asia/Riyadh`}
       >
         <span className="whitespace-nowrap text-[11px] font-black text-zinc-300">{ar.overviewSession}</span>
-        <span dir="ltr" className="font-mono text-sm font-bold tabular-nums text-zinc-100">
-          {sessionDate || "—"}
+        <span dir="ltr" className="inline-flex items-baseline gap-2 whitespace-nowrap font-mono text-sm font-bold tabular-nums text-zinc-100">
+          <span>{sessionDate || "—"}</span>
+          <span data-bar-clock className="whitespace-nowrap tabular-nums">
+            {now ? formatRiyadhClock(now) : "--:--:--"}
+          </span>
         </span>
       </div>
 
