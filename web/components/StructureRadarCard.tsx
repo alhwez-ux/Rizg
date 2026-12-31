@@ -70,7 +70,7 @@ function readyAlert(row: StructureRow, now: Date): MarketAlert {
       : `دخول آمن: توافق ${row.count}/3 · منطقة ${fmt(row.zoneLow)}–${fmt(row.zoneHigh)} · وقف ${fmt(row.stop)} · هدف ${fmt(row.target)}${breakout}`,
     at: now.toISOString(),
     time: now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" }),
-    alertPrice: row.price,
+    alertPrice: row.price ?? undefined,
     targetPrice: row.target ?? undefined,
     gate: row.gate ?? undefined,
   };
@@ -99,7 +99,9 @@ interface StructureRow {
   changePct: number | null;
   volume: number | null;
   trades: number | null;
-  price: number;
+  price: number | null;
+  unsynced: boolean;
+  outOfBand: boolean;
   zoneLow: number | null;
   zoneHigh: number | null;
   stop: number | null;
@@ -136,12 +138,15 @@ function buildRow(
   bars: DailyTurnoverBar[] | undefined,
   rv3: RisingValleySetup | null,
   fallbackName?: string,
-  canonicalPrice?: number | null,
+  fields: ReturnType<typeof canonicalCloseFields> = canonicalCloseFields(null),
 ): StructureRow {
   const setup = amd ?? fvg;
   const quote = liveStockQuote(feed.stocks, symbol);
-  const price = canonicalPrice ?? amd?.lastPrice ?? fvg?.lastPrice ?? bos?.lastPrice ?? quote?.price ?? rv3?.close ?? 0;
-  const retest = bars && bars.length > 0 ? evaluateVolumeRetest(bars, price > 0 ? price : null) : null;
+  const unsynced = fields.unsynced || fields.price == null;
+  const outOfBand = fields.outOfBand;
+  const price = unsynced ? null : fields.price;
+  const changePct = unsynced ? null : fields.changePct;
+  const retest = bars && bars.length > 0 ? evaluateVolumeRetest(bars, price != null && price > 0 ? price : null) : null;
   const bullish = bos ? bos.direction === "bullish" : setup != null || rv3 != null;
   const local = lastSuppressedReason(symbol);
   const gate = symbolQuoteGate({
@@ -153,21 +158,22 @@ function buildRow(
   });
   const entryStatus = amd?.status === "entry" || fvg?.status === "entry";
   const count = Number(fvg != null) + Number(bos != null) + Number(amd != null);
-  const changePct = quote?.changePct ?? null;
   const gateClean = gate != null && gate.alert_suppressed_reason == null;
+  const quoteReady = !unsynced && !outOfBand && price != null && price > 0;
   const bosConfirmed = entryStatus && bos?.direction === "bullish" && count >= 2;
   /** Both setups at a confirmed entry with a valid stop may stand in for a pending BOS, never against a bearish one or a red tape. */
   const dualEntry =
     fvg?.status === "entry" && amd?.status === "entry" && bos?.direction !== "bearish" && changePct != null && changePct >= 0;
-  const structureReady = gateClean && (bosConfirmed || dualEntry);
+  const structureReady = quoteReady && gateClean && (bosConfirmed || dualEntry);
   /** High-volume breakout high retested 1–2 times and held, never against a bearish BOS. */
-  const pivotReady = gateClean && retest?.status === "confirmed" && bos?.direction !== "bearish";
+  const pivotReady = quoteReady && gateClean && retest?.status === "confirmed" && bos?.direction !== "bearish";
   const ready = structureReady || pivotReady;
   const baseStop = amd?.stop ?? fvg?.stop ?? null;
-  const pivotStop = pivotReady && retest && retest.stop < price ? retest.stop : null;
+  const pivotStop = pivotReady && retest && price != null && retest.stop < price ? retest.stop : null;
   const stop = pivotStop != null && (baseStop == null || pivotStop > baseStop) ? pivotStop : baseStop;
   const target = amd?.target ?? fvg?.target ?? retest?.breakoutLevel ?? retest?.target ?? null;
   const quiet =
+    quoteReady &&
     !ready &&
     setup != null &&
     bos?.direction !== "bearish" &&
@@ -193,6 +199,8 @@ function buildRow(
     volume: quote?.volume ?? null,
     trades: quote?.trades ?? null,
     price,
+    unsynced,
+    outOfBand,
     zoneLow: setup?.fvgLow ?? null,
     zoneHigh: setup?.fvgHigh ?? null,
     stop,
@@ -257,7 +265,7 @@ function compareRows(a: StructureRow, b: StructureRow, sort: Sort | null): numbe
   if (sort.column === "company") return sign * a.symbol.localeCompare(b.symbol);
   if (sort.column === "agreement") return sign * (a.count - b.count) || a.symbol.localeCompare(b.symbol);
   if (sort.column === "direction") return sign * (directionRank(a) - directionRank(b)) || a.symbol.localeCompare(b.symbol);
-  return sign * (a.price - b.price);
+  return sign * ((a.price ?? -1) - (b.price ?? -1));
 }
 
 export function StructureRadarCard({
@@ -344,7 +352,7 @@ export function StructureRadarCard({
         retestBars.get(symbol),
         rv3Book.setups.get(symbol) ?? null,
         followedNames.get(symbol),
-        canonicalCloseFields(quoteSession.quoteMap.get(symbol)).price,
+        canonicalCloseFields(quoteSession.quoteMap.get(symbol)),
       ),
     );
   }, [maps, feed, quoteSession, retestBars, rv3Book.setups, followedNames]);
@@ -539,7 +547,9 @@ export function StructureRadarCard({
                   ) : null}
                 </td>
                 <td className="px-2 py-2 font-mono tabular-nums">
-                  {fmt(row.price)}
+                  {row.unsynced || row.price == null ? "—" : fmt(row.price)}
+                  {row.unsynced ? <span className="ms-1 text-[10px] font-bold text-amber-200">غير متزامن</span> : null}
+                  {!row.unsynced && row.outOfBand ? <span className="ms-1 text-[10px] font-bold text-amber-200">خارج نطاق ±10%</span> : null}
                   <span className="text-zinc-500"> / </span>
                   {row.zoneLow != null ? `${fmt(row.zoneLow)}–${fmt(row.zoneHigh)}` : "—"}
                 </td>
@@ -770,7 +780,7 @@ export function StructureRadarCard({
                 {filtered.map((row) => (
                   <li key={row.symbol}>
                     <span className="font-mono tabular-nums">{row.symbol}</span> · ملاحظة تحقق: التغير{" "}
-                    <span className="font-mono tabular-nums">{fmt(row.changePct)}%</span> · الحجم{" "}
+                    <span className="font-mono tabular-nums">{row.unsynced || row.changePct == null ? "—" : `${fmt(row.changePct)}%`}</span> · الحجم{" "}
                     <span className="font-mono tabular-nums">{row.volume?.toLocaleString("en-US") ?? "—"}</span> · الصفقات{" "}
                     <span className="font-mono tabular-nums">{row.trades?.toLocaleString("en-US") ?? "—"}</span>
                   </li>

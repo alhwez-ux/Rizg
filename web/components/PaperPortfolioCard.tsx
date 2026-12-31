@@ -291,13 +291,13 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
       return;
     }
     let alive = true;
-    void safeEntryPicks(followed, shariahFilter).then((rows) => {
+    void safeEntryPicks(followed, shariahFilter, marks).then((rows) => {
       if (alive) setSafeRows(rows);
     });
     return () => {
       alive = false;
     };
-  }, [followed, isConnected, ready, shariahFilter]);
+  }, [followed, isConnected, marks, ready, shariahFilter]);
 
   const cash = availableCash(book);
   const feeRate = readCommissionPercent(commissionPct);
@@ -547,7 +547,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     setBusy(true);
     setNote("");
     try {
-      const picks = await safeEntryPicks(followed, shariahFilter);
+      const picks = await safeEntryPicks(followed, shariahFilter, marks);
       setSafeRows(picks);
       const typed = Number(allocation.replace(/,/g, ""));
       const plan = planGiftBuys({
@@ -725,14 +725,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
 
   const resolvePrice = async (symbol: string) => {
     const known = marks.get(symbol) ?? 0;
-    if (known > 0) return known;
-    try {
-      const payload = await fetchLiveRadar(symbol);
-      const price = Number(payload?.analysis?.last_price);
-      return Number.isFinite(price) && price > 0 ? price : 0;
-    } catch {
-      return 0;
-    }
+    return known > 0 ? known : 0;
   };
 
   const buyCatalogue = async () => {
@@ -1372,7 +1365,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                     {book.positions.map((item) => {
                       const view = positionView(item, marks);
                       const allIn = buyAmountWithCommission(positionCost(item), feeRate, feeVat);
-                      const plan = holdingPlan(item, view.price);
+                      const plan = holdingPlan(item, view.price ?? 0);
                       const name = shortCompanyName(item.name);
                       return (
                         <tr key={item.id} className="odd:bg-zinc-900/40">
@@ -1439,7 +1432,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                               distance={plan.toSellPct}
                               distanceLabel={ar.portfolioToSell}
                               rr={plan.rr}
-                              hot={item.targetPrice != null && view.price >= item.targetPrice}
+                              hot={view.price != null && item.targetPrice != null && view.price >= item.targetPrice}
                               hit={ar.portfolioHitTarget}
                               warn={plan.sellWarn ? ar.portfolioSellWarn : null}
                               up
@@ -1456,7 +1449,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                             <PlanMeta
                               distance={plan.toStopPct}
                               distanceLabel={ar.portfolioToStop}
-                              hot={item.stopPrice != null && view.price <= item.stopPrice}
+                              hot={view.price != null && item.stopPrice != null && view.price <= item.stopPrice}
                               hit={ar.portfolioHitStop}
                               warn={plan.stopWarn ? ar.portfolioStopWarn : null}
                             />
@@ -1466,7 +1459,13 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                               name={name}
                               draft={sellDraft[item.id] ?? ""}
                               onDraft={(next) => setSellDraft((current) => ({ ...current, [item.id]: next }))}
-                              onSell={() => sellNow(item.id, view.price)}
+                              onSell={() => {
+                                if (view.price == null || !(view.price > 0)) {
+                                  setNote(ar.portfolioFollowedPrice);
+                                  return;
+                                }
+                                sellNow(item.id, view.price);
+                              }}
                               onDelete={() => setBook((current) => removePosition(current, item.id))}
                               onEdit={() => editShares(item.id, name)}
                             />
@@ -1481,7 +1480,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                 {book.positions.map((item) => {
                   const view = positionView(item, marks);
                   const allIn = buyAmountWithCommission(positionCost(item), feeRate, feeVat);
-                  const plan = holdingPlan(item, view.price);
+                  const plan = holdingPlan(item, view.price ?? 0);
                   const name = shortCompanyName(item.name);
                   return (
                     <li key={item.id} className="min-w-0 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950">
@@ -1541,7 +1540,13 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                           name={name}
                           draft={sellDraft[item.id] ?? ""}
                           onDraft={(next) => setSellDraft((current) => ({ ...current, [item.id]: next }))}
-                          onSell={() => sellNow(item.id, view.price)}
+                          onSell={() => {
+                            if (view.price == null || !(view.price > 0)) {
+                              setNote(ar.portfolioFollowedPrice);
+                              return;
+                            }
+                            sellNow(item.id, view.price);
+                          }}
                           onDelete={() => setBook((current) => removePosition(current, item.id))}
                           onEdit={() => editShares(item.id, name)}
                         />
@@ -1733,6 +1738,7 @@ function advisorPicks(orders: AdvisorBuyOrder[], filter: ShariahFilter): Advisor
 async function safeEntryPicks(
   names: { symbol: string; symbolName: string }[],
   filter: ShariahFilter,
+  marks: ReadonlyMap<string, number>,
 ): Promise<GiftBuyPick[]> {
   const eligible = names.filter((item) => allowedName(item.symbol, item.symbolName, filter));
   const found: GiftBuyPick[] = [];
@@ -1746,7 +1752,7 @@ async function safeEntryPicks(
         const payload = await fetchLiveRadar(item.symbol);
         const report = payload?.analysis;
         if (!report || followedGuidance(report) !== GUIDANCE_SAFE_ENTRY) continue;
-        const price = Number(report.last_price);
+        const price = marks.get(item.symbol) ?? 0;
         if (!(price > 0)) continue;
         found.push({ symbol: item.symbol, name: shortCompanyName(item.symbolName), price });
       } catch {
@@ -1823,10 +1829,10 @@ function readSellQty(raw: string): number | null | "bad" {
 
 function positionView(item: PaperPosition, marks: ReadonlyMap<string, number>) {
   const mark = marks.get(item.symbol);
-  const price = mark != null && mark > 0 ? mark : item.entryPrice;
+  const price = mark != null && mark > 0 ? mark : null;
   const costBasis = positionCost(item);
-  const pnl = roundRiyal(roundRiyal(price * item.qty) - costBasis);
-  const pnlPct = costBasis > 0 ? roundRiyal((pnl / costBasis) * 100) : null;
+  const pnl = price == null ? null : roundRiyal(roundRiyal(price * item.qty) - costBasis);
+  const pnlPct = pnl == null || !(costBasis > 0) ? null : roundRiyal((pnl / costBasis) * 100);
   return { price, pnl, pnlPct };
 }
 

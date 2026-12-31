@@ -194,7 +194,7 @@ function RankingTable({ rows }: { rows: Array<RankingRow & { financial_grade: Fi
           const name = displayCompanyTitle(comp.symbol, comp.name);
           const letter = comp.financial_grade;
           const live = canonicalCloseFields(session.quoteMap.get(comp.symbol.trim().toUpperCase())).price;
-          const last = live != null && live > 0 ? live : comp.last_price;
+          const last = live != null && live > 0 ? live : null;
           return (
             <tr key={comp.symbol} className="transition-colors hover:bg-zinc-950/40">
               <td className="p-3">

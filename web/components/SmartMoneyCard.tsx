@@ -82,7 +82,7 @@ function shownPrice(row: SmartMoneyRow, live: Map<string, number>): number | nul
   if (radar != null && radar > 0) return radar;
   const tick = live.get(row.symbol.toUpperCase());
   if (tick != null && Number.isFinite(tick) && tick > 0) return tick;
-  return row.last_price != null && row.last_price > 0 ? row.last_price : null;
+  return null;
 }
 
 function PriceLine({ price }: { price: number | null }) {

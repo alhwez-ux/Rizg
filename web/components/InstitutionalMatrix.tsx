@@ -155,7 +155,7 @@ export function InstitutionalMatrix({
                       ) : null}
                       <span className="mt-1 flex items-baseline justify-between gap-2 text-xs">
                         <span className="font-mono text-zinc-200" dir="ltr">
-                          {formatPrice(radarShownPrice(card.symbol) ?? livePrices.get(card.symbol) ?? card.price)}
+                          {formatPrice(radarShownPrice(card.symbol) ?? livePrices.get(card.symbol) ?? null)}
                         </span>
                         <span className="font-mono text-zinc-400" dir="ltr">
                           {card.metric}

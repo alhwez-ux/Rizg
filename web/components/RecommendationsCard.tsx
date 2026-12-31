@@ -254,22 +254,16 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       const last = fields.price;
       const overlay = { ...row, last_price: last };
       if (!closeLocked) {
-        const resolved = sessionLive
-          ? overlay.last_price != null && recommendationResolved(overlay, overlay.last_price)
-          : recommendationResolved(overlay, last ?? overlay.close_price);
+        const resolved = last != null && recommendationResolved(overlay, last);
         if (resolved) continue;
       }
-      if (last != null) {
+      if (last != null && !fields.unsynced) {
         next.push({
           ...overlay,
           close_price: last,
           last_price: last,
           change_percent: fields.changePct,
         });
-        continue;
-      }
-      if (!sessionLive && !closeLocked && Number.isFinite(row.close_price) && row.close_price > 0) {
-        next.push({ ...overlay, last_price: row.close_price });
         continue;
       }
       next.push({ ...overlay, close_price: Number.NaN, last_price: null, change_percent: null });
@@ -303,11 +297,8 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
       const key = row.symbol.trim().toUpperCase();
       if (blocked.has(key)) return false;
       const fields = canonicalCloseFields(quoteSession.quoteMap.get(key));
-      const closedBook = !sessionLive && !closeLocked;
-      if (fields.outOfBand) return false;
-      if (fields.unsynced && !(closedBook && Number.isFinite(row.close_price) && row.close_price > 0)) return false;
-      const close = fields.price ?? (closedBook && Number.isFinite(row.close_price) ? row.close_price : null);
-      if (entryCloseConflict(row.entry_price, close, fields.changePct ?? row.change_percent)) return false;
+      if (fields.unsynced || fields.outOfBand || fields.price == null) return false;
+      if (entryCloseConflict(row.entry_price, fields.price, fields.changePct)) return false;
       return true;
     });
   }, [closeLocked, outflowRows, priced, quoteSession, sessionLive]);
@@ -498,6 +489,10 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
             <tbody className="divide-y divide-zinc-800/60 text-sm">
               {visible.map((row) => {
                 const active = selected?.symbol === row.symbol;
+                const fields = canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase()));
+                const shownPrice = fields.unsynced ? null : fields.price;
+                const shownChange = fields.unsynced ? null : fields.changePct;
+                const conflict = entryCloseConflict(row.entry_price, shownPrice, shownChange);
                 return (
                   <tr
                     key={row.symbol}
@@ -524,7 +519,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
                       </span>
                     </td>
                     <td className="p-3">
-                      <PathBadge price={row.last_price ?? row.close_price} vwap={row.session_vwap} change={row.change_percent} />
+                      <PathBadge price={shownPrice} vwap={row.session_vwap} change={shownChange} />
                       <span
                         className={`rounded-xl border px-2 py-1 text-[11px] font-semibold ${
                           row.signal_kind === "bounce"
@@ -541,28 +536,22 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
                       ) : null}
                       <IctTimingPill
                         result={ictTiming.get(row.symbol.trim().toUpperCase())}
-                        blocker={
-                          canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced
-                            ? "غير متزامن"
-                            : null
-                        }
+                        blocker={fields.unsynced ? "غير متزامن" : null}
                       />
                       <span className="ms-2 rounded-full border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-400">
                         {horizonLabel}
                       </span>
                     </td>
-                    <td className="p-3 font-bold tabular-nums" dir="ltr" title={row.change_percent != null ? formatPercent(row.change_percent, 2) : undefined}>
-                      {canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced && (sessionLive || closeLocked || !Number.isFinite(row.close_price))
-                        ? "-"
-                        : formatPrice(sessionLive ? (row.last_price ?? null) : Number.isFinite(row.close_price) ? row.close_price : null)}
-                      <UnsyncedPriceMark show={canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced} />
+                    <td className="p-3 font-bold tabular-nums" dir="ltr" title={shownChange != null ? formatPercent(shownChange, 2) : undefined}>
+                      {fields.unsynced || shownPrice == null ? "-" : formatPrice(shownPrice)}
+                      <UnsyncedPriceMark show={fields.unsynced} />
                       <StaleSnapshotBadge symbol={row.symbol} />
                     </td>
                     <td
                       className="p-3 text-zinc-200 tabular-nums"
                       dir="ltr"
-                      title={entryCloseConflict(row.entry_price, row.close_price, row.change_percent) ? "تعارض سعر الدخول مع الإغلاق النهائي" : undefined}
-                      data-entry-conflict={entryCloseConflict(row.entry_price, row.close_price, row.change_percent) ? "1" : undefined}
+                      title={conflict ? "تعارض سعر الدخول مع الإغلاق النهائي" : undefined}
+                      data-entry-conflict={conflict ? "1" : undefined}
                     >
                       {row.entry_price}
                     </td>
@@ -597,7 +586,7 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
                   {shortCompanyName(row.name) || row.name}
                   <PureCrescent symbol={row.symbol} />
                 </span>
-                <span dir="ltr" className="font-mono tabular-nums">{Number.isFinite(row.close_price) ? formatPrice(row.close_price) : "—"}</span>
+                <span dir="ltr" className="font-mono tabular-nums">{canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).unsynced ? "—" : formatPrice(canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())).price)}</span>
               </button>
             ))}
           </div>
@@ -781,8 +770,11 @@ function CloseRecoRow({
   onSelect: () => void;
 }) {
   const name = shortCompanyName(row.name) || row.name;
-  const change = row.change_percent != null && Number.isFinite(row.change_percent) ? row.change_percent : null;
-  const conflict = entryCloseConflict(row.entry_price, row.close_price, row.change_percent);
+  const quoteSession = useQuoteSession();
+  const fields = canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase()));
+  const change = fields.unsynced ? null : fields.changePct;
+  const shownPrice = fields.unsynced ? null : fields.price;
+  const conflict = entryCloseConflict(row.entry_price, shownPrice, change);
   return (
     <tr
       data-close-row={row.symbol}
@@ -809,7 +801,7 @@ function CloseRecoRow({
       </td>
       <td className={CLOSE_CELL} title={change != null ? formatPercent(change, 2) : undefined}>
         <span dir="ltr" className="whitespace-nowrap font-mono font-bold tabular-nums">
-          {Number.isFinite(row.close_price) ? formatPrice(row.close_price) : "—"}
+          {shownPrice == null ? "—" : formatPrice(shownPrice)}
         </span>
         <StaleSnapshotBadge symbol={row.symbol} />
       </td>
@@ -837,7 +829,7 @@ function CloseRecoRow({
         <p title={row.reason} className="whitespace-normal break-words text-[8px] font-bold leading-tight text-zinc-100 sm:text-[10px]">
           {row.signal_type}
         </p>
-        <PathBadge price={row.last_price ?? row.close_price} vwap={row.session_vwap} change={row.change_percent} />
+        <PathBadge price={shownPrice} vwap={row.session_vwap} change={change} />
         <IctTimingPill result={timing} />
       </td>
     </tr>

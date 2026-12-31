@@ -244,8 +244,8 @@ export function marketValue(book: PaperBook, marks: ReadonlyMap<string, number>)
   return roundRiyal(
     book.positions.reduce((sum, item) => {
       const mark = marks.get(item.symbol);
-      const price = mark != null && mark > 0 ? mark : item.entryPrice;
-      return sum + item.qty * price;
+      if (mark == null || !(mark > 0)) return sum;
+      return sum + item.qty * mark;
     }, 0),
   );
 }
