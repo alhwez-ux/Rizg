@@ -284,17 +284,14 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
 }
 
 function CandleRailIcon({ selected }: { selected: boolean }) {
-  const wick = selected ? "#f8fafc" : "#d4d4d8";
-  const up = selected ? "#bbf7d0" : "#34d399";
-  const down = selected ? "#fecdd3" : "#fb7185";
   return (
-    <svg data-candle-rail-icon viewBox="0 0 18 16" className="h-3.5 w-[1.125rem] shrink-0" aria-hidden="true">
-      <line x1="3" x2="3" y1="1.5" y2="14.5" stroke={wick} strokeWidth="1.2" />
-      <rect x="1.4" y="5" width="3.2" height="6.2" rx="0.5" fill={down} />
-      <line x1="9" x2="9" y1="1" y2="15" stroke={wick} strokeWidth="1.2" />
-      <rect x="7.4" y="3.2" width="3.2" height="8.2" rx="0.5" fill={up} />
-      <line x1="15" x2="15" y1="2.2" y2="14" stroke={wick} strokeWidth="1.2" />
-      <rect x="13.4" y="6.2" width="3.2" height="5.4" rx="0.5" fill={down} />
+    <svg data-candle-rail-icon data-selected={selected ? "1" : "0"} viewBox="0 0 18 16" className="h-3.5 w-[1.125rem] shrink-0" aria-hidden="true">
+      <line className="candle-rail-wick" x1="3" x2="3" y1="1.5" y2="14.5" strokeWidth="1.2" />
+      <rect className="candle-rail-down" x="1.4" y="5" width="3.2" height="6.2" rx="0.5" />
+      <line className="candle-rail-wick" x1="9" x2="9" y1="1" y2="15" strokeWidth="1.2" />
+      <rect className="candle-rail-up" x="7.4" y="3.2" width="3.2" height="8.2" rx="0.5" />
+      <line className="candle-rail-wick" x1="15" x2="15" y1="2.2" y2="14" strokeWidth="1.2" />
+      <rect className="candle-rail-down" x="13.4" y="6.2" width="3.2" height="5.4" rx="0.5" />
     </svg>
   );
 }

@@ -24,7 +24,7 @@ import { canonicalCloseFields, quoteLinkAttrs } from "@/lib/quoteSession";
 import { type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 
-const CELL = "overflow-hidden border border-zinc-600 px-0.5 py-1 align-middle text-[10px] leading-tight sm:px-1 sm:text-xs";
+const CELL = "overflow-hidden border px-0.5 py-1 align-middle text-[10px] leading-tight sm:px-1 sm:text-xs";
 const NUM = `${CELL} whitespace-nowrap font-mono tabular-nums`;
 
 const COLUMNS = [
@@ -39,9 +39,9 @@ const COLUMNS = [
 ] as const;
 
 const GUIDANCE_TONE: Record<CandleGuidance, string> = {
-  شراء: "border-emerald-400/50 bg-emerald-500/15 text-emerald-100",
-  بيع: "border-rose-400/50 bg-rose-500/15 text-rose-100",
-  مراقبة: "border-amber-400/40 bg-amber-500/10 text-amber-100",
+  شراء: "candle-guidance-buy",
+  بيع: "candle-guidance-sell",
+  مراقبة: "candle-guidance-watch",
 };
 
 function dash(value: number | null, gated: boolean): string {
@@ -105,7 +105,7 @@ export function CandleRadarCard({
             <thead>
               <tr>
                 {COLUMNS.map((column) => (
-                  <th key={column.id} className="border border-zinc-600 px-1 py-1 text-[10px] font-bold text-zinc-300 sm:text-xs">
+                  <th key={column.id} className="border px-1 py-1 text-[10px] font-bold sm:text-xs">
                     {column.label}
                   </th>
                 ))}
@@ -169,14 +169,14 @@ function CandleRadarRowView({
       data-session-date={link["data-session-date"]}
       data-sync-status={link["data-sync-status"]}
       data-source-age={link["data-source-age"]}
-      className="bg-zinc-950/40"
+      className="candle-radar-row"
     >
       <td className={CELL}>
         <button
           type="button"
           title={row.name}
           onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })}
-          className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
+          className="candle-radar-name w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight sm:text-xs"
         >
           {name}
           <LossFlag symbol={row.symbol} />
@@ -193,7 +193,7 @@ function CandleRadarRowView({
           type="button"
           data-candle-status={row.status}
           onClick={() => onOpenPattern(row.status)}
-          className="rounded-full border border-violet-400/40 bg-violet-500/10 px-2 py-0.5 text-[10px] font-bold text-violet-100 hover:border-violet-200 sm:text-xs"
+          className="candle-status-chip rounded-full border px-2 py-0.5 text-[10px] font-bold sm:text-xs"
         >
           {row.status}
         </button>
@@ -203,9 +203,9 @@ function CandleRadarRowView({
           <span className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold sm:text-xs ${GUIDANCE_TONE[row.guidance]}`}>
             {row.guidance}
           </span>
-          {row.gate ? <span className="text-[9px] font-bold text-amber-200">{row.gate}</span> : null}
-          <span className="font-mono text-[9px] tabular-nums text-sky-100">{formatRewardRisk(row.rr)}</span>
-          <span className="text-[9px] text-zinc-400">{row.volumeTag}</span>
+          {row.gate ? <span className="candle-gate text-[9px] font-bold">{row.gate}</span> : null}
+          <span className="candle-rr font-mono text-[9px] tabular-nums">{formatRewardRisk(row.rr)}</span>
+          <span className="candle-volume text-[9px]">{row.volumeTag}</span>
         </div>
       </td>
       <td className={CELL}>
