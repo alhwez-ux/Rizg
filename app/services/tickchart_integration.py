@@ -89,8 +89,8 @@ _SEEN_LIMIT = 4_000
 _WS_MAX_ATTEMPTS = 5
 _WS_BASE_DELAY = 1.0
 _WS_MAX_DELAY = 30.0
-_DEFAULT_TRADES_WS = "wss://api.sahmk.sa/ws/v1/market/trades/"
-_DEFAULT_DEPTH_WS = "wss://api.sahmk.sa/ws/v1/market/depth/"
+_DEFAULT_TRADES_WS = ""
+_DEFAULT_DEPTH_WS = ""
 _PLACEHOLDER_KEYS = frozenset(
     {
         "",
@@ -134,8 +134,8 @@ class TickChartFeed:
         self._settings = settings
         self._api_key = _resolve_tickchart_key(settings)
         self._rest_url = _sanitize_rest_url(settings.tickchart_rest_url)
-        self._trades_ws = (settings.tickchart_trades_ws or "").strip() or _DEFAULT_TRADES_WS
-        self._depth_ws = (settings.tickchart_depth_ws or "").strip() or _DEFAULT_DEPTH_WS
+        self._trades_ws = _sanitize_ws_url((settings.tickchart_trades_ws or "").strip() or _DEFAULT_TRADES_WS)
+        self._depth_ws = _sanitize_ws_url((settings.tickchart_depth_ws or "").strip() or _DEFAULT_DEPTH_WS)
         self._ping_seconds = settings.tickchart_ping_seconds
         self._depth_levels = settings.tickchart_depth_levels
         self._poll_seconds = settings.tickchart_poll_seconds
@@ -630,6 +630,8 @@ class TickChartFeed:
     def _needs_sahm_delayed_closes(self, symbols: list[str], *, manual: bool = False) -> bool:
         """Sahm REST is a scarce fallback — skip it when TickChart or last-close already covers the tape."""
 
+        if not manual:
+            return False
         if self.local_bridge_mode and not manual:
             return False
         if not manual and (self._trades_live or self._depth_live or self._desktop_live):
@@ -653,6 +655,8 @@ class TickChartFeed:
         quota still has room, and the min interval since the last pull has elapsed.
         """
 
+        if not manual:
+            return 0
         if not self._api_key:
             return 0
         if not self._needs_sahm_delayed_closes(symbols, manual=manual):
@@ -674,6 +678,7 @@ class TickChartFeed:
             self._settings,
             api_key=self._api_key,
             quota=quota,
+            manual=True,
         )
         closes: list[dict[str, Any]] = []
         try:
@@ -2081,10 +2086,6 @@ class TickChartFeed:
             if not force and self._public_quotes_at and time.monotonic() - self._public_quotes_at < _SESSION_POLL_SECONDS:
                 return 0
             load = fetcher
-            if load is None:
-                from app.services.session_history import fetch_live_session_prints
-
-                load = fetch_live_session_prints
             try:
                 quotes = load(self.main_market_symbols() or self._universe_symbols())
             except Exception:
@@ -2163,10 +2164,8 @@ class TickChartFeed:
             return 0
         phase = session_phase(now_riyadh())
         open_session = phase in {"preopen", "open", "auction"}
-        if fetcher is None and open_session:
-            return self.refresh_live_session(force=force)
         now = time.monotonic()
-        if not force and fetcher is None and self._public_quotes_at:
+        if not force and self._public_quotes_at:
             wait = 4 if open_session else (90 if self._quote_cycle_done else 15)
             if now - self._public_quotes_at < wait:
                 return 0
@@ -2175,10 +2174,6 @@ class TickChartFeed:
             return 0
         symbols = self._next_quote_window(symbols, 48 if open_session else 30)
         load = fetcher
-        if load is None:
-            from app.services.session_history import fetch_main_market_closes
-
-            load = fetch_main_market_closes
         try:
             bars, quotes = load(symbols, sessions=24)
         except TypeError:
@@ -2208,8 +2203,6 @@ class TickChartFeed:
         if not open_session:
             shaped = [row for row in shaped if self._completed_close_replaces(row)]
         applied = self._quotes.apply_closes(shaped) if shaped else 0
-        if fetcher is None:
-            self._public_quotes_at = time.monotonic()
         if applied == 0 and not self._quotes.snapshot():
             self.ensure_close_book()
         return applied
@@ -2280,31 +2273,10 @@ class TickChartFeed:
         }
 
     def _ensure_session_price(self, symbol: str) -> None:
-        """Refresh one open-session quote so a watched card is not stuck on yesterday's close."""
+        """Session price comes from TickChart/local-bridge prints. Yahoo closes stay off."""
 
-        ticker = str(symbol or "").strip().upper()
-        if not ticker or self.local_bridge_mode or os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1":
-            return
-        phase = session_phase(now_riyadh())
-        if phase not in {"preopen", "open", "auction"}:
-            return
-        today = self._quotes.session_last(ticker)
-        now = time.monotonic()
-        gap = 45.0 if today is not None else 4.0
-        if now - self._symbol_quote_at.get(ticker, 0.0) < gap:
-            return
-        self._symbol_quote_at[ticker] = now
-        try:
-            from app.services.session_history import fetch_main_market_closes
-
-            bars, quotes = fetch_main_market_closes([ticker], sessions=5, budget_seconds=8)
-        except Exception:
-            logger.warning("session quote refresh failed for %s", ticker, exc_info=True)
-            return
-        if bars:
-            self.import_close_history(list(bars))
-        if quotes:
-            self._quotes.apply_closes(list(quotes))
+        del symbol
+        return
 
     def _next_quote_window(self, symbols: list[str], size: int) -> list[str]:
         """Walk the main market in slices so later names are not stuck on an old close."""
@@ -2320,30 +2292,11 @@ class TickChartFeed:
         return window
 
     def hydrate_main_market_history(self, *, sessions: int = 10) -> dict[str, Any]:
-        """Refresh last close + 10 prior sessions from public daily bars; tape is the fallback."""
-
-        from app.services.session_history import fetch_main_market_closes, listed_main_market_symbols
+        """Use the TickChart/local close book only. Yahoo daily closes stay off."""
 
         self.ensure_close_book()
-        if self.local_bridge_mode:
-            ready, total = self.close_history_coverage(need=sessions + 1)
-            return {"imported": 0, "quotes": 0, "ready": ready, "symbols": total, "skipped": True}
-        bars, quotes = fetch_main_market_closes(
-            listed_main_market_symbols(),
-            sessions=sessions,
-            budget_seconds=75,
-        )
-        imported = self.import_close_history(bars) if bars else 0
-        applied = self._quotes.apply_closes(quotes) if quotes else 0
-        if quotes:
-            from app.services.session_history import save_official_session
-
-            save_official_session(quotes)
-        if imported == 0 and applied == 0:
-            applied = self._quotes.seed_bundled_tape()
         ready, total = self.close_history_coverage(need=sessions + 1)
-        logger.info("TASI main-market close history ready=%s/%s imported=%s quotes=%s", ready, total, imported, applied)
-        return {"imported": imported, "quotes": applied, "ready": ready, "symbols": total, "skipped": False}
+        return {"imported": 0, "quotes": 0, "ready": ready, "symbols": total, "skipped": True}
 
     def main_market_symbols(self) -> list[str]:
         from app.services.session_history import listed_main_market_symbols
@@ -3285,8 +3238,10 @@ class TickChartFeed:
     def _arm_network_tasks(self) -> list[asyncio.Task[None]]:
         tasks: list[asyncio.Task[None]] = []
         if self._api_key:
-            tasks.append(asyncio.create_task(self._run_ws(self._trades_ws, "trades"), name="tickchart-trades-ws"))
-            tasks.append(asyncio.create_task(self._run_ws(self._depth_ws, "depth"), name="tickchart-depth-ws"))
+            if self._trades_ws:
+                tasks.append(asyncio.create_task(self._run_ws(self._trades_ws, "trades"), name="tickchart-trades-ws"))
+            if self._depth_ws:
+                tasks.append(asyncio.create_task(self._run_ws(self._depth_ws, "depth"), name="tickchart-depth-ws"))
             if self._rest_url and not self._rest_paused:
                 tasks.append(asyncio.create_task(self._run_rest_fallback(), name="tickchart-rest-fallback"))
         tasks.append(asyncio.create_task(self._bootstrap_session(), name="tickchart-session-bootstrap"))
@@ -3972,6 +3927,17 @@ def _sanitize_rest_url(raw: str | None) -> str:
     host = urlsplit(url).netloc.lower()
     if any(blocked in host for blocked in _BLOCKED_REST_HOSTS):
         logger.warning("Ignoring leftover Sahm REST URL; TickChart uses ticks/depth only")
+        return ""
+    return url
+
+
+def _sanitize_ws_url(raw: str | None) -> str:
+    url = str(raw or "").strip()
+    if not url:
+        return ""
+    host = urlsplit(url).netloc.lower()
+    if any(blocked in host for blocked in _BLOCKED_REST_HOSTS):
+        logger.warning("Ignoring leftover Sahm websocket URL; TickChart live feed is local-bridge only")
         return ""
     return url
 

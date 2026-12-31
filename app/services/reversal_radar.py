@@ -6,7 +6,6 @@ existing technical score. A missing high, low, or liquidity print stays silent.
 
 from __future__ import annotations
 
-import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
@@ -422,25 +421,10 @@ def _empty_diag() -> dict[str, int]:
 
 
 def _yahoo_chart(symbol: str, *, interval: str, range_: str) -> dict[str, Any] | None:
-    if os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1":
-        return None
-    try:
-        import httpx
-    except Exception:
-        return None
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}.SR"
-    try:
-        with httpx.Client(timeout=8.0, headers={"User-Agent": "Mozilla/5.0 RizgRadar", "Accept": "application/json"}) as http:
-            response = http.get(url, params={"interval": interval, "range": range_})
-            response.raise_for_status()
-            body = response.json()
-    except Exception:
-        return None
-    chart = body.get("chart") if isinstance(body, dict) else None
-    result = chart.get("result") if isinstance(chart, dict) else None
-    if not isinstance(result, list) or not result or not isinstance(result[0], dict):
-        return None
-    return result[0]
+    """Yahoo chart enrichment stays off. Reversal radar reads snapshot/TickerChart history only."""
+
+    del symbol, interval, range_
+    return None
 
 
 def _chart_bars(symbol: str, payload: dict[str, Any] | None, *, daily: bool) -> list[dict[str, Any]]:

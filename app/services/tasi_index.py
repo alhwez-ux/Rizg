@@ -8,13 +8,9 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-import httpx
-
 logger = logging.getLogger(__name__)
 
 INDEX_SYMBOL = "TASI"
-YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETASI.SR"
-_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 _REFRESH_SECONDS = 5.0
 _TICK_PUSH_SECONDS = 1.0
 
@@ -95,22 +91,10 @@ def current_tasi_index() -> dict[str, Any] | None:
 
 
 def fetch_tasi_index() -> dict[str, Any] | None:
-    """Download the latest Tadawul index print and keep it for tick broadcasts."""
+    """Return the cached or local TickerChart TASI print. Yahoo is not polled."""
 
-    global _cached
-    try:
-        with httpx.Client(timeout=httpx.Timeout(6.0, connect=3.0), headers={"User-Agent": _UA}) as http:
-            response = http.get(YAHOO_CHART, params={"interval": "1m", "range": "1d"})
-            response.raise_for_status()
-            payload = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("TASI index fetch failed: %s", exc)
-        return current_tasi_index()
-    result = ((payload.get("chart") or {}).get("result") or [None])[0] or {}
-    quote = quote_from_chart(result if isinstance(result, dict) else None)
-    if quote is not None:
-        _cached = quote
-    return current_tasi_index()
+    local = quote_from_local_bridge()
+    return local if local is not None else current_tasi_index()
 
 
 async def publish_cached_index(broadcaster: Any, *, force: bool = False) -> None:
@@ -128,16 +112,9 @@ async def publish_cached_index(broadcaster: Any, *, force: bool = False) -> None
 
 
 async def run_tasi_index_publisher(broadcaster: Any, stop: asyncio.Event) -> None:
-    """Refresh the index and publish it on the liquidity socket while the app is up."""
+    """Publish the cached or local TickerChart TASI print. Yahoo is not polled."""
 
-    while not stop.is_set():
-        quote = await asyncio.to_thread(fetch_tasi_index)
-        if quote is not None:
-            await publish_cached_index(broadcaster, force=True)
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=_REFRESH_SECONDS)
-        except TimeoutError:
-            continue
+    await run_local_bridge_index_publisher(broadcaster, stop)
 
 
 def quote_from_local_bridge() -> dict[str, Any] | None:

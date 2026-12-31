@@ -248,11 +248,11 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("TICKCHART_REST_URL", "tickchart_rest_url"),
     )
     tickchart_trades_ws: str = Field(
-        default="wss://api.sahmk.sa/ws/v1/market/trades/",
+        default="",
         validation_alias=AliasChoices("TICKCHART_TRADES_WS", "tickchart_trades_ws"),
     )
     tickchart_depth_ws: str = Field(
-        default="wss://api.sahmk.sa/ws/v1/market/depth/",
+        default="",
         validation_alias=AliasChoices("TICKCHART_DEPTH_WS", "tickchart_depth_ws"),
     )
     tickchart_symbols: list[str] = Field(

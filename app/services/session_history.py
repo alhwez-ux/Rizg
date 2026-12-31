@@ -451,33 +451,6 @@ def overlay_session_closes(
     return rows
 
 
-def fetch_symbol_ohlc(symbol: str, *, timeout: float = 8.0) -> list[dict[str, Any]]:
-    """One symbol's daily open/high/low/close. Never used for a market-wide sweep."""
-
-    ticker = str(symbol or "").strip().upper().split(".", 1)[0]
-    if not is_tasi_main_symbol(ticker):
-        return []
-    try:
-        with _http_client(timeout) as http:
-            response = http.get(
-                YAHOO_CHART.format(symbol=ticker),
-                params={"range": "6mo", "interval": "1d"},
-            )
-            response.raise_for_status()
-            body = response.json()
-    except (httpx.HTTPError, ValueError):
-        logger.warning("ichimoku history fetch failed for %s", ticker)
-        return []
-    chart = body.get("chart") if isinstance(body, dict) else None
-    result = chart.get("result") if isinstance(chart, dict) else None
-    if not isinstance(result, list) or not result or not isinstance(result[0], dict):
-        return []
-    item = dict(result[0])
-    meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
-    item["symbol"] = str(meta.get("symbol") or f"{ticker}.SR")
-    return parse_chart_ohlc({"spark": {"result": [item]}})
-
-
 def parse_chart_ohlc(payload: dict[str, Any], *, limit: int = 120) -> list[dict[str, Any]]:
     """Dated OHLC bars from one chart payload. Bars without a high or low are omitted."""
 

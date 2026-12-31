@@ -120,8 +120,10 @@ class SahmDataProvider:
         api_key: str | None = None,
         rest_url: str | None = None,
         quota: SahmQuota | None = None,
+        manual: bool = False,
     ) -> None:
         self._settings = settings or get_settings()
+        self._manual = bool(manual)
         self.api_key = resolve_sahm_api_key(self._settings, explicit=api_key)
         configured = (
             rest_url
@@ -502,6 +504,12 @@ class SahmDataProvider:
         return bases or [_DEFAULT_REST_URL]
 
     async def _get(self, path: str, params: Mapping[str, Any]) -> dict[str, Any]:
+        if not self._manual:
+            raise SahmApiError(
+                "Sahmk REST automatic fetch is off",
+                status_code=503,
+                error_code="sahm_auto_off",
+            )
         if not self._api_key:
             raise SahmApiError(
                 "SAHM_API_KEY is missing; cannot fetch live Sahm data",

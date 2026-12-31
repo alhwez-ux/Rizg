@@ -6,23 +6,25 @@ the live index quote, correction states, or the 4-billion liquidity rule.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
-
-import httpx
 
 from app.services.tasi_clock import TASI_TZ
 
 logger = logging.getLogger(__name__)
 
-YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETASI.SR"
-_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 _CACHE_SECONDS = 6 * 60 * 60
 _MIN_POINTS = 12
 _DECADE_YEARS = 9.0
+_DATA_ROOTS = (
+    Path(__file__).resolve().parents[2] / "data",
+    Path("data"),
+)
 
 _bars_cache: tuple[float, list[dict[str, Any]]] | None = None
 
@@ -112,15 +114,15 @@ def build_tasi_forecast(*, fetcher: Any = None, live_value: float | None = None)
     quote = live_value
     if quote is None:
         try:
-            from app.services.tasi_index import current_tasi_index
+            from app.services.tasi_index import current_tasi_index, quote_from_local_bridge
 
-            current = current_tasi_index() or {}
+            current = current_tasi_index() or quote_from_local_bridge() or {}
             quote = _positive(current.get("value"))
         except Exception:
             quote = None
-    if not bars:
-        return _fallback(0)
-    return forecast_index(bars, live_value=quote)
+    if not bars or _positive(quote) is None:
+        return _fallback(len(_points(bars)))
+    return forecast_index(bars, live_value=_positive(quote))
 
 
 def cached_monthly_bars(*, fetcher: Any = None) -> list[dict[str, Any]]:
@@ -128,7 +130,7 @@ def cached_monthly_bars(*, fetcher: Any = None) -> list[dict[str, Any]]:
     now = time.monotonic()
     if fetcher is None and _bars_cache and now - _bars_cache[0] < _CACHE_SECONDS:
         return list(_bars_cache[1])
-    load = fetcher or _download_monthly_bars
+    load = fetcher or _local_monthly_bars
     try:
         bars = list(load() or [])
     except Exception:
@@ -169,10 +171,50 @@ def parse_monthly_chart(payload: Any) -> list[dict[str, Any]]:
 
 
 def _download_monthly_bars() -> list[dict[str, Any]]:
-    with httpx.Client(timeout=httpx.Timeout(8.0, connect=3.0), headers={"User-Agent": _UA}) as http:
-        response = http.get(YAHOO_CHART, params={"interval": "1mo", "range": "10y"})
-        response.raise_for_status()
-        return parse_monthly_chart(response.json())
+    """Yahoo monthly download stays off. TickChart daily closes are folded locally."""
+
+    return _local_monthly_bars()
+
+
+def _local_monthly_bars() -> list[dict[str, Any]]:
+    folded: dict[str, dict[str, Any]] = {}
+    for bar in _local_tasi_daily_bars():
+        day = str(bar.get("date") or "")[:10]
+        close = _positive(bar.get("close"))
+        if len(day) < 10 or close is None:
+            continue
+        month = f"{day[:7]}-01"
+        volume = _num(bar.get("volume"))
+        folded[month] = {
+            "date": month,
+            "close": close,
+            "volume": None if volume is None or volume < 0 else volume,
+        }
+    rows = list(folded.values())
+    rows.sort(key=lambda row: row["date"])
+    return rows
+
+
+def _local_tasi_daily_bars() -> list[dict[str, Any]]:
+    for root in _DATA_ROOTS:
+        cache_path = root / "ohlc_cache" / "TASI.json"
+        try:
+            payload = json.loads(cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = None
+        rows = payload.get("bars") if isinstance(payload, dict) else None
+        if isinstance(rows, list) and rows:
+            return [dict(row) for row in rows if isinstance(row, dict)]
+        daily_path = root / "tickchart_daily.json"
+        try:
+            daily = json.loads(daily_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        book = daily.get("bars") if isinstance(daily, dict) else None
+        rows = book.get("TASI") if isinstance(book, dict) else None
+        if isinstance(rows, list) and rows:
+            return [dict(row) for row in rows if isinstance(row, dict)]
+    return []
 
 
 def _fallback(points: int) -> dict[str, Any]:

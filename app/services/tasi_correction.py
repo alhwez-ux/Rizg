@@ -8,16 +8,21 @@ A confirmed correction needs price weakness plus a second down close or leader o
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
-import httpx
-
-from app.services.tasi_index import current_tasi_index
+from app.services.tasi_index import current_tasi_index, quote_from_local_bridge
 
 logger = logging.getLogger(__name__)
+
+_DATA_ROOTS = (
+    Path(__file__).resolve().parents[2] / "data",
+    Path("data"),
+)
 
 STATE_SAFE = "safe"
 STATE_APPROACH = "approach"
@@ -61,8 +66,6 @@ REASON_DOWN = "السعر تحت المحور مع ضغط بيعي"
 REASON_RANGE = "السعر داخل نطاق بلا اختراق"
 
 LEADERS = ("2222", "1120", "1180", "7010", "2010", "1150")
-YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETASI.SR"
-_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 _TOUCH = 0.015
 _SURGE = 1.5
 _STRONG = 0.004
@@ -534,7 +537,7 @@ def cached_tasi_bars(*, fetcher: Any = None) -> list[tuple[str, float, float]]:
     now = time.monotonic()
     if fetcher is None and _bars_cache and now - _bars_cache[0] < _CACHE_SECONDS:
         return list(_bars_cache[1])
-    load = fetcher or _download_tasi_bars
+    load = fetcher or _local_tasi_bars
     try:
         bars = list(load() or [])
     except Exception:
@@ -546,10 +549,44 @@ def cached_tasi_bars(*, fetcher: Any = None) -> list[tuple[str, float, float]]:
 
 
 def _download_tasi_bars() -> list[tuple[str, float, float]]:
-    with httpx.Client(timeout=httpx.Timeout(8.0, connect=3.0), headers={"User-Agent": _UA}) as http:
-        response = http.get(YAHOO_CHART, params={"interval": "1h", "range": "1y"})
-        response.raise_for_status()
-        return parse_tasi_chart(response.json())
+    """Yahoo hourly download stays off. Correction reads TickChart daily TASI bars."""
+
+    return _local_tasi_bars()
+
+
+def _local_tasi_bars() -> list[tuple[str, float, float]]:
+    rows: list[tuple[str, float, float]] = []
+    for bar in _local_tasi_daily_bars():
+        day = str(bar.get("date") or "")[:10]
+        close = _positive(bar.get("close"))
+        volume = _positive(bar.get("volume"))
+        if len(day) < 10 or close is None or volume is None:
+            continue
+        rows.append((day, close, volume))
+    rows.sort(key=lambda row: row[0])
+    return rows
+
+
+def _local_tasi_daily_bars() -> list[dict[str, Any]]:
+    for root in _DATA_ROOTS:
+        cache_path = root / "ohlc_cache" / "TASI.json"
+        try:
+            payload = json.loads(cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = None
+        bars = payload.get("bars") if isinstance(payload, dict) else None
+        if isinstance(bars, list) and bars:
+            return [dict(row) for row in bars if isinstance(row, dict)]
+        daily_path = root / "tickchart_daily.json"
+        try:
+            daily = json.loads(daily_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        book = daily.get("bars") if isinstance(daily, dict) else None
+        bars = book.get("TASI") if isinstance(book, dict) else None
+        if isinstance(bars, list) and bars:
+            return [dict(row) for row in bars if isinstance(row, dict)]
+    return []
 
 
 def _leader_rows(feed: Any) -> list[dict[str, Any]]:
@@ -809,11 +846,11 @@ def build_tasi_correction(
         )
     closes = [close for _day, close, _volume in series]
     support, resistance = index_band(closes)
-    quote = current_tasi_index()
+    quote = current_tasi_index() or quote_from_local_bridge()
     session_change = _num(quote.get("change_percent")) if isinstance(quote, dict) else None
     if live_price is None or live_price <= 0:
         live_price = _positive(quote.get("value")) if isinstance(quote, dict) else None
-    price = live_price if live_price is not None else closes[-1]
+    price = live_price if live_price is not None and live_price > 0 else None
     global _index_hold
     slot = hold if hold is not None else None
     current = slot[0] if slot is not None else _index_hold
@@ -829,7 +866,11 @@ def build_tasi_correction(
         slot[0] = updated
     else:
         _index_hold = updated
-    return _with_strong_levels({"success": True, **updated.published}, closes, price)
+    payload = _with_strong_levels({"success": True, **updated.published}, closes, price)
+    if price is None:
+        payload["value"] = None
+        payload["change_percent"] = None
+    return payload
 
 
 def _with_strong_levels(payload: dict[str, Any], closes: list[float], live: float | None) -> dict[str, Any]:

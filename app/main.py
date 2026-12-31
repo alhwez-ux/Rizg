@@ -163,15 +163,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     tasi_scheduler.bind_loop(asyncio.get_running_loop())
     tasi_scheduler.start()
-    from app.services.tasi_index import run_tasi_index_publisher
+    from app.services.tasi_index import run_local_bridge_index_publisher
 
     index_stop = asyncio.Event()
-    if settings.local_bridge_mode:
-        from app.services.tasi_index import run_local_bridge_index_publisher
-
-        index_task = asyncio.create_task(run_local_bridge_index_publisher(broadcaster, index_stop), name="tasi-index")
-    else:
-        index_task = asyncio.create_task(run_tasi_index_publisher(broadcaster, index_stop), name="tasi-index")
+    index_task = asyncio.create_task(run_local_bridge_index_publisher(broadcaster, index_stop), name="tasi-index")
 
     yield
 
