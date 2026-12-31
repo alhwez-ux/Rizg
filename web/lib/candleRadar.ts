@@ -1,0 +1,447 @@
+import { fetchDailySeries, type OhlcBar } from "@/lib/dailySeries";
+import { displayCompanyTitle } from "@/lib/listedCompanies";
+import { liveStockQuote } from "@/lib/liveFeedQuote";
+import type { LiveStockQuote } from "@/lib/liveFeed";
+import {
+  canonicalCloseFields,
+  type CanonicalQuote,
+  type QuoteSessionStore,
+} from "@/lib/quoteSession";
+import { isBlockedSymbol, isDebtInstrument, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
+import { isPostCloseSession } from "@/lib/tasiClock";
+import { moneyRound } from "@/lib/tradeTargets";
+
+export const CANDLE_STATUSES = [
+  "ابتلاع بيعي",
+  "ابتلاع شرائي",
+  "اختراق شرائي",
+  "اختراق بيعي",
+  "انعكاس",
+  "هبوط",
+  "ترقب",
+] as const;
+
+export type CandleStatus = (typeof CANDLE_STATUSES)[number];
+
+export const CANDLE_GUIDANCE = ["شراء", "بيع", "مراقبة"] as const;
+export type CandleGuidance = (typeof CANDLE_GUIDANCE)[number];
+
+export const CANDLE_UNSYNCED = "غير متزامن";
+export const CANDLE_BAND = "خارج نطاق ±10%";
+
+const BREAKOUT_LOOKBACK = 20;
+const VOLUME_LOOKBACK = 20;
+const RVOL_CONFIRM = 1.2;
+const MIN_BARS = 3;
+const REWARD_R = 2;
+
+export interface CandleBar {
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number | null;
+}
+
+export interface CandleRadarRow {
+  symbol: string;
+  name: string;
+  closePrice: number | null;
+  status: CandleStatus;
+  guidance: CandleGuidance;
+  price: number | null;
+  target: number | null;
+  stop: number | null;
+  rr: number | null;
+  volumeTag: string;
+  unsynced: boolean;
+  outOfBand: boolean;
+  actionable: boolean;
+  gate: string | null;
+  invalidation: string;
+}
+
+export const CANDLE_PATTERN_COPY: Record<
+  CandleStatus,
+  { title: string; summary: string; invalidation: string }
+> = {
+  "ابتلاع بيعي": {
+    title: "ابتلاع بيعي",
+    summary: "شمعة هابطة تبتلع جسم الشمعة الصاعدة السابقة بالكامل.",
+    invalidation: "يُلغى النموذج بإغلاق فوق قمة شمعة الابتلاع.",
+  },
+  "ابتلاع شرائي": {
+    title: "ابتلاع شرائي",
+    summary: "شمعة صاعدة تبتلع جسم الشمعة الهابطة السابقة بالكامل.",
+    invalidation: "يُلغى النموذج بإغلاق دون قاع شمعة الابتلاع.",
+  },
+  "اختراق شرائي": {
+    title: "اختراق شرائي",
+    summary: "إغلاق صاعد فوق أعلى قمة في آخر 20 جلسة.",
+    invalidation: "يُلغى النموذج بإغلاق دون مستوى الاختراق.",
+  },
+  "اختراق بيعي": {
+    title: "اختراق بيعي",
+    summary: "إغلاق هابط دون أدنى قاع في آخر 20 جلسة.",
+    invalidation: "يُلغى النموذج بإغلاق فوق مستوى الاختراق.",
+  },
+  انعكاس: {
+    title: "انعكاس",
+    summary: "ذيل رفض واضح بعد اتجاه قصير: مطرقة بعد هبوط أو نجمة بعد صعود.",
+    invalidation: "يُلغى النموذج بكسر ذيل شمعة الانعكاس عكس الاتجاه.",
+  },
+  هبوط: {
+    title: "هبوط",
+    summary: "إغلاق هابط دون الافتتاح ودون إغلاق الجلسة السابقة.",
+    invalidation: "يُلغى النموذج بإغلاق فوق قمة شمعة الهبوط.",
+  },
+  ترقب: {
+    title: "ترقب",
+    summary: "لا يوجد نموذج شمعة حاسم على آخر الجلسات.",
+    invalidation: "لا يُعتمد شراء أو بيع قبل اكتمال شمعة واضحة.",
+  },
+};
+
+function bodyTop(bar: CandleBar): number {
+  return Math.max(bar.open, bar.close);
+}
+
+function bodyBottom(bar: CandleBar): number {
+  return Math.min(bar.open, bar.close);
+}
+
+function bodySize(bar: CandleBar): number {
+  return Math.abs(bar.close - bar.open);
+}
+
+function bullish(bar: CandleBar): boolean {
+  return bar.close > bar.open;
+}
+
+function bearish(bar: CandleBar): boolean {
+  return bar.close < bar.open;
+}
+
+function asCandle(bar: OhlcBar): CandleBar {
+  return bar;
+}
+
+export function bullishEngulfing(previous: CandleBar, candle: CandleBar): boolean {
+  if (!bearish(previous) || !bullish(candle)) return false;
+  return candle.open <= previous.close && candle.close >= previous.open && bodySize(candle) > bodySize(previous);
+}
+
+export function bearishEngulfing(previous: CandleBar, candle: CandleBar): boolean {
+  if (!bullish(previous) || !bearish(candle)) return false;
+  return candle.open >= previous.close && candle.close <= previous.open && bodySize(candle) > bodySize(previous);
+}
+
+function priorExtreme(bars: CandleBar[], pick: "high" | "low"): number | null {
+  const window = bars.slice(-(BREAKOUT_LOOKBACK + 1), -1);
+  if (window.length < 5) return null;
+  return pick === "high" ? Math.max(...window.map((bar) => bar.high)) : Math.min(...window.map((bar) => bar.low));
+}
+
+export function bullishBreakout(bars: CandleBar[]): boolean {
+  const candle = bars.at(-1);
+  const level = priorExtreme(bars, "high");
+  if (!candle || level == null) return false;
+  return bullish(candle) && candle.close > level;
+}
+
+export function bearishBreakout(bars: CandleBar[]): boolean {
+  const candle = bars.at(-1);
+  const level = priorExtreme(bars, "low");
+  if (!candle || level == null) return false;
+  return bearish(candle) && candle.close < level;
+}
+
+function decliningInto(bars: CandleBar[]): boolean {
+  if (bars.length < 3) return false;
+  return bars[bars.length - 2].close < bars[bars.length - 3].close;
+}
+
+function risingInto(bars: CandleBar[]): boolean {
+  if (bars.length < 3) return false;
+  return bars[bars.length - 2].close > bars[bars.length - 3].close;
+}
+
+export function reversalCandle(bars: CandleBar[]): boolean {
+  const candle = bars.at(-1);
+  if (!candle) return false;
+  const body = Math.max(bodySize(candle), candle.close * 0.001);
+  const upper = candle.high - bodyTop(candle);
+  const lower = bodyBottom(candle) - candle.low;
+  const hammer = lower >= body * 2 && upper <= body && candle.close >= (candle.high + candle.low) / 2 && decliningInto(bars);
+  const star = upper >= body * 2 && lower <= body && candle.close <= (candle.high + candle.low) / 2 && risingInto(bars);
+  return hammer || star;
+}
+
+export function declineCandle(bars: CandleBar[]): boolean {
+  const candle = bars.at(-1);
+  const previous = bars.at(-2);
+  if (!candle || !previous) return false;
+  return bearish(candle) && candle.close < previous.close;
+}
+
+export function classifyCandle(bars: CandleBar[]): CandleStatus {
+  if (bars.length < 2) return "ترقب";
+  const candle = bars[bars.length - 1];
+  const previous = bars[bars.length - 2];
+  if (bearishEngulfing(previous, candle)) return "ابتلاع بيعي";
+  if (bullishEngulfing(previous, candle)) return "ابتلاع شرائي";
+  if (bullishBreakout(bars)) return "اختراق شرائي";
+  if (bearishBreakout(bars)) return "اختراق بيعي";
+  if (reversalCandle(bars)) return "انعكاس";
+  if (declineCandle(bars)) return "هبوط";
+  return "ترقب";
+}
+
+function averageVolume(bars: CandleBar[]): number | null {
+  const volumes = bars
+    .slice(-(VOLUME_LOOKBACK + 1), -1)
+    .map((bar) => bar.volume)
+    .filter((value): value is number => value != null && value > 0);
+  if (volumes.length < 5) return null;
+  return volumes.reduce((sum, value) => sum + value, 0) / volumes.length;
+}
+
+export function volumeConfluenceTag(input: {
+  bars: CandleBar[];
+  status: CandleStatus;
+  changePct: number | null;
+  liveVolume: number | null;
+}): string {
+  const candle = input.bars.at(-1);
+  const volume = input.liveVolume ?? candle?.volume ?? null;
+  const average = averageVolume(input.bars);
+  const rvol = volume != null && average != null && average > 0 ? volume / average : null;
+  const volumePart = rvol == null ? "حجم غير متوفر" : rvol >= RVOL_CONFIRM ? "حجم مؤكد" : "حجم ضعيف";
+  const bullishSetup = input.status === "ابتلاع شرائي" || input.status === "اختراق شرائي";
+  const bearishSetup = input.status === "ابتلاع بيعي" || input.status === "اختراق بيعي" || input.status === "هبوط";
+  const priceUp = (input.changePct != null && input.changePct > 0) || (candle != null && bullish(candle));
+  const priceDown = (input.changePct != null && input.changePct < 0) || (candle != null && bearish(candle));
+  const aligned = (bullishSetup && priceUp) || (bearishSetup && priceDown) || (!bullishSetup && !bearishSetup && rvol != null && rvol >= RVOL_CONFIRM);
+  return `${volumePart} · ${aligned ? "توافق" : "بدون توافق"}`;
+}
+
+function bandCap(price: number, prevClose: number | null, side: "up" | "down"): number | null {
+  if (prevClose == null || !(prevClose > 0)) return null;
+  return moneyRound(prevClose * (side === "up" ? 1.1 : 0.9), side === "up" ? "down" : "up");
+}
+
+function levelsFor(
+  status: CandleStatus,
+  bars: CandleBar[],
+  price: number,
+  prevClose: number | null,
+): { target: number | null; stop: number | null; rr: number | null; bias: "buy" | "sell" | "watch" } {
+  const candle = bars.at(-1);
+  const previous = bars.at(-2);
+  if (!candle || !(price > 0)) return { target: null, stop: null, rr: null, bias: "watch" };
+
+  if (status === "ابتلاع شرائي" || status === "اختراق شرائي" || (status === "انعكاس" && decliningInto(bars))) {
+    const rawStop = status === "اختراق شرائي" ? Math.min(candle.low, previous?.low ?? candle.low) : candle.low;
+    const stop = moneyRound(rawStop, "down");
+    if (!(stop < price)) return { target: null, stop: null, rr: null, bias: "watch" };
+    let target = moneyRound(price + REWARD_R * (price - stop), "down");
+    const cap = bandCap(price, prevClose, "up");
+    if (cap != null) target = Math.min(target, cap);
+    if (!(target > price)) return { target: null, stop: null, rr: null, bias: "watch" };
+    const rr = (target - price) / (price - stop);
+    return { target, stop, rr, bias: status === "انعكاس" ? "watch" : "buy" };
+  }
+
+  if (status === "ابتلاع بيعي" || status === "اختراق بيعي" || status === "هبوط" || (status === "انعكاس" && risingInto(bars))) {
+    const rawStop = status === "اختراق بيعي" ? Math.max(candle.high, previous?.high ?? candle.high) : candle.high;
+    const stop = moneyRound(rawStop, "up");
+    if (!(stop > price)) return { target: null, stop: null, rr: null, bias: "watch" };
+    let target = moneyRound(price - REWARD_R * (stop - price), "up");
+    const cap = bandCap(price, prevClose, "down");
+    if (cap != null) target = Math.max(target, cap);
+    if (!(target < price) || !(target > 0)) return { target: null, stop: null, rr: null, bias: "watch" };
+    const rr = (price - target) / (stop - price);
+    const bias = status === "انعكاس" ? "watch" : "sell";
+    return { target, stop, rr, bias };
+  }
+
+  return { target: null, stop: null, rr: null, bias: "watch" };
+}
+
+export function overlayLiveBar(
+  bars: OhlcBar[],
+  quote: CanonicalQuote,
+  sessionDate: string,
+  liveVolume: number | null,
+): CandleBar[] {
+  const history = bars.map(asCandle);
+  const open = quote.open != null && quote.open > 0 ? quote.open : quote.price;
+  const high = quote.high != null && quote.high > 0 ? Math.max(quote.high, quote.price, open) : Math.max(quote.price, open);
+  const low = quote.low != null && quote.low > 0 ? Math.min(quote.low, quote.price, open) : Math.min(quote.price, open);
+  const live: CandleBar = {
+    date: sessionDate || quote.sessionDate,
+    open,
+    high,
+    low,
+    close: quote.price,
+    volume: liveVolume,
+  };
+  const last = history.at(-1);
+  if (last && last.date === live.date) {
+    history[history.length - 1] = {
+      ...last,
+      open: live.open || last.open,
+      high: Math.max(last.high, live.high),
+      low: Math.min(last.low, live.low),
+      close: live.close,
+      volume: live.volume ?? last.volume,
+    };
+    return history;
+  }
+  if (!live.date) return history;
+  return [...history, live];
+}
+
+function eligibleSymbol(symbol: string, name: string, filter: ShariahFilter): boolean {
+  if (isBlockedSymbol(symbol, null, name) || isDebtInstrument(symbol, name)) return false;
+  return passesShariahFilter(symbol, filter);
+}
+
+export function buildCandleRadarRow(input: {
+  symbol: string;
+  name?: string | null;
+  quote: CanonicalQuote | null;
+  bars: OhlcBar[];
+  liveVolume?: number | null;
+  sessionDate?: string | null;
+  filter: ShariahFilter;
+}): CandleRadarRow | null {
+  const symbol = input.symbol.trim().toUpperCase();
+  const name = displayCompanyTitle(symbol, input.name || "") || input.name || symbol;
+  if (!/^[1-8]\d{3}$/.test(symbol) || !eligibleSymbol(symbol, name, input.filter)) return null;
+
+  const fields = canonicalCloseFields(input.quote);
+  const unsynced = fields.unsynced;
+  const outOfBand = fields.outOfBand;
+  const bars =
+    input.quote && !unsynced
+      ? overlayLiveBar(input.bars, input.quote, input.sessionDate || input.quote.sessionDate, input.liveVolume ?? null)
+      : input.bars.map(asCandle);
+  const status = bars.length >= MIN_BARS ? classifyCandle(bars) : "ترقب";
+  const copy = CANDLE_PATTERN_COPY[status];
+  const lastBarClose = input.bars.at(-1)?.close ?? null;
+  const closePrice = isPostCloseSession()
+    ? fields.price ?? lastBarClose ?? fields.prevClose
+    : fields.prevClose ?? lastBarClose;
+  const price = fields.price;
+  const tag = volumeConfluenceTag({
+    bars,
+    status,
+    changePct: fields.changePct,
+    liveVolume: input.liveVolume ?? null,
+  });
+
+  if (unsynced || price == null) {
+    return {
+      symbol,
+      name,
+      closePrice: closePrice,
+      status,
+      guidance: "مراقبة",
+      price: null,
+      target: null,
+      stop: null,
+      rr: null,
+      volumeTag: tag,
+      unsynced: true,
+      outOfBand: false,
+      actionable: false,
+      gate: CANDLE_UNSYNCED,
+      invalidation: copy.invalidation,
+    };
+  }
+
+  const plan = levelsFor(status, bars, price, fields.prevClose);
+  const blocked = outOfBand;
+  const guidance: CandleGuidance = blocked
+    ? "مراقبة"
+    : plan.bias === "buy"
+      ? "شراء"
+      : plan.bias === "sell"
+        ? "بيع"
+        : "مراقبة";
+  const showLevels = guidance === "شراء" || guidance === "بيع";
+
+  return {
+    symbol,
+    name,
+    closePrice,
+    status,
+    guidance,
+    price,
+    target: showLevels ? plan.target : null,
+    stop: showLevels ? plan.stop : null,
+    rr: showLevels ? plan.rr : null,
+    volumeTag: tag,
+    unsynced: false,
+    outOfBand,
+    actionable: showLevels,
+    gate: blocked ? CANDLE_BAND : null,
+    invalidation: copy.invalidation,
+  };
+}
+
+export function candleRadarCandidates(session: QuoteSessionStore, filter: ShariahFilter): CanonicalQuote[] {
+  const rows: CanonicalQuote[] = [];
+  for (const quote of session.quoteMap.values()) {
+    const name = displayCompanyTitle(quote.symbol) || quote.symbol;
+    if (!eligibleSymbol(quote.symbol, name, filter)) continue;
+    rows.push(quote);
+  }
+  return rows.sort((left, right) => left.symbol.localeCompare(right.symbol, "en"));
+}
+
+export async function loadCandleSeries(symbols: string[]): Promise<Map<string, OhlcBar[]>> {
+  const series = new Map<string, OhlcBar[]>();
+  await Promise.all(
+    symbols.map(async (symbol) => {
+      try {
+        const daily = await fetchDailySeries(symbol);
+        series.set(symbol, daily.bars);
+      } catch {
+        series.set(symbol, []);
+      }
+    }),
+  );
+  return series;
+}
+
+export function buildCandleRadarRows(
+  session: QuoteSessionStore,
+  tapeQuotes: LiveStockQuote[],
+  series: Map<string, OhlcBar[]>,
+  filter: ShariahFilter,
+): CandleRadarRow[] {
+  const rows: CandleRadarRow[] = [];
+  for (const quote of candleRadarCandidates(session, filter)) {
+    const tape = liveStockQuote(tapeQuotes, quote.symbol);
+    const row = buildCandleRadarRow({
+      symbol: quote.symbol,
+      name: tape?.name,
+      quote,
+      bars: series.get(quote.symbol) ?? [],
+      liveVolume: tape?.volume ?? null,
+      sessionDate: session.sessionDate,
+      filter,
+    });
+    if (row) rows.push(row);
+  }
+  const rank: Record<CandleGuidance, number> = { شراء: 0, بيع: 1, مراقبة: 2 };
+  return rows.sort((left, right) => rank[left.guidance] - rank[right.guidance] || left.symbol.localeCompare(right.symbol, "en"));
+}
+
+export function formatRewardRisk(rr: number | null): string {
+  if (rr == null || !Number.isFinite(rr) || rr <= 0) return "—";
+  return `${rr.toFixed(1)}R`;
+}

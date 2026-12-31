@@ -339,6 +339,12 @@ export const ar = {
   tradeBurstBuy: "حصة الشراء",
   tradeBurstClass: "التصنيف",
   tradeBurstNote: "البيان",
+  railCandle: "رادار الشموع",
+  candleRadarTitle: "رادار الشموع",
+  candleRadarHint:
+    "قراءة يومية من شموع تكرتشارت والسعر المعتمد: ابتلاع واختراق وانعكاس وهبوط، مع وقف وهدف ونسبة العائد إلى المخاطرة. غير متزامن يمنع شراء/بيع ويعرض — للمستويات.",
+  candleRadarEmpty: "لا توجد قراءة شموع مؤهلة على الشريط المعتمد الآن.",
+  candleRadarAll: "الكل",
   railReversal: "رادار الانعكاس",
   reversalTitle: "رادار الانعكاس",
   reversalHint:
