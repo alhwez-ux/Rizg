@@ -2244,33 +2244,10 @@ class TickChartFeed:
         return rows
 
     def _ensure_ichimoku_history(self, symbol: str) -> None:
-        """Fetch one symbol's daily OHLC when the card opens. Cached for hours."""
+        """Ichimoku reads cached TickChart daily OHLC only. Yahoo history fetches stay off."""
 
-        ticker = str(symbol or "").strip().upper()
-        if not ticker or self.local_bridge_mode or os.environ.get("RIZG_DISABLE_PUBLIC_QUOTES") == "1":
-            return
-        now = time.monotonic()
-        from app.services.ichimoku import history_has_cloud
-
-        ready = history_has_cloud(self._quotes.close_history(ticker))
-        stamp = self._ichimoku_at.get(ticker)
-        elapsed = None if stamp is None else now - stamp
-        if ready and (elapsed is None or elapsed < 6 * 3600):
-            if stamp is None:
-                self._ichimoku_at[ticker] = now
-            return
-        if elapsed is not None and elapsed < 15 * 60:
-            return
-        self._ichimoku_at[ticker] = now
-        try:
-            from app.services.session_history import fetch_symbol_ohlc
-
-            rows = fetch_symbol_ohlc(ticker)
-        except Exception:
-            logger.warning("ichimoku history failed for %s", ticker, exc_info=True)
-            return
-        if rows:
-            self._quotes.merge_history(rows, keep_today=False)
+        del symbol
+        return
 
     def _ichimoku_fields(self, ticker: str, stored: dict[str, Any]) -> dict[str, Any]:
         from app.services.ichimoku import ichimoku_reading
