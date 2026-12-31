@@ -1062,3 +1062,173 @@ body {
   background: #fef3c7;
   color: #92400e;
 }
+
+/* Investment radar: ink and fills follow the day/night theme. */
+[data-invest-radar] {
+  color: #f4f4f5;
+}
+[data-invest-radar] h2 {
+  color: #fafafa;
+}
+[data-invest-radar] p {
+  color: #a1a1aa;
+}
+[data-invest-table] th,
+[data-invest-table] td {
+  border-color: #52525b;
+  color: #f4f4f5;
+}
+[data-invest-table] th {
+  color: #d4d4d8;
+  background: rgb(24 24 27 / 0.72);
+}
+.invest-radar-row {
+  background: rgb(9 9 11 / 0.4);
+}
+.invest-radar-name {
+  color: #fafafa;
+}
+[data-invest-search],
+[data-invest-input],
+[data-invest-select] {
+  border-color: #3f3f46;
+  background: #18181b;
+  color: #f4f4f5;
+}
+[data-invest-search]::placeholder,
+[data-invest-input]::placeholder {
+  color: #a1a1aa;
+}
+[data-invest-filter] {
+  border-color: #3f3f46;
+  background: #18181b;
+  color: #e4e4e7;
+}
+[data-invest-filter][aria-pressed="true"] {
+  border-color: #6ee7b7;
+  background: #047857;
+  color: #ffffff;
+}
+.invest-status-chip {
+  border-color: rgb(52 211 153 / 0.55);
+  background: rgb(16 185 129 / 0.16);
+  color: #d1fae5;
+}
+.invest-guidance-buy,
+.invest-guidance-sell,
+.invest-guidance-watch {
+  display: inline-block;
+  border-width: 1px;
+  border-style: solid;
+}
+.invest-guidance-buy {
+  border-color: rgb(52 211 153 / 0.55);
+  background: rgb(16 185 129 / 0.16);
+  color: #a7f3d0;
+}
+.invest-guidance-sell {
+  border-color: rgb(251 113 133 / 0.55);
+  background: rgb(244 63 94 / 0.16);
+  color: #fecdd3;
+}
+.invest-guidance-watch {
+  border-color: rgb(251 191 36 / 0.5);
+  background: rgb(245 158 11 / 0.14);
+  color: #fde68a;
+}
+.invest-gate,
+.invest-warn,
+.invest-manual {
+  color: #fde68a;
+}
+.invest-modal-backdrop { background: rgb(0 0 0 / 0.6); }
+.invest-modal-panel {
+  border-color: #3f3f46;
+  background: #09090b;
+  color: #f4f4f5;
+}
+.invest-modal-close {
+  border-color: #52525b;
+  color: #e4e4e7;
+}
+
+[data-theme="light"] [data-invest-radar] {
+  color: #0f172a;
+}
+[data-theme="light"] [data-invest-radar] h2 {
+  color: #0f172a;
+}
+[data-theme="light"] [data-invest-radar] p {
+  color: #475569;
+}
+[data-theme="light"] [data-invest-table] th,
+[data-theme="light"] [data-invest-table] td {
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+[data-theme="light"] [data-invest-table] th {
+  color: #1e293b;
+  background: #f1f5f9;
+}
+[data-theme="light"] .invest-radar-row {
+  background: #ffffff;
+}
+[data-theme="light"] .invest-radar-name {
+  color: #0f172a;
+}
+[data-theme="light"] [data-invest-search],
+[data-theme="light"] [data-invest-input],
+[data-theme="light"] [data-invest-select] {
+  border-color: #94a3b8;
+  background: #ffffff;
+  color: #0f172a;
+}
+[data-theme="light"] [data-invest-search]::placeholder,
+[data-theme="light"] [data-invest-input]::placeholder {
+  color: #64748b;
+}
+[data-theme="light"] [data-invest-filter] {
+  border-color: #94a3b8;
+  background: #ffffff;
+  color: #0f172a;
+}
+[data-theme="light"] [data-invest-filter][aria-pressed="true"] {
+  border-color: #047857;
+  background: #047857;
+  color: #ffffff;
+}
+[data-theme="light"] .invest-status-chip {
+  border-color: #047857;
+  background: #d1fae5;
+  color: #065f46;
+}
+[data-theme="light"] .invest-guidance-buy {
+  border-color: #047857;
+  background: #d1fae5;
+  color: #065f46;
+}
+[data-theme="light"] .invest-guidance-sell {
+  border-color: #be123c;
+  background: #ffe4e6;
+  color: #9f1239;
+}
+[data-theme="light"] .invest-guidance-watch {
+  border-color: #b45309;
+  background: #fef3c7;
+  color: #92400e;
+}
+[data-theme="light"] .invest-gate,
+[data-theme="light"] .invest-warn,
+[data-theme="light"] .invest-manual {
+  color: #b45309;
+}
+[data-theme="light"] .invest-modal-backdrop { background: rgb(15 23 42 / 0.45); }
+[data-theme="light"] .invest-modal-panel {
+  border-color: #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+}
+[data-theme="light"] .invest-modal-close {
+  border-color: #94a3b8;
+  color: #0f172a;
+}

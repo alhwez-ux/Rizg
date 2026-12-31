@@ -40,6 +40,7 @@ import { IntradayScalpCard } from "@/components/IntradayScalpCard";
 import { TradeBurstRadarCard } from "@/components/TradeBurstRadarCard";
 import { ReversalRadarCard } from "@/components/ReversalRadarCard";
 import { CandleRadarCard } from "@/components/CandleRadarCard";
+import { InvestmentRadarCard } from "@/components/InvestmentRadarCard";
 import { StructureRadarCard } from "@/components/StructureRadarCard";
 import { FastReboundCard } from "@/components/FastReboundCard";
 import { PullbackDipCard } from "@/components/PullbackDipCard";
@@ -96,6 +97,7 @@ type RailId =
   | "bos"
   | "structure"
   | "candleRadar"
+  | "investmentRadar"
   | "reboundGroup"
   | "expertsGroup"
   | "myToolsGroup"
@@ -148,6 +150,7 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "reboundGroup", icon: "↺" },
   { id: "structure", icon: "◇" },
   { id: "candleRadar", icon: "candles" },
+  { id: "investmentRadar", icon: "▣" },
   { id: "strategy", icon: "◈" },
   { id: "expertsGroup", icon: "👁" },
   { id: "weeklyGift", icon: "🎁" },
@@ -244,6 +247,8 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
       return visible.toolFvg || visible.toolAmd || visible.toolBos;
     case "candleRadar":
       return visible.toolCandle;
+    case "investmentRadar":
+      return visible.toolInvest;
     case "reboundGroup":
       return visible.toolReversal || visible.toolFastRebound || visible.toolCorrection || visible.toolPullback;
     case "expertsGroup":
@@ -330,6 +335,8 @@ function railLabel(id: RailId, recoLabel: string): string {
       return "رادار السيولة والهيكل";
     case "candleRadar":
       return ar.railCandle;
+    case "investmentRadar":
+      return ar.railInvest;
     case "reboundGroup":
     case "expertsGroup":
     case "myToolsGroup":
@@ -387,6 +394,7 @@ function parseFocus(tab: string | null, section: string | null): Focus {
   if (section === "bos") return "bos";
   if (section === "structure") return "structure";
   if (section === "candleRadar" || section === "candles") return "candleRadar";
+  if (section === "investmentRadar" || section === "invest") return "investmentRadar";
   if (section === "reboundGroup") return "reboundGroup";
   if (section === "fastRebound" || section === "rebound") return "fastRebound";
   if (section === "pullback" || section === "dip") return "pullback";
@@ -1240,6 +1248,11 @@ function DashboardShell() {
         {!watchOpen && focus === "candleRadar" && visible.toolCandle ? (
           <PanelBoundary>
             <CandleRadarCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
+          </PanelBoundary>
+        ) : null}
+        {!watchOpen && focus === "investmentRadar" && visible.toolInvest ? (
+          <PanelBoundary>
+            <InvestmentRadarCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
         ) : null}
         {!watchOpen && (focus === "fastRebound" || focus === "reboundGroup") && visible.toolFastRebound ? (
