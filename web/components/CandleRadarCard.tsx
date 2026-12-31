@@ -19,6 +19,7 @@ import {
   type CandleRadarRow,
   type CandleStatus,
 } from "@/lib/candleRadar";
+import { LISTED_COMPANIES, normalizeCompanyQuery } from "@/lib/listedCompanies";
 import { formatPrice } from "@/lib/liquidity";
 import { canonicalCloseFields, quoteLinkAttrs } from "@/lib/quoteSession";
 import { type ShariahFilter } from "@/lib/shariah";
@@ -49,6 +50,15 @@ function dash(value: number | null, gated: boolean): string {
   return formatPrice(value);
 }
 
+const ENGLISH_NAMES = new Map(LISTED_COMPANIES.map((item) => [item.symbol, item.nameEn || ""]));
+
+function candleRowMatches(row: CandleRadarRow, query: string): boolean {
+  const needle = normalizeCompanyQuery(query);
+  if (!needle) return true;
+  const haystack = normalizeCompanyQuery(`${row.symbol}${row.name}${ENGLISH_NAMES.get(row.symbol) || ""}`);
+  return haystack.includes(needle) || row.symbol.includes(needle);
+}
+
 export function CandleRadarCard({
   shariahFilter = "all",
   enabled = true,
@@ -60,19 +70,21 @@ export function CandleRadarCard({
 }) {
   const { rows, loading, error } = useCandleRadar(enabled, shariahFilter);
   const [statusFilter, setStatusFilter] = useState<CandleStatus | "all">("all");
+  const [query, setQuery] = useState("");
   const [openStatus, setOpenStatus] = useState<CandleStatus | null>(null);
   useNavView("candleStatusFilter", statusFilter, (value) => {
     if (value === "all" || (CANDLE_STATUSES as readonly string[]).includes(value)) {
       setStatusFilter(value as CandleStatus | "all");
     }
   });
+  useNavView("candleSearch", query, setQuery);
   useTapeLastPrices(useMemo(() => rows.map((row) => row.symbol), [rows]));
   const quoteSession = useQuoteSession();
   const quotesPending = rows.some((row) => canonicalCloseFields(quoteSession.quoteMap.get(row.symbol)).unsynced);
-  const visible = useMemo(
-    () => (statusFilter === "all" ? rows : rows.filter((row) => row.status === statusFilter)),
-    [rows, statusFilter],
-  );
+  const visible = useMemo(() => {
+    const scoped = statusFilter === "all" ? rows : rows.filter((row) => row.status === statusFilter);
+    return scoped.filter((row) => candleRowMatches(row, query));
+  }, [query, rows, statusFilter]);
 
   return (
     <section data-candle-radar className="min-w-0 max-w-full overflow-x-hidden rounded-2xl border border-violet-500/20 bg-tape-panel/90 p-4 text-center text-zinc-100 shadow-glow sm:p-6">
@@ -80,6 +92,18 @@ export function CandleRadarCard({
         <h2 className="text-xl font-bold text-zinc-50">{ar.candleRadarTitle}</h2>
         <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{ar.candleRadarHint}</p>
         <QuoteSyncHint pending={quotesPending} />
+      </div>
+      <div className="mb-3 flex w-full justify-center">
+        <input
+          data-candle-search
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          maxLength={80}
+          placeholder={ar.candleRadarSearch}
+          aria-label={ar.candleRadarSearch}
+          autoComplete="off"
+          className="min-h-11 w-full max-w-md rounded-xl border px-3 text-sm outline-none"
+        />
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-center gap-1.5" role="group" aria-label={ar.candleRadarTitle}>
         <FilterChip id="all" label={ar.candleRadarAll} active={statusFilter === "all"} onPick={() => setStatusFilter("all")} />
@@ -98,7 +122,9 @@ export function CandleRadarCard({
       ) : loading && rows.length === 0 ? (
         <DataSkeleton kind="table" rows={4} />
       ) : visible.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">{ar.candleRadarEmpty}</p>
+        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-sm text-zinc-500">
+          {query.trim() ? ar.candleRadarSearchEmpty : ar.candleRadarEmpty}
+        </p>
       ) : (
         <div className="w-full min-w-0 max-w-full overflow-x-auto">
           <table data-candle-table className="w-full min-w-[44rem] table-fixed border-collapse text-center">

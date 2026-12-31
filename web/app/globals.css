@@ -871,6 +871,14 @@ body {
 .candle-radar-name {
   color: #fafafa;
 }
+[data-candle-search] {
+  border-color: #3f3f46;
+  background: #18181b;
+  color: #f4f4f5;
+}
+[data-candle-search]::placeholder {
+  color: #a1a1aa;
+}
 [data-candle-filter] {
   border-color: #3f3f46;
   background: #18181b;
@@ -935,6 +943,14 @@ body {
 }
 [data-theme="light"] .candle-radar-name {
   color: #0f172a;
+}
+[data-theme="light"] [data-candle-search] {
+  border-color: #94a3b8;
+  background: #ffffff;
+  color: #0f172a;
+}
+[data-theme="light"] [data-candle-search]::placeholder {
+  color: #64748b;
 }
 [data-theme="light"] [data-candle-filter] {
   border-color: #94a3b8;
