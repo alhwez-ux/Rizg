@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { useIntradayScalp } from "@/hooks/useIntradayScalp";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
@@ -393,6 +394,7 @@ export function SmartAdvisorCard({
                     <div className="min-w-0">
                       <p className="break-words text-base font-bold text-zinc-50">
                         {title || position.symbol}
+                        <PureCrescent symbol={position.symbol} />
                         <LossFlag symbol={position.symbol} />
                       </p>
                       <p className="mt-1 font-mono text-xs text-zinc-400" dir="ltr">

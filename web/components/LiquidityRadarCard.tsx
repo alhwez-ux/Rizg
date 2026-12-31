@@ -19,6 +19,7 @@ import { clearRadarShownPrice, publishRadarShownPrice } from "@/hooks/useTapeLas
 import { canonicalScreenQuote } from "@/lib/canonicalScreenQuote";
 import { liveStockQuote } from "@/lib/liveFeedQuote";
 import { quoteDisplayReady, quoteMapBridge, watchQuoteSymbols } from "@/lib/quoteSession";
+import { PureCrescent } from "@/components/PureCrescent";
 import { useSymbolRegime } from "@/hooks/useSymbolRegime";
 import { type LiveRadarReport, type LiveRadarSignal } from "@/lib/liveRadar";
 import { useConfirmedReading } from "@/lib/readingHold";
@@ -282,7 +283,12 @@ export function LiquidityRadarCard({
       ) : null}
       <header className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 ${onRemove ? "pe-16" : ""}`}>
         <h3 className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-lg font-semibold text-zinc-50">
-          {title ? <span className="whitespace-nowrap">{title}</span> : null}
+          {title ? (
+            <span className="inline-flex items-center whitespace-nowrap">
+              {title}
+              <PureCrescent symbol={symbol} />
+            </span>
+          ) : null}
           <span className="whitespace-nowrap font-mono text-sm text-zinc-400" dir="ltr">
             {symbol}
           </span>

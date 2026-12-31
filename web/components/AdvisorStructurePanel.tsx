@@ -7,6 +7,7 @@ import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
 import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
 import { useTasiIndex } from "@/hooks/useTasiIndex";
 import { canonicalCloseFields } from "@/lib/quoteSession";
+import { PureCrescent } from "@/components/PureCrescent";
 import { ar } from "@/lib/ar";
 import { isAudioUnlocked, playSoftCue, unlockAudio } from "@/lib/audio";
 import { listedNameFor, resolveListedLookup, searchListedCompanies, type ListedCompany } from "@/lib/listedCompanies";
@@ -191,6 +192,7 @@ export function AdvisorStructurePanel({ shariahFilter, muted }: { shariahFilter:
                       </span>
                       {" — "}
                       {item.name}
+                      <PureCrescent symbol={item.symbol} />
                     </span>
                   </button>
                 </li>

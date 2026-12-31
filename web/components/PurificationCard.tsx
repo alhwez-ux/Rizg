@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 
+import { PureCrescent } from "@/components/PureCrescent";
 import { ar } from "@/lib/ar";
 import { shortCompanyName } from "@/lib/shortCompanyName";
 import type { ListedCompany } from "@/lib/listedCompanies";
@@ -85,7 +86,7 @@ export function PurificationCard({ shariahFilter }: { shariahFilter: ShariahFilt
   };
 
   return (
-    <section className="mx-auto w-full min-w-0 max-w-3xl overflow-hidden rounded-2xl border border-cyan-500/25 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
+    <section data-purify-card className="mx-auto w-full min-w-0 max-w-3xl overflow-x-hidden rounded-2xl border border-cyan-500/25 bg-tape-panel/90 p-5 text-center text-zinc-100 shadow-glow sm:p-6">
       <div className="mb-5 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{ar.purifyTitle}</h2>
         <p className="mt-1 text-xs leading-6 text-zinc-400">{ar.purifyHint}</p>
@@ -120,7 +121,10 @@ export function PurificationCard({ shariahFilter }: { shariahFilter: ShariahFilt
                     onClick={() => choose(item)}
                     className="flex w-full items-center justify-between gap-3 px-3 py-2 text-sm text-zinc-200 hover:bg-cyan-500/15"
                   >
-                    <span className="min-w-0 truncate">{shortCompanyName(item.name)}</span>
+                    <span className="inline-flex min-w-0 items-center truncate">
+                      {shortCompanyName(item.name)}
+                      <PureCrescent symbol={item.symbol} />
+                    </span>
                     <span className="shrink-0 font-mono text-xs text-zinc-500" dir="ltr">
                       {item.symbol}
                     </span>
@@ -219,7 +223,12 @@ export function PurificationCard({ shariahFilter }: { shariahFilter: ShariahFilt
           <Line label={ar.purifyShareDue} value={shareDue} />
         </div>
         {result.total == null && shareDue == null ? <p className="mt-2 text-xs text-zinc-400">{ar.purifyEmpty}</p> : null}
-        {picked ? <p className="mt-2 text-xs text-zinc-400">{shortCompanyName(picked.name)}</p> : null}
+        {picked ? (
+          <p className="mt-2 inline-flex items-center text-xs text-zinc-400">
+            {shortCompanyName(picked.name)}
+            <PureCrescent symbol={picked.symbol} />
+          </p>
+        ) : null}
       </div>
 
       <button

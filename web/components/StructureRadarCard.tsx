@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useFvgRadar } from "@/hooks/useFvgRadar";
@@ -491,6 +492,7 @@ export function StructureRadarCard({
                     />
                     <span className="inline-flex items-center text-zinc-100">
                       {shortCompanyName(row.name)}
+                      <PureCrescent symbol={row.symbol} />
                       <LossFlag symbol={row.symbol} />
                     </span>
                     <span className="font-mono tabular-nums text-zinc-400">{row.symbol}</span>

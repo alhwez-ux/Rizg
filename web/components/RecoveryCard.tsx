@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { PureCrescent } from "@/components/PureCrescent";
 import { useAmdRadar } from "@/hooks/useAmdRadar";
 import { useBosQuality } from "@/hooks/useBosQuality";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
@@ -126,7 +127,10 @@ function AlternativeCard({
         className="w-full min-w-0 text-center"
       >
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <span className="break-words font-bold text-zinc-50">{row.name}</span>
+        <span className="inline-flex items-center break-words font-bold text-zinc-50">
+          {row.name}
+          <PureCrescent symbol={row.symbol} />
+        </span>
         <span className="font-mono text-xs text-zinc-400" dir="ltr">
           {row.symbol}
         </span>
@@ -675,7 +679,10 @@ export function RecoveryCard({
                         }}
                         className="min-h-11 max-w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-xs text-zinc-100"
                       >
-                        <span className="break-words">{company.name}</span>{" "}
+                        <span className="inline-flex items-center break-words">
+                          {company.name}
+                          <PureCrescent symbol={company.symbol} />
+                        </span>{" "}
                         <span className="font-mono text-zinc-400" dir="ltr">
                           {company.symbol}
                         </span>
