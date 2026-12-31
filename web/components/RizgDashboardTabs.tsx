@@ -147,7 +147,7 @@ const RAIL: { id: RailId; icon: string }[] = [
   { id: "momentumGroup", icon: "⚡" },
   { id: "reboundGroup", icon: "↺" },
   { id: "structure", icon: "◇" },
-  { id: "candleRadar", icon: "🕯" },
+  { id: "candleRadar", icon: "candles" },
   { id: "strategy", icon: "◈" },
   { id: "expertsGroup", icon: "👁" },
   { id: "weeklyGift", icon: "🎁" },
@@ -281,6 +281,22 @@ function railShown(id: RailId, visible: VisibilityMap): boolean {
     case "dividends":
       return visible.toolDividends;
   }
+}
+
+function CandleRailIcon({ selected }: { selected: boolean }) {
+  const wick = selected ? "#f8fafc" : "#d4d4d8";
+  const up = selected ? "#bbf7d0" : "#34d399";
+  const down = selected ? "#fecdd3" : "#fb7185";
+  return (
+    <svg data-candle-rail-icon viewBox="0 0 18 16" className="h-3.5 w-[1.125rem] shrink-0" aria-hidden="true">
+      <line x1="3" x2="3" y1="1.5" y2="14.5" stroke={wick} strokeWidth="1.2" />
+      <rect x="1.4" y="5" width="3.2" height="6.2" rx="0.5" fill={down} />
+      <line x1="9" x2="9" y1="1" y2="15" stroke={wick} strokeWidth="1.2" />
+      <rect x="7.4" y="3.2" width="3.2" height="8.2" rx="0.5" fill={up} />
+      <line x1="15" x2="15" y1="2.2" y2="14" stroke={wick} strokeWidth="1.2" />
+      <rect x="13.4" y="6.2" width="3.2" height="5.4" rx="0.5" fill={down} />
+    </svg>
+  );
 }
 
 function railLabel(id: RailId, recoLabel: string): string {
@@ -1000,7 +1016,11 @@ function DashboardShell() {
                     : "border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
                 }`}
               >
-                <span aria-hidden="true" className="shrink-0 text-sm leading-none">{item.icon}</span>
+                {item.id === "candleRadar" ? (
+                  <CandleRailIcon selected={selected} />
+                ) : (
+                  <span aria-hidden="true" className="shrink-0 text-sm leading-none">{item.icon}</span>
+                )}
                 <span className="whitespace-nowrap">{item.label}</span>
                 {item.id === "underWatch" && visibleWatchRows.length ? (
                   <span className={`ms-auto rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${selected ? "bg-white/20 text-white" : "bg-amber-400/20 text-amber-50"}`}>
