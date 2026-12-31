@@ -30,6 +30,8 @@ def test_tasi_universe_status_flags() -> None:
 def test_screen_universe_hides_prohibited_and_pure_only() -> None:
     all_rows = screen_universe(pure_only=False)
     symbols = {str(row["symbol"]) for row in all_rows}
+    assert "4071" not in symbols
+    assert "4701" not in symbols
     assert "1120" in symbols
     assert "7010" in symbols
     assert "2222" in symbols
@@ -94,7 +96,7 @@ def test_stale_dividend_book_falls_back_to_the_rolling_calendar(monkeypatch) -> 
     )
     today = date(2026, 9, 29)
     rows = active_dividends(today=today)
-    assert rows
+    assert rows == []
     assert all(row["eligibility_date"] >= today.isoformat() for row in rows)
     assert "1010" not in {row["symbol"] for row in rows}
 

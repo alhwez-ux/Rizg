@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 from decimal import Decimal
+from pathlib import Path
 
 from app.core.config import Settings
+from app.services.last_quotes import LastQuoteBook
 from app.services.liquidity_engine import LiquidityRadarEngine
 from app.services.tickchart_integration import TickChartFeed, parse_depth, parse_tick
 
@@ -56,7 +58,7 @@ def test_parse_depth_from_sahmk_snapshot() -> None:
     assert parsed["ask_size"] == Decimal("12000")
 
 
-def test_tickchart_feed_builds_radar_from_ticks_and_book() -> None:
+def test_tickchart_feed_builds_radar_from_ticks_and_book(tmp_path: Path) -> None:
     settings = Settings(
         _env_file=None,
         tickchart_api_key="test-key",
@@ -64,7 +66,7 @@ def test_tickchart_feed_builds_radar_from_ticks_and_book() -> None:
         enable_mock_feed=False,
     )
     engine = LiquidityRadarEngine()
-    feed = TickChartFeed(engine, _Broadcaster(), settings)
+    feed = TickChartFeed(engine, _Broadcaster(), settings, quotes=LastQuoteBook(tmp_path / "quotes.json"))
     ingested = asyncio.run(
         feed.ingest_message(
             {
@@ -242,3 +244,53 @@ def test_sync_screener_copies_last_close_prices(tmp_path) -> None:
     assert feed.book_quote("9999") is None
 
 
+
+
+def test_book_open_never_shows_an_older_session_open(tmp_path: Path, monkeypatch) -> None:
+    from datetime import date
+
+    from app.services import tasi_clock
+
+    settings = Settings(_env_file=None, tickchart_api_key="test-key", sahmk_api_key="test-key", enable_mock_feed=False)
+    quotes = LastQuoteBook(path=tmp_path / "quotes.json")
+    feed = TickChartFeed(LiquidityRadarEngine(), _Broadcaster(), settings, quotes=quotes)
+    bars = [
+        {"symbol": "1120", "date": "2026-12-20", "open": 10.36, "high": 10.50, "low": 10.20, "close": 10.40},
+        {"symbol": "1120", "date": "2026-12-21", "open": 11.70, "high": 11.90, "low": 11.50, "close": 11.80},
+    ]
+    monkeypatch.setattr(feed._quotes, "close_history", lambda symbol: [dict(bar) for bar in bars] if symbol == "1120" else [])
+    monkeypatch.setattr(tasi_clock, "latest_completed_session", lambda moment=None: date(2026, 12, 21))
+
+    assert feed._history_quote("1120", "open") == 11.70
+    assert feed._history_open("1120") == 11.70
+    assert tasi_clock.latest_completed_session() == date(2026, 12, 21)
+
+    quotes.apply_closes(
+        [
+            {
+                "symbol": "1120",
+                "last_price": 12.40,
+                "open": 12.35,
+                "session_date": "2026-12-22",
+                "volume": 1500,
+            }
+        ]
+    )
+    report = feed.radar_report("1120")
+    assert report["book_open"] == 12.35
+    assert report["session_open"] == 12.35
+
+    quotes.apply_closes(
+        [
+            {
+                "symbol": "1120",
+                "last_price": 11.80,
+                "session_date": "2026-12-21",
+                "volume": 1500,
+            }
+        ]
+    )
+    prior = feed.radar_report("1120")
+    assert prior["session_open"] is None
+    assert prior["book_open"] == 11.70
+    assert feed._history_open("1120") == 11.70
