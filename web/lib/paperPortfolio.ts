@@ -203,6 +203,41 @@ export function setPositionLevels(
   };
 }
 
+/** Update quantity, buy price, sell target, and stop together. Cash is checked against the new cost. */
+export function editOpenPosition(
+  book: PaperBook,
+  id: string,
+  next: { qty: number; entryPrice: number; targetPrice: number | null; stopPrice: number | null },
+): { book: PaperBook; status: "ok" | "removed" | "cash" | "skip" | "bad" } {
+  const position = book.positions.find((item) => item.id === id);
+  if (!position) return { book, status: "skip" };
+  const qty = Math.floor(next.qty + 1e-9);
+  const entryPrice = Number(next.entryPrice);
+  if (!Number.isFinite(qty) || qty < 0 || !Number.isFinite(entryPrice) || !(entryPrice > 0)) return { book, status: "bad" };
+  if (next.targetPrice != null && (!(next.targetPrice > 0) || !Number.isFinite(next.targetPrice))) return { book, status: "bad" };
+  if (next.stopPrice != null && (!(next.stopPrice > 0) || !Number.isFinite(next.stopPrice))) return { book, status: "bad" };
+  if (qty < 1) return { book: removePosition(book, id), status: "removed" };
+  const costBasis = roundRiyal(qty * entryPrice);
+  if (costBasis - positionCost(position) > availableCash(book) + 1e-9) return { book, status: "cash" };
+  const sellQty = position.sellQty != null && position.sellQty >= qty ? undefined : position.sellQty;
+  const updated: PaperPosition = {
+    ...position,
+    qty,
+    entryPrice,
+    costBasis,
+    targetPrice: next.targetPrice != null && next.targetPrice > 0 ? next.targetPrice : undefined,
+    stopPrice: next.stopPrice != null && next.stopPrice > 0 ? next.stopPrice : undefined,
+    sellQty,
+  };
+  return {
+    book: {
+      ...book,
+      positions: book.positions.map((item) => (item.id === id ? updated : item)),
+    },
+    status: "ok",
+  };
+}
+
 /** Set the share count directly at the same average cost. Zero or less removes the holding. */
 export function setPositionQty(book: PaperBook, id: string, qty: number): { book: PaperBook; status: "ok" | "removed" | "cash" | "skip" } {
   const position = book.positions.find((item) => item.id === id);
@@ -767,6 +802,12 @@ export function removePosition(book: PaperBook, id: string): PaperBook {
 export function removeClosedTrade(book: PaperBook, id: string): PaperBook {
   if (!book.closed.some((item) => item.id === id)) return book;
   return { ...book, closed: book.closed.filter((item) => item.id !== id) };
+}
+
+/** Drop every closed trade. Open holdings and capital stay. */
+export function clearClosedTrades(book: PaperBook): PaperBook {
+  if (book.closed.length === 0) return book;
+  return { ...book, closed: [] };
 }
 
 export function closePosition(book: PaperBook, id: string, exitPrice: number, now = new Date()): PaperBook {

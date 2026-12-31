@@ -8,81 +8,48 @@ import { LossFlag } from "@/components/LossFlag";
 import { PureCrescent } from "@/components/PureCrescent";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
-import { readFollowedCompanies } from "@/hooks/useMarketRadarList";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
-import { fetchAmdRadar } from "@/lib/amdRadar";
-import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
-import { fetchBosQuality } from "@/lib/bosQuality";
-import { fetchFvgRadar } from "@/lib/fvgRadar";
-import { CATALOGUE_ADDITIONS_EVENT, prepareCatalogueAdditions } from "@/lib/catalogueAdditions";
-import { followedGuidance, GUIDANCE_SAFE_ENTRY, type GuidanceReading } from "@/lib/followedGuidance";
-import { fetchLiveRadar } from "@/lib/liveRadar";
+import { CATALOGUE_ADDITIONS_EVENT, catalogueFixedName, prepareCatalogueAdditions } from "@/lib/catalogueAdditions";
 import {
-  anotherLot,
+  applyAutoExits,
+  availableCash,
   averageCost,
   buyExactShares,
-  fillExactShares,
-  applyAdvisorBuys,
-  applyAutoExits,
-  applyGiftBuys,
-  applyTaggedBuys,
-  availableCash,
+  buyAmountWithCommission,
   CATALOGUE_SOURCE,
-  CLOSE_SOURCE,
+  clearClosedTrades,
+  COMMISSION_VAT,
+  DEFAULT_CAPITAL,
+  editOpenPosition,
+  emptyBook,
   holdingPlan,
+  marketValue,
+  positionCost,
+  readStoredBook,
+  realizedPnl,
   removeClosedTrade,
   removePosition,
-  positionCost,
+  roundRiyal,
+  sellQuantity,
   setPositionAverage,
   setPositionLevels,
   setPositionQty,
-  DEFAULT_CAPITAL,
-  emptyBook,
-  FOLLOWED_SOURCE,
-  SAFE_SOURCE,
-  marketValue,
-  readStoredBook,
-  writeStoredBook,
-  realizedPnl,
-  planAdvisorBuys,
-  planBalancedBudgetBuys,
-  planCloseBuys,
-  planPreopenBuys,
-  planSurgeBuys,
-  PREOPEN_SOURCE,
-  SURGE_SOURCE,
-  planGiftBuys,
-  planPercentBuys,
-  readAdvisorOrders,
-  buyAmountWithCommission,
-  COMMISSION_VAT,
-  roundRiyal,
-  sellQuantity,
   SNB_COMMISSION_RATE,
-  STRATEGY_SOURCE,
   totalPnl,
   totalPnlPercent,
   winRate,
-  type AdvisorBuyOrder,
-  type BalancedPick,
-  type ClosePick,
-  type GiftBuyPick,
-  type PaperPosition,
-  type PreopenPick,
-  type SurgePick,
+  writeStoredBook,
   type PaperBook,
+  type PaperPosition,
 } from "@/lib/paperPortfolio";
 import { startPortfolioSync, subscribeRemoteBook, subscribeSyncStatus, syncStatus, SYNC_STATUS_LABEL, type SyncStatus } from "@/lib/portfolioSync";
-import { buildStrategyRows, parseLiquidityBook, strategyEntryBuy, strategyPriceTone, type LiquidityPrint } from "@/lib/rizgStrategy";
-import { catalogueCompanies } from "@/lib/stockCatalogue";
-import { fetchPreOpenScan, type PreOpenRow } from "@/lib/preopen";
-import { collectSurgeQuotes } from "@/lib/notifications";
-import { fetchMarketRecommendations, type MarketRecommendation } from "@/lib/recommendations";
-import { isPostCloseSession, isPreOpenSession, isSurgeSession } from "@/lib/tasiClock";
+import { fetchLiveRadar } from "@/lib/liveRadar";
+import { LISTED_COMPANIES, normalizeCompanyQuery } from "@/lib/listedCompanies";
 import { isBlockedSymbol, isDebtInstrument, isUnlistedSymbol, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { shortCompanyName } from "@/lib/shortCompanyName";
-import { fetchWeeklyGift } from "@/lib/weeklyGift";
+import { catalogueCompanies } from "@/lib/stockCatalogue";
+import type { GuidanceReading } from "@/lib/followedGuidance";
 
 const AUTO_EXIT_KEY = "rizg-paper-auto-exit";
 const SYNC_TONE: Record<SyncStatus, string> = {
@@ -112,60 +79,33 @@ function stamp(value: string): string {
 export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFilter }) {
   const [book, setBook] = useState<PaperBook>(emptyBook);
   const [ready, setReady] = useState(false);
-  const [allocation, setAllocation] = useState("");
   const [percentMode, setPercentMode] = useState(false);
-  const [percents, setPercents] = useState<Record<string, string>>({});
+  const [percentDraft, setPercentDraft] = useState("");
   const [capitalDraft, setCapitalDraft] = useState(String(DEFAULT_CAPITAL));
   const [note, setNote] = useState("");
   const [autoExit, setAutoExit] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [reports, setReports] = useState<Record<string, GuidanceReading>>({});
-  const [followed, setFollowed] = useState<{ symbol: string; symbolName: string }[]>([]);
-  const [chosen, setChosen] = useState<string[]>([]);
-  const [closeRows, setCloseRows] = useState<ClosePick[]>([]);
-  const [preopenRows, setPreopenRows] = useState<PreopenPick[]>([]);
-  const [surgeRows, setSurgeRows] = useState<SurgePick[]>([]);
-  const [giftRows, setGiftRows] = useState<GiftBuyPick[]>([]);
-  const [advisorRows, setAdvisorRows] = useState<AdvisorBuyOrder[]>([]);
-  const [safeRows, setSafeRows] = useState<GiftBuyPick[]>([]);
   const [catalogueQuery, setCatalogueQuery] = useState("");
   const [shareQty, setShareQty] = useState("");
-  const [catalogueChosen, setCatalogueChosen] = useState<string[]>([]);
+  const [picked, setPicked] = useState<{ symbol: string; name: string } | null>(null);
   const [catalogueTick, setCatalogueTick] = useState(0);
-  const [strategyRows, setStrategyRows] = useState<BalancedPick[]>([]);
-  const [strategyChosen, setStrategyChosen] = useState<string[]>([]);
-  const [strategyBalance, setStrategyBalance] = useState<{ allocated: number; remainder: number; total: number } | null>(null);
   const [sellDraft, setSellDraft] = useState<Record<string, string>>({});
   const [commissionPct, setCommissionPct] = useState("0.155");
   const [vatOn, setVatOn] = useState(true);
   const [sync, setSync] = useState<SyncStatus>(syncStatus);
+  const [editing, setEditing] = useState<PaperPosition | null>(null);
   const { isConnected } = useConnectionGuard();
+  const lastOrder = useRef<{ key: string; at: number } | null>(null);
   const symbols = useMemo(() => book.positions.map((item) => item.symbol), [book.positions]);
   const catalogue = useMemo(() => {
     const rows = catalogueCompanies(undefined, shariahFilter === "pure" ? "pure" : "all");
     return rows.filter((item) => allowedName(item.symbol, item.name, shariahFilter));
   }, [catalogueTick, shariahFilter]);
-  const catalogueHits = useMemo(() => {
-    const query = catalogueQuery.trim();
-    if (!query) return [];
-    return catalogue
-      .filter((item) => {
-        const name = shortCompanyName(item.name);
-        const needle = latinDigits(query);
-        return item.symbol.includes(needle) || item.name.includes(query) || name.includes(query);
-      })
-      .slice(0, 12);
-  }, [catalogue, catalogueQuery]);
+  const searchState = useMemo(() => searchCatalogue(catalogueQuery, catalogue, shariahFilter), [catalogue, catalogueQuery, shariahFilter]);
+  const catalogueHits = picked ? [] : searchState.hits;
   const quoteSymbols = useMemo(
-    () => [
-      ...new Set([
-        ...symbols,
-        ...followed.map((item) => item.symbol),
-        ...catalogueHits.map((item) => item.symbol),
-        ...catalogueChosen,
-      ]),
-    ],
-    [catalogueChosen, catalogueHits, followed, symbols],
+    () => [...new Set([...symbols, ...(picked ? [picked.symbol] : [])])],
+    [picked, symbols],
   );
   const marks = useTapeLastPrices(quoteSymbols);
 
@@ -178,7 +118,6 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     } catch {
       /* automatic selling stays on for this visit */
     }
-    setFollowed(readFollowedCompanies());
     setReady(true);
     const stopSync = startPortfolioSync();
     const offStatus = subscribeSyncStatus(setSync);
@@ -247,58 +186,6 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     };
   }, [isConnected, symbols]);
 
-  useEffect(() => {
-    if (!ready || !isConnected) return;
-    let alive = true;
-    void (async () => {
-      try {
-        const payload = await fetchWeeklyGift(shariahFilter === "pure");
-        const picks = giftPicks(payload?.picks ?? [], shariahFilter);
-        if (alive) setGiftRows(picks);
-      } catch {
-        if (alive) setGiftRows([]);
-      }
-    })();
-    setAdvisorRows(advisorPicks(readAdvisorOrders(), shariahFilter));
-    return () => {
-      alive = false;
-    };
-  }, [isConnected, ready, shariahFilter]);
-
-  useEffect(() => {
-    if (!ready || !isConnected || !isPostCloseSession()) return;
-    let alive = true;
-    void (async () => {
-      try {
-        const payload = await fetchMarketRecommendations();
-        const picks = payload.data
-          .filter(isCloseRecommendation)
-          .map(toClosePick)
-          .filter((pick) => allowedName(pick.symbol, pick.name, shariahFilter));
-        if (alive) setCloseRows(picks);
-      } catch {
-        if (alive) setCloseRows([]);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [isConnected, ready, shariahFilter]);
-
-  useEffect(() => {
-    if (!ready || !isConnected || followed.length === 0) {
-      setSafeRows([]);
-      return;
-    }
-    let alive = true;
-    void safeEntryPicks(followed, shariahFilter, marks).then((rows) => {
-      if (alive) setSafeRows(rows);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [followed, isConnected, marks, ready, shariahFilter]);
-
   const cash = availableCash(book);
   const feeRate = readCommissionPercent(commissionPct);
   const feeVat = vatOn ? COMMISSION_VAT : 0;
@@ -310,6 +197,15 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
   const closedPnl = realizedPnl(book);
   const openPnl = roundRiyal(pnl - closedPnl);
   const wins = winRate(book);
+  const total = roundRiyal(cash + value);
+
+  const acceptOrder = (key: string) => {
+    const now = Date.now();
+    const last = lastOrder.current;
+    if (last && last.key === key && now - last.at < 700) return false;
+    lastOrder.current = { key, at: now };
+    return true;
+  };
 
   const saveCapital = () => {
     const next = Number(capitalDraft.replace(/,/g, ""));
@@ -322,491 +218,81 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     setBook(fresh);
     setCapitalDraft(String(DEFAULT_CAPITAL));
     setNote("");
+    setPicked(null);
+    setCatalogueQuery("");
+    setShareQty("");
+    setPercentDraft("");
+    setEditing(null);
+    setSellDraft({});
   };
 
-  const buyGift = async () => {
-    setBusy(true);
+  const clearClosed = () => {
+    if (book.closed.length === 0) return;
+    if (!window.confirm(ar.portfolioClearClosedAsk)) return;
+    setBook((current) => clearClosedTrades(current));
+  };
+
+  const pickHit = (symbol: string, name: string) => {
+    setPicked({ symbol, name: shortCompanyName(name) });
+    setCatalogueQuery(`${shortCompanyName(name)} ${symbol}`);
     setNote("");
-    try {
-      const payload = await fetchWeeklyGift(shariahFilter === "pure");
-      const picks = giftPicks(payload?.picks ?? [], shariahFilter);
-      setGiftRows(picks);
-      const typed = Number(allocation.replace(/,/g, ""));
-      const plan = planGiftBuys({
-        picks,
-        cash,
-        allocation: Number.isFinite(typed) && typed > 0 ? typed : null,
-        openSymbols: [],
-      });
-      if (plan.status === "none") setNote(ar.portfolioGiftNone);
-      else if (plan.status === "cash") setNote(ar.portfolioGiftCash);
-      else if (plan.status === "open") setNote(ar.portfolioGiftOpen);
-      else {
-        setBook((current) => applyGiftBuys(current, plan.orders));
-        setNote(`${ar.portfolioGiftOk} ${plan.orders.length}`);
-      }
-    } catch {
-      setNote(ar.portfolioGiftNone);
-    } finally {
-      setBusy(false);
-    }
   };
 
-  const buyAdvisor = () => {
+  const addPicked = () => {
     setNote("");
-    const picks = advisorPicks(readAdvisorOrders(), shariahFilter);
-    setAdvisorRows(picks);
-    const plan = planAdvisorBuys({
-      orders: picks,
-      cash,
-      openSymbols: [],
-    });
-    if (plan.status === "none") setNote(ar.portfolioAdvisorNone);
-    else if (plan.status === "cash") setNote(ar.portfolioAdvisorCash);
-    else if (plan.status === "open") setNote(ar.portfolioAdvisorOpen);
-    else {
-      setBook((current) => applyAdvisorBuys(current, plan.orders));
-      setNote(plan.short ? ar.portfolioAdvisorPartial : `${ar.portfolioAdvisorOk} ${plan.orders.length}`);
-    }
-  };
-
-  const buyClose = async () => {
-    setBusy(true);
-    setNote("");
-    try {
-      if (!isPostCloseSession()) {
-        setCloseRows([]);
-        setNote(ar.portfolioCloseWait);
-        return;
-      }
-      const payload = await fetchMarketRecommendations();
-      const picks = payload.data
-        .filter(isCloseRecommendation)
-        .map(toClosePick)
-        .filter((pick) => allowedName(pick.symbol, pick.name, shariahFilter));
-      setCloseRows(picks);
-      const typed = Number(allocation.replace(/,/g, ""));
-      const plan = planCloseBuys({
-        picks,
-        cash,
-        allocation: Number.isFinite(typed) && typed > 0 ? typed : null,
-        openSymbols: [],
-      });
-      if (plan.status === "none") setNote(ar.portfolioCloseNone);
-      else if (plan.status === "unmet") setNote(ar.portfolioCloseUnmet);
-      else if (plan.status === "cash") setNote(ar.portfolioCloseCash);
-      else if (plan.status === "open") setNote(ar.portfolioCloseOpen);
-      else {
-        setBook((current) => applyTaggedBuys(current, plan.orders, CLOSE_SOURCE));
-        setNote(`${ar.portfolioCloseOk} ${plan.orders.length}`);
-      }
-    } catch {
-      setCloseRows([]);
-      setNote(ar.portfolioCloseNone);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const buyPreopen = async () => {
-    setBusy(true);
-    setNote("");
-    try {
-      if (!isPreOpenSession()) {
-        setPreopenRows([]);
-        setNote(ar.portfolioPreopenWait);
-        return;
-      }
-      const payload = await fetchPreOpenScan();
-      if (payload.reading !== "preopen") {
-        setPreopenRows([]);
-        setNote(ar.portfolioPreopenNone);
-        return;
-      }
-      const picks = payload.data
-        .map(toPreopenPick)
-        .filter((pick) => allowedName(pick.symbol, pick.name, shariahFilter));
-      setPreopenRows(picks);
-      const typed = Number(allocation.replace(/,/g, ""));
-      const plan = planPreopenBuys({
-        picks,
-        cash,
-        allocation: Number.isFinite(typed) && typed > 0 ? typed : null,
-        openSymbols: [],
-      });
-      if (plan.status === "none") setNote(ar.portfolioPreopenNone);
-      else if (plan.status === "unmet") setNote(ar.portfolioPreopenUnmet);
-      else if (plan.status === "cash") setNote(ar.portfolioPreopenCash);
-      else if (plan.status === "open") setNote(ar.portfolioPreopenOpen);
-      else {
-        setBook((current) => applyTaggedBuys(current, plan.orders, PREOPEN_SOURCE));
-        setNote(`${ar.portfolioPreopenOk} ${plan.orders.length}`);
-      }
-    } catch {
-      setPreopenRows([]);
-      setNote(ar.portfolioPreopenNone);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const buySurge = async () => {
-    setBusy(true);
-    setNote("");
-    try {
-      if (!isSurgeSession()) {
-        setSurgeRows([]);
-        setNote(ar.portfolioSurgeWait);
-        return;
-      }
-      const picks = (await collectSurgeQuotes())
-        .map((pick) => ({ ...pick, name: shortCompanyName(pick.name) }))
-        .filter((pick) => allowedName(pick.symbol, pick.name, shariahFilter));
-      setSurgeRows(picks);
-      const typed = Number(allocation.replace(/,/g, ""));
-      const plan = planSurgeBuys({
-        picks,
-        cash,
-        allocation: Number.isFinite(typed) && typed > 0 ? typed : null,
-        openSymbols: [],
-      });
-      if (plan.status === "none") setNote(ar.portfolioSurgeNone);
-      else if (plan.status === "cash") setNote(ar.portfolioSurgeCash);
-      else if (plan.status === "open") setNote(ar.portfolioSurgeOpen);
-      else {
-        setBook((current) => applyTaggedBuys(current, plan.orders, SURGE_SOURCE));
-        setNote(`${ar.portfolioSurgeOk} ${plan.orders.length}`);
-      }
-    } catch {
-      setSurgeRows([]);
-      setNote(ar.portfolioSurgeNone);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const buyFollowed = () => {
-    setNote("");
-    const bookNames = followed.filter((item) => allowedName(item.symbol, item.symbolName, shariahFilter));
-    if (bookNames.length === 0) {
-      setNote(ar.portfolioFollowedEmpty);
+    const chosen = picked ?? (catalogueHits.length === 1 ? catalogueHits[0] : null);
+    if (!chosen) {
+      setNote(searchState.ineligible ? ar.portfolioIneligible : ar.portfolioPickSearch);
       return;
     }
-    const selected = bookNames.filter((item) => chosen.includes(item.symbol));
-    if (selected.length === 0) {
-      setNote(ar.portfolioFollowedPick);
+    if (!allowedName(chosen.symbol, chosen.name, shariahFilter)) {
+      setNote(ar.portfolioIneligible);
       return;
     }
-    const priced = selected
-      .map((item) => ({ symbol: item.symbol, name: shortCompanyName(item.symbolName), price: marks.get(item.symbol) ?? 0 }))
-      .filter((item) => item.price > 0);
-    if (priced.length === 0) {
-      setNote(ar.portfolioFollowedPrice);
-      return;
-    }
-    if (percentMode) {
-      const weighted = priced.map((item) => ({ ...item, percent: readPercent(percents[item.symbol] ?? "") }));
-      const blank = weighted.some((item) => (percents[item.symbol] ?? "").trim() === "");
-      if (blank || weighted.some((item) => item.percent == null)) {
-        setNote(blank ? ar.portfolioPercentNeed : ar.portfolioPercentRange);
-        return;
-      }
-      const plan = planPercentBuys({
-        picks: weighted.map((item) => ({ ...item, percent: item.percent ?? 0 })),
-        cash,
-        openSymbols: [],
-      });
-      if (plan.status === "cash") setNote(ar.portfolioFollowedCash);
-      else if (plan.status === "open") setNote(ar.portfolioFollowedOpen);
-      else if (plan.status !== "ok") setNote(ar.portfolioPercentNeed);
-      else {
-        setBook((current) => applyTaggedBuys(current, plan.orders, FOLLOWED_SOURCE));
-        setNote(plan.short ? ar.portfolioPercentPartial : `${ar.portfolioFollowedOk} ${plan.orders.length}`);
-        setChosen([]);
-      }
-      return;
-    }
-    const typed = Number(allocation.replace(/,/g, ""));
-    const plan = planGiftBuys({
-      picks: priced,
-      cash,
-      allocation: Number.isFinite(typed) && typed > 0 ? typed : null,
-      openSymbols: [],
-    });
-    if (plan.status === "cash") setNote(ar.portfolioFollowedCash);
-    else if (plan.status === "open") setNote(ar.portfolioFollowedOpen);
-    else if (plan.status !== "ok") setNote(ar.portfolioFollowedPick);
-    else {
-      setBook((current) => applyTaggedBuys(current, plan.orders, FOLLOWED_SOURCE));
-      setNote(`${ar.portfolioFollowedOk} ${plan.orders.length}`);
-      setChosen([]);
-    }
-  };
-
-  const buySafe = async () => {
-    setBusy(true);
-    setNote("");
-    try {
-      const picks = await safeEntryPicks(followed, shariahFilter, marks);
-      setSafeRows(picks);
-      const typed = Number(allocation.replace(/,/g, ""));
-      const plan = planGiftBuys({
-        picks,
-        cash,
-        allocation: Number.isFinite(typed) && typed > 0 ? typed : null,
-        openSymbols: [],
-      });
-      if (plan.status === "none") setNote(ar.portfolioSafeNone);
-      else if (plan.status === "cash") setNote(ar.portfolioSafeCash);
-      else if (plan.status === "open") setNote(ar.portfolioSafeOpen);
-      else {
-        setBook((current) => applyTaggedBuys(current, plan.orders, SAFE_SOURCE));
-        setNote(`${ar.portfolioSafeOk} ${plan.orders.length}`);
-      }
-    } catch {
-      setNote(ar.portfolioSafeNone);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const toggleChosen = (symbol: string) => {
-    setChosen((current) => (current.includes(symbol) ? current.filter((item) => item !== symbol) : [...current, symbol]));
-  };
-
-  const lastOrder = useRef<{ key: string; at: number } | null>(null);
-
-  const acceptOrder = (key: string) => {
-    const now = Date.now();
-    const last = lastOrder.current;
-    if (last && last.key === key && now - last.at < 700) return false;
-    lastOrder.current = { key, at: now };
-    return true;
-  };
-
-  const lotBudget = () => {
-    const typed = Number(allocation.replace(/,/g, ""));
-    return Number.isFinite(typed) && typed > 0 ? typed : null;
-  };
-
-  const addNamed = (symbol: string) => {
-    if (!acceptOrder(`followed:${symbol}`)) return;
-    const item = followed.find((row) => row.symbol === symbol);
-    if (!item || !allowedName(item.symbol, item.symbolName, shariahFilter)) return;
-    const price = marks.get(symbol) ?? 0;
-    if (!(price > 0)) {
-      setNote(ar.portfolioFollowedPrice);
-      return;
-    }
-    const name = shortCompanyName(item.symbolName);
-    if (percentMode) {
-      const percent = readPercent(percents[symbol] ?? "");
-      const blank = (percents[symbol] ?? "").trim() === "";
-      if (blank || percent == null) {
-        setNote(blank ? ar.portfolioPercentNeed : ar.portfolioPercentRange);
-        return;
-      }
-      const plan = planPercentBuys({
-        picks: [{ symbol, name, price, percent }],
-        cash,
-        openSymbols: [],
-      });
-      if (plan.status === "cash") setNote(ar.portfolioFollowedCash);
-      else if (plan.status !== "ok") setNote(ar.portfolioPercentNeed);
-      else {
-        setBook((current) => applyTaggedBuys(current, plan.orders, FOLLOWED_SOURCE));
-        setNote(plan.short ? ar.portfolioPercentPartial : `${ar.portfolioFollowedOk} 1`);
-      }
-      return;
-    }
-    const typed = Number(allocation.replace(/,/g, ""));
-    let status = "";
-    setBook((current) => {
-      const added = anotherLot(current, { symbol, name, price }, Number.isFinite(typed) && typed > 0 ? typed : null, FOLLOWED_SOURCE);
-      status = added.status;
-      return added.status === "ok" ? added.book : current;
-    });
-    if (status === "cash") setNote(ar.portfolioFollowedCash);
-    else if (status !== "ok") setNote(ar.portfolioFollowedPrice);
-    else setNote(`${ar.portfolioFollowedOk} 1`);
-  };
-
-  const buyGiftOne = (pick: GiftBuyPick) => {
-    if (!acceptOrder(`gift:${pick.symbol}`)) return;
-    let status = "";
-    setBook((current) => {
-      const plan = planGiftBuys({ picks: [pick], cash: availableCash(current), allocation: lotBudget(), openSymbols: [] });
-      status = plan.status;
-      return plan.status === "ok" ? applyGiftBuys(current, plan.orders) : current;
-    });
-    if (status === "cash") setNote(ar.portfolioGiftCash);
-    else if (status !== "ok") setNote(ar.portfolioGiftNone);
-    else setNote(`${ar.portfolioGiftOk} 1`);
-  };
-
-  const buyAdvisorOne = (order: AdvisorBuyOrder) => {
-    if (!acceptOrder(`advisor:${order.symbol}`)) return;
-    let status = "";
-    setBook((current) => {
-      const plan = planAdvisorBuys({ orders: [order], cash: availableCash(current), openSymbols: [] });
-      status = plan.status;
-      return plan.status === "ok" ? applyAdvisorBuys(current, plan.orders) : current;
-    });
-    if (status === "cash") setNote(ar.portfolioAdvisorCash);
-    else if (status !== "ok") setNote(ar.portfolioAdvisorNone);
-    else setNote(`${ar.portfolioAdvisorOk} 1`);
-  };
-
-  const buyCloseOne = (pick: ClosePick) => {
-    if (!acceptOrder(`close:${pick.symbol}`)) return;
-    if (!pick.retest) {
-      setNote(ar.portfolioCloseMiss);
-      return;
-    }
-    let status = "";
-    setBook((current) => {
-      const plan = planCloseBuys({ picks: [pick], cash: availableCash(current), allocation: lotBudget(), openSymbols: [] });
-      status = plan.status;
-      return plan.status === "ok" ? applyTaggedBuys(current, plan.orders, CLOSE_SOURCE) : current;
-    });
-    if (status === "cash") setNote(ar.portfolioCloseCash);
-    else if (status === "unmet") setNote(ar.portfolioCloseUnmet);
-    else if (status !== "ok") setNote(ar.portfolioCloseNone);
-    else setNote(`${ar.portfolioCloseOk} 1`);
-  };
-
-  const buyPreopenOne = (pick: PreopenPick) => {
-    if (!acceptOrder(`preopen:${pick.symbol}`)) return;
-    if (!pick.accumulation) {
-      setNote(ar.portfolioPreopenMiss);
-      return;
-    }
-    let status = "";
-    setBook((current) => {
-      const plan = planPreopenBuys({ picks: [pick], cash: availableCash(current), allocation: lotBudget(), openSymbols: [] });
-      status = plan.status;
-      return plan.status === "ok" ? applyTaggedBuys(current, plan.orders, PREOPEN_SOURCE) : current;
-    });
-    if (status === "cash") setNote(ar.portfolioPreopenCash);
-    else if (status === "unmet") setNote(ar.portfolioPreopenUnmet);
-    else if (status !== "ok") setNote(ar.portfolioPreopenNone);
-    else setNote(`${ar.portfolioPreopenOk} 1`);
-  };
-
-  const buySurgeOne = (pick: SurgePick) => {
-    if (!acceptOrder(`surge:${pick.symbol}`)) return;
-    let status = "";
-    setBook((current) => {
-      const plan = planSurgeBuys({ picks: [pick], cash: availableCash(current), allocation: lotBudget(), openSymbols: [] });
-      status = plan.status;
-      return plan.status === "ok" ? applyTaggedBuys(current, plan.orders, SURGE_SOURCE) : current;
-    });
-    if (status === "cash") setNote(ar.portfolioSurgeCash);
-    else if (status !== "ok") setNote(ar.portfolioSurgeNone);
-    else setNote(`${ar.portfolioSurgeOk} 1`);
-  };
-
-  const buySafeOne = (pick: GiftBuyPick) => {
-    if (!acceptOrder(`safe:${pick.symbol}`)) return;
-    let status = "";
-    setBook((current) => {
-      const added = anotherLot(current, pick, lotBudget(), SAFE_SOURCE);
-      status = added.status;
-      return added.status === "ok" ? added.book : current;
-    });
-    if (status === "cash") setNote(ar.portfolioSafeCash);
-    else if (status !== "ok") setNote(ar.portfolioSafeNone);
-    else setNote(`${ar.portfolioSafeOk} 1`);
-  };
-
-  const toggleCatalogue = (symbol: string) => {
-    setCatalogueChosen((current) => (current.includes(symbol) ? current.filter((item) => item !== symbol) : [...current, symbol]));
-  };
-
-  const resolvePrice = async (symbol: string) => {
-    const known = marks.get(symbol) ?? 0;
-    return known > 0 ? known : 0;
-  };
-
-  const buyCatalogue = async () => {
-    setNote("");
-    const shares = readShareCount(shareQty);
-    if (shares === "bad") {
-      setNote(ar.portfolioShareBad);
-      return;
-    }
-    const pool = catalogue.filter((item) => catalogueChosen.includes(item.symbol));
-    if (pool.length === 0) {
-      setNote(ar.portfolioCataloguePick);
-      return;
-    }
-    setBusy(true);
-    try {
-      const priced: GiftBuyPick[] = [];
-      for (const item of pool) {
-        const price = await resolvePrice(item.symbol);
-        if (price > 0) priced.push({ symbol: item.symbol, name: shortCompanyName(item.name), price });
-      }
-      if (priced.length === 0) {
-        setNote(ar.portfolioCataloguePrice);
-        return;
-      }
-      if (typeof shares === "number") {
-        const bought = fillExactShares(book, priced, shares, CATALOGUE_SOURCE);
-        if (bought.orders.length === 0) setNote(bought.status === "cash" ? ar.portfolioCatalogueCash : ar.portfolioCataloguePick);
-        else {
-          setBook((current) => applyTaggedBuys(current, bought.orders, CATALOGUE_SOURCE));
-          setNote(`${ar.portfolioCatalogueOk} ${bought.orders.length}`);
-          setCatalogueChosen([]);
-        }
-        return;
-      }
-      const typed = Number(allocation.replace(/,/g, ""));
-      const plan = planGiftBuys({
-        picks: priced,
-        cash,
-        allocation: Number.isFinite(typed) && typed > 0 ? typed : null,
-        openSymbols: [],
-      });
-      if (plan.status === "cash") setNote(ar.portfolioCatalogueCash);
-      else if (plan.status !== "ok") setNote(ar.portfolioCataloguePick);
-      else {
-        setBook((current) => applyTaggedBuys(current, plan.orders, CATALOGUE_SOURCE));
-        setNote(`${ar.portfolioCatalogueOk} ${plan.orders.length}`);
-        setCatalogueChosen([]);
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const buyCatalogueOne = async (symbol: string) => {
-    if (!acceptOrder(`catalogue:${symbol}`)) return;
-    const shares = readShareCount(shareQty);
-    if (shares === "bad") {
-      setNote(ar.portfolioShareBad);
-      return;
-    }
-    const item = catalogue.find((row) => row.symbol === symbol);
-    if (!item || !allowedName(item.symbol, item.name, shariahFilter)) return;
-    const price = await resolvePrice(symbol);
+    if (!acceptOrder(`add:${chosen.symbol}`)) return;
+    const price = marks.get(chosen.symbol) ?? 0;
     if (!(price > 0)) {
       setNote(ar.portfolioCataloguePrice);
       return;
     }
-    const name = shortCompanyName(item.name);
-    let status = "";
-    setBook((current) => {
-      const added =
-        typeof shares === "number"
-          ? buyExactShares(current, { symbol, name, price }, shares, CATALOGUE_SOURCE)
-          : anotherLot(current, { symbol, name, price }, lotBudget(), CATALOGUE_SOURCE);
-      status = added.status;
-      return added.status === "ok" ? added.book : current;
-    });
-    if (status === "cash") setNote(ar.portfolioCatalogueCash);
-    else if (status !== "ok") setNote(ar.portfolioCataloguePrice);
-    else setNote(`${ar.portfolioCatalogueOk} 1`);
+    const name = shortCompanyName(chosen.name);
+    let shares: number | "blank" | "bad" = readShareCount(shareQty);
+    if (percentMode && percentDraft.trim() !== "") {
+      const percent = readPercent(percentDraft);
+      if (percent == null) {
+        setNote(ar.portfolioPercentRange);
+        return;
+      }
+      const budget = roundRiyal((availableCash(book) * percent) / 100);
+      const qty = Math.floor(budget / price);
+      if (qty < 1) {
+        setNote(ar.portfolioFollowedCash);
+        return;
+      }
+      shares = qty;
+    } else if (shares === "blank") {
+      setNote(ar.portfolioShareNeed);
+      return;
+    } else if (shares === "bad") {
+      setNote(ar.portfolioShareBad);
+      return;
+    }
+    if (typeof shares !== "number") return;
+    const preview = buyExactShares(book, { symbol: chosen.symbol, name, price }, shares, CATALOGUE_SOURCE);
+    if (preview.status === "cash") {
+      setNote(ar.portfolioCatalogueCash);
+      return;
+    }
+    if (preview.status !== "ok") {
+      setNote(ar.portfolioCataloguePrice);
+      return;
+    }
+    setBook((current) => buyExactShares(current, { symbol: chosen.symbol, name, price }, shares as number, CATALOGUE_SOURCE).book);
+    setPicked(null);
+    setCatalogueQuery("");
+    setShareQty("");
+    setPercentDraft("");
+    setNote(ar.portfolioAddOk);
   };
 
   const sellNow = (id: string, price: number) => {
@@ -882,102 +368,39 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
     setBook((current) => setPositionLevels(current, id, { [field]: typed }));
   };
 
-  const editShares = (id: string, name: string) => {
-    const raw = latinDigits(sellDraft[id] ?? "").replace(/[,\s]/g, "");
-    const typed = raw === "" ? Number.NaN : Number(raw);
-    if (!Number.isFinite(typed) || typed < 0) {
-      setNote("أدخل عدد الأسهم الجديد في الحقل ثم اضغط تعديل الكمية (0 يحذف المركز).");
+  const saveEdit = (draft: EditDraft) => {
+    if (!editing) return;
+    const qtyRaw = latinDigits(draft.qty).replace(/[,\s]/g, "");
+    const qty = qtyRaw === "" ? Number.NaN : Number(qtyRaw);
+    const entryRaw = latinDigits(draft.entry).replace(/[,\s]/g, "").replace(/٫/g, ".");
+    const entryPrice = entryRaw === "" ? Number.NaN : Number(entryRaw);
+    const target = readOptionalPrice(draft.target);
+    const stop = readOptionalPrice(draft.stop);
+    if (!Number.isFinite(qty) || qty < 0 || Math.floor(qty) !== qty || !Number.isFinite(entryPrice) || !(entryPrice > 0) || target === "bad" || stop === "bad") {
+      setNote(ar.portfolioEditBad);
       return;
     }
-    if (typed < 1 && !window.confirm(`حذف ${name} من المحفظة؟`)) return;
-    const preview = setPositionQty(book, id, typed);
+    const name = shortCompanyName(editing.name);
+    if (qty < 1 && !window.confirm(`حذف ${name} من المحفظة؟`)) return;
+    const preview = editOpenPosition(book, editing.id, {
+      qty,
+      entryPrice,
+      targetPrice: target,
+      stopPrice: stop,
+    });
     if (preview.status === "cash") {
-      setNote("النقد المتاح لا يكفي لزيادة الكمية.");
+      setNote(ar.portfolioAvgCash);
+      return;
+    }
+    if (preview.status === "bad") {
+      setNote(ar.portfolioEditBad);
       return;
     }
     if (preview.status === "skip") return;
-    setBook((current) => setPositionQty(current, id, typed).book);
-    setSellDraft((current) => {
-      const next = { ...current };
-      delete next[id];
-      return next;
-    });
-    setNote(preview.status === "removed" ? `حُذف ${name} من المحفظة.` : `عُدّلت كمية ${name} إلى ${Math.floor(typed)} سهم بنفس متوسط التكلفة.`);
+    setBook((current) => editOpenPosition(current, editing.id, { qty, entryPrice, targetPrice: target, stopPrice: stop }).book);
+    setEditing(null);
+    setNote(preview.status === "removed" ? `حُذف ${name} من المحفظة.` : `حُفظ تعديل ${name}.`);
   };
-
-  const budgetAmount = () => {
-    const typed = Number(allocation.replace(/,/g, ""));
-    return Number.isFinite(typed) && typed > 0 ? typed : null;
-  };
-
-  const buyStrategy = async () => {
-    setBusy(true);
-    setNote("");
-    try {
-      const picks = await loadStrategyEntries(shariahFilter);
-      setStrategyRows(picks);
-      const selected = strategyChosen.length ? picks.filter((pick) => strategyChosen.includes(pick.symbol)) : picks;
-      if (picks.length === 0) {
-        setStrategyBalance(null);
-        setNote(ar.portfolioStrategyNone);
-        return;
-      }
-      if (selected.length === 0) {
-        setNote(ar.portfolioStrategyPick);
-        return;
-      }
-      const plan = planBalancedBudgetBuys({
-        picks: selected,
-        cash,
-        totalBudget: budgetAmount(),
-        openSymbols: [],
-      });
-      setStrategyBalance({ allocated: plan.allocated, remainder: plan.remainder, total: plan.total });
-      if (plan.status === "none") setNote(ar.portfolioStrategyNone);
-      else if (plan.status === "cash") setNote(ar.portfolioStrategyCash);
-      else if (plan.status === "open") setNote(ar.portfolioStrategyOpen);
-      else {
-        setBook((current) => applyTaggedBuys(current, plan.orders, STRATEGY_SOURCE));
-        setNote(`${ar.portfolioStrategyOk} ${plan.orders.length}`);
-        setStrategyChosen([]);
-      }
-    } catch {
-      setNote(ar.portfolioStrategyNone);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const toggleStrategy = (symbol: string) => {
-    setStrategyChosen((current) => (current.includes(symbol) ? current.filter((item) => item !== symbol) : [...current, symbol]));
-  };
-
-  const buyStrategyOne = (pick: BalancedPick) => {
-    if (!acceptOrder(`strategy:${pick.symbol}`)) return;
-    const plan = planBalancedBudgetBuys({
-      picks: [pick],
-      cash,
-      totalBudget: budgetAmount(),
-      openSymbols: [],
-    });
-    setStrategyBalance({ allocated: plan.allocated, remainder: plan.remainder, total: plan.total });
-    if (plan.status === "ok") setBook((current) => applyTaggedBuys(current, plan.orders, STRATEGY_SOURCE));
-    if (plan.status === "cash") setNote(ar.portfolioStrategyCash);
-    else if (plan.status !== "ok") setNote(ar.portfolioStrategyNone);
-    else setNote(`${ar.portfolioStrategyOk} 1`);
-  };
-
-  const total = roundRiyal(cash + value);
-  const buyButtons = [
-    { key: "gift", label: ar.portfolioGiftBuy, tone: "bg-emerald-600", run: () => void buyGift() },
-    { key: "advisor", label: ar.portfolioAdvisorBuy, tone: "bg-sky-600", run: buyAdvisor },
-    { key: "close", label: ar.portfolioCloseBuy, tone: "bg-amber-600", run: () => void buyClose() },
-    { key: "preopen", label: ar.portfolioPreopenBuy, tone: "bg-indigo-600", run: () => void buyPreopen() },
-    { key: "surge", label: ar.portfolioSurgeBuy, tone: "bg-cyan-700", run: () => void buySurge() },
-    { key: "followed", label: ar.portfolioFollowedBuy, tone: "bg-teal-700", run: buyFollowed },
-    { key: "safe", label: ar.portfolioSafeBuy, tone: "bg-emerald-800", run: () => void buySafe() },
-    { key: "catalogue", label: ar.portfolioCatalogueBuy, tone: "bg-amber-800", run: () => void buyCatalogue() },
-  ];
 
   return (
     <section
@@ -1035,23 +458,6 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
       <div className="min-w-0 space-y-2 px-2 py-2 sm:px-3">
         <section className="min-w-0 overflow-hidden rounded-xl border border-emerald-900/60 bg-emerald-950/15 p-2">
           <h3 className="text-sm font-bold leading-5 text-amber-100">{ar.portfolioDesk}</h3>
-          <label className="mt-1.5 block text-[11px] leading-4 text-zinc-400">{ar.portfolioAllocation}</label>
-          <input
-            value={allocation}
-            onChange={(event) => setAllocation(event.target.value)}
-            inputMode="decimal"
-            placeholder="توزيع النقد بالتساوي"
-            dir="ltr"
-            className="mt-1 w-full min-w-0 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-center text-base text-zinc-100 sm:text-sm"
-          />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void buyStrategy()}
-            className="mt-1.5 min-h-9 w-full min-w-0 rounded-lg bg-violet-700 px-2 py-1.5 text-center text-sm font-bold text-white disabled:opacity-60"
-          >
-            {ar.portfolioStrategyBuy}
-          </button>
           <div className="mt-1 flex min-w-0 flex-wrap items-center justify-center gap-1">
             <label className="flex min-w-0 items-center gap-1 text-[10px] leading-4 text-zinc-400">
               {ar.portfolioCommission}
@@ -1077,28 +483,6 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
             </button>
           </div>
           <p className="mt-1 break-words text-[10px] leading-4 text-zinc-500">{ar.portfolioCommissionHint}</p>
-          <p className="mt-1 break-words text-[11px] leading-4 text-zinc-500">{ar.portfolioStrategyHint}</p>
-          {strategyBalance ? (
-            <div className="mt-1.5 grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-zinc-800 sm:grid-cols-4">
-              <Stat label={ar.portfolioStrategyBudget} value={money(strategyBalance.total)} />
-              <Stat label={ar.portfolioStrategyAllocated} value={money(strategyBalance.allocated)} tone={strategyBalance.allocated > 0 ? "up" : "flat"} />
-              <Stat label={ar.portfolioStrategyRemainder} value={money(strategyBalance.remainder)} />
-              <Stat label={ar.portfolioBuyWithFee} value={money(buyAmountWithCommission(strategyBalance.allocated, feeRate, feeVat))} accent />
-            </div>
-          ) : null}
-          <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-            {buyButtons.map((button) => (
-              <button
-                key={button.key}
-                type="button"
-                disabled={busy}
-                onClick={button.run}
-                className={`min-h-9 w-full min-w-0 whitespace-normal rounded-lg px-1.5 py-1 text-center text-[12px] font-bold leading-4 text-white disabled:opacity-60 ${button.tone}`}
-              >
-                {button.label}
-              </button>
-            ))}
-          </div>
           <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
             <button
               type="button"
@@ -1124,50 +508,24 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
             </button>
           </div>
           {percentMode ? <p className="mt-1 break-words text-[11px] leading-4 text-zinc-500">{ar.portfolioPercentHint}</p> : null}
-          <p className="mt-1 break-words text-[11px] leading-4 text-zinc-500">{ar.portfolioDoubleAdd}</p>
-          {strategyRows.length ? (
-            <div className="mt-1.5 flex max-w-full flex-wrap justify-center gap-1">
-              {strategyRows.map((pick) => {
-                const on = strategyChosen.includes(pick.symbol);
-                return (
-                  <button
-                    key={pick.symbol}
-                    type="button"
-                    aria-pressed={on}
-                    title={ar.portfolioDoubleAdd}
-                    onClick={() => toggleStrategy(pick.symbol)}
-                    onDoubleClick={(event) => {
-                      event.preventDefault();
-                      buyStrategyOne(pick);
-                    }}
-                    className={`inline-flex max-w-full select-none flex-wrap items-center justify-center gap-1 rounded-full border px-2 py-0.5 text-center text-[11px] font-bold leading-4 ${
-                      on ? "border-violet-200 bg-violet-700 text-white" : "border-zinc-700 bg-zinc-950 text-zinc-200"
-                    }`}
-                  >
-                    <span className="inline-flex min-w-0 items-center break-words">
-                      {pick.name}
-                      <PureCrescent symbol={pick.symbol} />
-                    </span>
-                    <span dir="ltr" className="font-mono">
-                      {pick.symbol}
-                    </span>
-                    <span dir="ltr" className="font-mono">
-                      {money(pick.price)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
 
-          <div className="mt-1.5 min-w-0 rounded-lg border border-amber-700/40 bg-zinc-950/80 p-2">
-            <p className="text-[12px] font-bold text-amber-100">{ar.portfolioCatalogueBuy}</p>
-            <div className="mt-2 flex min-w-0 flex-wrap items-center justify-center gap-1">
+          <form
+            className="mt-1.5 min-w-0 rounded-lg border border-amber-700/40 bg-zinc-950/80 p-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              addPicked();
+            }}
+          >
+            <div className="flex min-w-0 flex-wrap items-center justify-center gap-1">
               <input
                 value={catalogueQuery}
-                onChange={(event) => setCatalogueQuery(event.target.value)}
+                onChange={(event) => {
+                  setCatalogueQuery(event.target.value);
+                  setPicked(null);
+                }}
                 placeholder={ar.portfolioCatalogueSearch}
                 aria-label={ar.portfolioCatalogueSearch}
+                autoComplete="off"
                 className="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-center text-base text-zinc-100 sm:text-sm"
               />
               <label className="flex shrink-0 items-center gap-1 text-[11px] font-bold leading-4 text-zinc-300">
@@ -1182,131 +540,55 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                   className="w-16 rounded-xl border border-zinc-800 bg-zinc-950 px-2 py-2 text-center font-mono text-sm text-zinc-100"
                 />
               </label>
+              {percentMode ? (
+                <label className="flex shrink-0 items-center gap-1 text-[11px] font-bold leading-4 text-zinc-300">
+                  {ar.portfolioPercentField}
+                  <input
+                    value={percentDraft}
+                    onChange={(event) => setPercentDraft(event.target.value)}
+                    inputMode="decimal"
+                    aria-label={ar.portfolioPercentField}
+                    placeholder="—"
+                    dir="ltr"
+                    className="w-16 rounded-xl border border-zinc-800 bg-zinc-950 px-2 py-2 text-center font-mono text-sm text-zinc-100"
+                  />
+                </label>
+              ) : null}
+              <button
+                type="submit"
+                className="min-h-9 shrink-0 rounded-xl bg-emerald-700 px-3 py-2 text-center text-sm font-bold text-white"
+              >
+                {ar.portfolioOk}
+              </button>
             </div>
-            <p className="mt-1 break-words text-[10px] leading-4 text-zinc-500">{ar.portfolioShareHint}</p>
-            {catalogueQuery.trim() && catalogueHits.length === 0 ? (
-              <p className="mt-2 text-[11px] text-zinc-500">{ar.portfolioCatalogueEmpty}</p>
+            {picked ? (
+              <p className="mt-1 break-words text-[11px] leading-4 text-zinc-300">
+                {ar.portfolioSelected}: {picked.name} <span dir="ltr" className="font-mono">{picked.symbol}</span>
+                {marks.get(picked.symbol) ? ` · ${money(marks.get(picked.symbol) ?? null)}` : ""}
+              </p>
+            ) : null}
+            {catalogueQuery.trim() && !picked && catalogueHits.length === 0 ? (
+              <p className="mt-2 text-[11px] text-zinc-500">{searchState.ineligible ? ar.portfolioIneligible : ar.portfolioCatalogueEmpty}</p>
             ) : null}
             {catalogueHits.length ? (
-              <ul className="mt-2 grid max-h-44 grid-cols-1 gap-1 overflow-x-hidden overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
-                {catalogueHits.map((item) => {
-                  const on = catalogueChosen.includes(item.symbol);
-                  return (
-                    <li key={item.symbol} className="min-w-0">
-                      <button
-                        type="button"
-                        aria-pressed={on}
-                        title={ar.portfolioDoubleAdd}
-                        onClick={() => toggleCatalogue(item.symbol)}
-                        onDoubleClick={(event) => {
-                          event.preventDefault();
-                          void buyCatalogueOne(item.symbol);
-                        }}
-                        className={`flex w-full min-w-0 select-none flex-wrap items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-center text-[12px] font-bold ${
-                          on ? "border-amber-300 bg-amber-800 text-white" : "border-zinc-800 bg-zinc-950 text-zinc-200"
-                        }`}
-                      >
-                        <span className="min-w-0 break-words">{shortCompanyName(item.name)}</span>
-                        <span dir="ltr" className="font-mono text-zinc-300">
-                          {item.symbol}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null}
-          </div>
-
-          <div className="mt-1.5 grid min-w-0 gap-1.5 lg:grid-cols-2">
-            {giftRows.length ? (
-              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
-                {giftRows.map((pick) => (
-                  <BuyLine key={`gift-${pick.symbol}`} name={pick.name} symbol={pick.symbol} onBuy={() => buyGiftOne(pick)} />
-                ))}
-              </ul>
-            ) : null}
-            {advisorRows.length ? (
-              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
-                {advisorRows.map((order) => (
-                  <BuyLine key={`advisor-${order.symbol}`} name={order.name} symbol={order.symbol} onBuy={() => buyAdvisorOne(order)} />
-                ))}
-              </ul>
-            ) : null}
-            {closeRows.length ? (
-              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
-                {closeRows.map((pick) => (
-                  <BuyLine key={`close-${pick.symbol}`} name={pick.name} symbol={pick.symbol} onBuy={() => buyCloseOne(pick)} />
-                ))}
-              </ul>
-            ) : null}
-            {preopenRows.length ? (
-              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
-                {preopenRows.map((pick) => (
-                  <BuyLine key={`preopen-${pick.symbol}`} name={pick.name} symbol={pick.symbol} onBuy={() => buyPreopenOne(pick)} />
-                ))}
-              </ul>
-            ) : null}
-            {surgeRows.length ? (
-              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
-                {surgeRows.map((pick) => (
-                  <BuyLine key={`surge-${pick.symbol}`} name={pick.name} symbol={pick.symbol} onBuy={() => buySurgeOne(pick)} />
-                ))}
-              </ul>
-            ) : null}
-            {safeRows.length ? (
-              <ul className="max-h-36 space-y-1 overflow-x-hidden overflow-y-auto rounded-xl border border-zinc-800 p-2">
-                {safeRows.map((pick) => (
-                  <BuyLine key={`safe-${pick.symbol}`} name={pick.name} symbol={pick.symbol} onBuy={() => buySafeOne(pick)} />
-                ))}
-              </ul>
-            ) : null}
-          </div>
-
-          {followed.length ? (
-            <div className="mt-1.5 flex max-w-full flex-wrap justify-center gap-1">
-              {followed.filter((item) => allowedName(item.symbol, item.symbolName, shariahFilter)).map((item) => {
-                const on = chosen.includes(item.symbol);
-                return (
-                  <span
-                    key={item.symbol}
-                    className={`inline-flex max-w-full items-center gap-1 rounded-full border px-1 py-0.5 ${
-                      on ? "border-teal-300 bg-teal-700 text-white" : "border-zinc-700 bg-zinc-950 text-zinc-300"
-                    }`}
-                  >
+              <ul className="mt-2 max-h-44 space-y-1 overflow-x-hidden overflow-y-auto">
+                {catalogueHits.map((item) => (
+                  <li key={item.symbol} className="min-w-0">
                     <button
                       type="button"
-                      aria-pressed={on}
-                      title={ar.portfolioDoubleAdd}
-                      onClick={() => toggleChosen(item.symbol)}
-                      onDoubleClick={(event) => {
-                        event.preventDefault();
-                        addNamed(item.symbol);
-                      }}
-                      className="max-w-full select-none whitespace-normal px-1 py-0.5 text-center text-[11px] font-bold leading-4"
+                      onClick={() => pickHit(item.symbol, item.name)}
+                      className="flex w-full min-w-0 items-center justify-center gap-1 rounded-xl border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-center text-[12px] font-bold text-zinc-200"
                     >
-                      {shortCompanyName(item.symbolName)}
-                      <PureCrescent symbol={item.symbol} />{" "}
-                      <span dir="ltr">{item.symbol}</span>
+                      <span className="min-w-0 break-words">{shortCompanyName(item.name)}</span>
+                      <span dir="ltr" className="font-mono text-zinc-300">
+                        {item.symbol}
+                      </span>
                     </button>
-                    {on && percentMode ? (
-                      <input
-                        value={percents[item.symbol] ?? ""}
-                        onChange={(event) => setPercents((current) => ({ ...current, [item.symbol]: event.target.value }))}
-                        inputMode="decimal"
-                        aria-label={`${shortCompanyName(item.symbolName)} %`}
-                        placeholder="%"
-                        dir="ltr"
-                        className="w-12 shrink-0 rounded-full border border-white/30 bg-zinc-950 px-1 py-0.5 text-center text-[11px] text-zinc-100"
-                      />
-                    ) : null}
-                  </span>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="mt-1.5 text-[11px] leading-4 text-zinc-500">{ar.portfolioFollowedEmpty}</p>
-          )}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </form>
           {note ? <p className="mt-2 break-words text-xs text-zinc-200">{note}</p> : null}
         </section>
 
@@ -1398,7 +680,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                             <EditableCell
                               value={item.qty}
                               display={String(item.qty)}
-                              ariaLabel={`${ar.portfolioShares} ${name}`}
+                              ariaLabel={`${ar.portfolioQty} ${name}`}
                               onCommit={(raw) => commitQty(item.id, name, raw)}
                             />
                             {item.sellQty != null ? (
@@ -1442,7 +724,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                             <EditableCell
                               value={item.stopPrice ?? null}
                               display={item.stopPrice == null ? "—" : money(item.stopPrice)}
-                              ariaLabel={`${ar.portfolioStrict} ${name}`}
+                              ariaLabel={`${ar.portfolioStop} ${name}`}
                               tone={item.stopPrice == null ? undefined : "pnl-down"}
                               onCommit={(raw) => commitLevel(item.id, "stopPrice", raw)}
                             />
@@ -1467,7 +749,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                                 sellNow(item.id, view.price);
                               }}
                               onDelete={() => setBook((current) => removePosition(current, item.id))}
-                              onEdit={() => editShares(item.id, name)}
+                              onEdit={() => setEditing(item)}
                             />
                           </td>
                         </tr>
@@ -1504,7 +786,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                           onCommit={(raw) => commitAverage(item.id, raw)}
                         />
                         <EditableHoldingCell
-                          label={ar.portfolioShares}
+                          label={ar.portfolioQty}
                           value={item.qty}
                           display={String(item.qty)}
                           detail={item.sellQty != null ? `${ar.portfolioSellQty} ${item.sellQty}` : undefined}
@@ -1524,7 +806,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                           onCommit={(raw) => commitLevel(item.id, "targetPrice", raw)}
                         />
                         <EditableHoldingCell
-                          label={ar.portfolioStrict}
+                          label={ar.portfolioStop}
                           value={item.stopPrice ?? null}
                           display={item.stopPrice == null ? "—" : money(item.stopPrice)}
                           tone={item.stopPrice == null ? undefined : "pnl-down"}
@@ -1548,7 +830,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                             sellNow(item.id, view.price);
                           }}
                           onDelete={() => setBook((current) => removePosition(current, item.id))}
-                          onEdit={() => editShares(item.id, name)}
+                          onEdit={() => setEditing(item)}
                         />
                       </div>
                     </li>
@@ -1559,215 +841,215 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
           )}
         </section>
 
-        <section className="min-w-0">
-          <h3 className="text-sm font-bold leading-5 text-zinc-100">{ar.portfolioClosed}</h3>
-          {book.closed.length === 0 ? (
-            <p className="py-2 text-sm text-zinc-500">{ar.portfolioEmpty}</p>
-          ) : (
-            <>
-              <div className="mt-1 hidden min-w-0 max-w-full overflow-x-hidden md:block">
-                <table data-portfolio-book className="w-full max-w-full">
-                  <colgroup>
-                    <col className="w-[22%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-[24%]" />
-                    <col className="w-[16%]" />
-                    <col className="w-[16%]" />
-                    <col className="w-[10%]" />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      {[ar.portfolioCompany, ar.portfolioSymbol, ar.portfolioSource, ar.portfolioPnlAmount, ar.portfolioWhen, ar.portfolioDelete].map((label) => (
-                        <th key={`closed-${label}`} className="bg-zinc-900 text-[10px] font-bold leading-tight text-zinc-400">
-                          {label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {book.closed.map((item) => (
-                      <tr key={`${item.id}-closed`}>
-                        <td className="break-words text-[11px] font-bold text-zinc-50">
-                          {shortCompanyName(item.name)}
-                          <PureCrescent symbol={item.symbol} />
-                          <LossFlag symbol={item.symbol} />
-                        </td>
-                        <td dir="ltr" className="font-mono text-[11px] text-zinc-300">
-                          {item.symbol}
-                        </td>
-                        <td className="break-words text-[10px] leading-tight text-zinc-400">
-                          {item.source}
-                          {item.exitReason ? ` · ${item.exitReason}` : ""}
-                        </td>
-                        <td dir="ltr" className={`font-mono text-[11px] font-bold ${pnlTone(item.realized)}`}>
-                          {money(item.realized)}
-                        </td>
-                        <td className="text-[10px] leading-tight text-zinc-500">{stamp(item.closedAt)}</td>
-                        <td>
-                          <button
-                            type="button"
-                            onClick={() => setBook((current) => removeClosedTrade(current, item.id))}
-                            aria-label={`${ar.portfolioDelete} ${shortCompanyName(item.name)}`}
-                            className="w-full rounded border border-zinc-600 px-1 py-0.5 text-[10px] text-zinc-200"
-                          >
-                            {ar.portfolioDelete}
-                          </button>
-                        </td>
-                      </tr>
+        {book.closed.length ? (
+          <section className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <h3 className="text-sm font-bold leading-5 text-zinc-100">{ar.portfolioClosed}</h3>
+              <button
+                type="button"
+                onClick={clearClosed}
+                className="rounded-lg border border-rose-700/70 px-2 py-0.5 text-[11px] font-bold text-rose-200"
+              >
+                {ar.portfolioClearClosed}
+              </button>
+            </div>
+            <div className="mt-1 hidden min-w-0 max-w-full overflow-x-hidden md:block">
+              <table data-portfolio-book className="w-full max-w-full">
+                <colgroup>
+                  <col className="w-[22%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[24%]" />
+                  <col className="w-[16%]" />
+                  <col className="w-[16%]" />
+                  <col className="w-[10%]" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    {[ar.portfolioCompany, ar.portfolioSymbol, ar.portfolioSource, ar.portfolioPnlAmount, ar.portfolioWhen, ar.portfolioDelete].map((label) => (
+                      <th key={`closed-${label}`} className="bg-zinc-900 text-[10px] font-bold leading-tight text-zinc-400">
+                        {label}
+                      </th>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-              <ul className="mt-1 space-y-1 md:hidden">
-                {book.closed.map((item) => (
-                  <li key={`${item.id}-closed-card`} className="overflow-hidden rounded-lg border border-zinc-700">
-                    <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-1.5 py-1 text-xs text-zinc-300">
-                      <CompanyName symbol={item.symbol} name={item.name} />
-                      <span dir="ltr" className={`font-mono font-bold ${pnlTone(item.realized)}`}>
+                  </tr>
+                </thead>
+                <tbody>
+                  {book.closed.map((item) => (
+                    <tr key={`${item.id}-closed`}>
+                      <td className="break-words text-[11px] font-bold text-zinc-50">
+                        {shortCompanyName(item.name)}
+                        <PureCrescent symbol={item.symbol} />
+                        <LossFlag symbol={item.symbol} />
+                      </td>
+                      <td dir="ltr" className="font-mono text-[11px] text-zinc-300">
+                        {item.symbol}
+                      </td>
+                      <td className="break-words text-[10px] leading-tight text-zinc-400">
+                        {item.source}
+                        {item.exitReason ? ` · ${item.exitReason}` : ""}
+                      </td>
+                      <td dir="ltr" className={`font-mono text-[11px] font-bold ${pnlTone(item.realized)}`}>
                         {money(item.realized)}
-                      </span>
-                    </div>
-                    <p className="break-words px-1.5 text-[11px] leading-4 text-zinc-500">
-                      {item.source}
-                      {item.exitReason ? ` · ${item.exitReason}` : ""} · {stamp(item.closedAt)}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setBook((current) => removeClosedTrade(current, item.id))}
-                      className="m-1 max-w-full whitespace-normal rounded-full border border-zinc-600 px-2 py-0.5 text-[11px] text-zinc-200"
-                    >
-                      {ar.portfolioDelete} {shortCompanyName(item.name)}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
+                      </td>
+                      <td className="text-[10px] leading-tight text-zinc-500">{stamp(item.closedAt)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => setBook((current) => removeClosedTrade(current, item.id))}
+                          aria-label={`${ar.portfolioDelete} ${shortCompanyName(item.name)}`}
+                          className="w-full rounded border border-zinc-600 px-1 py-0.5 text-[10px] text-zinc-200"
+                        >
+                          {ar.portfolioDelete}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className="mt-1 space-y-1 md:hidden">
+              {book.closed.map((item) => (
+                <li key={`${item.id}-closed-card`} className="overflow-hidden rounded-lg border border-zinc-700">
+                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-1.5 py-1 text-xs text-zinc-300">
+                    <CompanyName symbol={item.symbol} name={item.name} />
+                    <span dir="ltr" className={`font-mono font-bold ${pnlTone(item.realized)}`}>
+                      {money(item.realized)}
+                    </span>
+                  </div>
+                  <p className="break-words px-1.5 text-[11px] leading-4 text-zinc-500">
+                    {item.source}
+                    {item.exitReason ? ` · ${item.exitReason}` : ""} · {stamp(item.closedAt)}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setBook((current) => removeClosedTrade(current, item.id))}
+                    className="m-1 max-w-full whitespace-normal rounded-full border border-zinc-600 px-2 py-0.5 text-[11px] text-zinc-200"
+                  >
+                    {ar.portfolioDelete} {shortCompanyName(item.name)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
       </div>
+      {editing ? <EditHoldingModal position={editing} onCancel={() => setEditing(null)} onSave={saveEdit} /> : null}
     </section>
   );
 }
 
-function BuyLine({ name, symbol, onBuy }: { name: string; symbol: string; onBuy: () => void }) {
+type EditDraft = { qty: string; entry: string; target: string; stop: string };
+
+function EditHoldingModal({
+  position,
+  onCancel,
+  onSave,
+}: {
+  position: PaperPosition;
+  onCancel: () => void;
+  onSave: (draft: EditDraft) => void;
+}) {
+  const name = shortCompanyName(position.name);
+  const [draft, setDraft] = useState<EditDraft>({
+    qty: String(position.qty),
+    entry: String(averageCost(position)),
+    target: position.targetPrice == null ? "" : String(position.targetPrice),
+    stop: position.stopPrice == null ? "" : String(position.stopPrice),
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
   return (
-    <li className="min-w-0">
-      <button
-        type="button"
-        title={ar.portfolioDoubleAdd}
-        onDoubleClick={(event) => {
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3" role="dialog" aria-modal="true" aria-label={`${ar.portfolioEditTitle} ${name}`}>
+      <form
+        className="w-full max-w-sm rounded-2xl border border-zinc-700 bg-zinc-950 p-3 text-center shadow-xl"
+        onSubmit={(event) => {
           event.preventDefault();
-          onBuy();
+          onSave(draft);
         }}
-        className="flex w-full min-w-0 select-none items-center justify-center gap-1 overflow-hidden rounded-xl px-1 py-0.5 text-center text-xs hover:bg-zinc-900"
       >
-        <span className="min-w-0 break-words text-zinc-100">
-          {shortCompanyName(name)}
-          <PureCrescent symbol={symbol} />
-          <LossFlag symbol={symbol} />
-        </span>
-        <span dir="ltr" className="shrink-0 font-mono text-zinc-400">
-          {symbol}
-        </span>
-      </button>
-    </li>
+        <h3 className="text-sm font-bold text-zinc-50">
+          {ar.portfolioEditTitle}
+          <span className="ms-1 text-zinc-300">{name}</span>
+          <span dir="ltr" className="ms-1 font-mono text-xs text-zinc-500">
+            {position.symbol}
+          </span>
+        </h3>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <EditField label={ar.portfolioQty} value={draft.qty} onChange={(qty) => setDraft((current) => ({ ...current, qty }))} />
+          <EditField label={ar.portfolioBuyPrice} value={draft.entry} onChange={(entry) => setDraft((current) => ({ ...current, entry }))} />
+          <EditField label={ar.portfolioTarget} value={draft.target} onChange={(target) => setDraft((current) => ({ ...current, target }))} />
+          <EditField label={ar.portfolioStop} value={draft.stop} onChange={(stop) => setDraft((current) => ({ ...current, stop }))} />
+        </div>
+        <div className="mt-3 flex items-center justify-center gap-2">
+          <button type="submit" className="rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-bold text-white">
+            {ar.portfolioEditSave}
+          </button>
+          <button type="button" onClick={onCancel} className="rounded-lg border border-zinc-600 px-3 py-1.5 text-xs text-zinc-200">
+            {ar.portfolioEditCancel}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
-async function loadStrategyEntries(filter: ShariahFilter): Promise<BalancedPick[]> {
-  const [bos, fvg, amd, liquidity] = await Promise.all([
-    fetchBosQuality()
-      .then((payload) => payload.data)
-      .catch(() => []),
-    fetchFvgRadar()
-      .then((payload) => payload.data)
-      .catch(() => []),
-    fetchAmdRadar()
-      .then((payload) => payload.data)
-      .catch(() => []),
-    fetchStrategyLiquidity(),
-  ]);
-  return buildStrategyRows({ bos, fvg, amd, liquidity })
-    .filter((row) => strategyPriceTone(row) === "entry" && allowedName(row.symbol, row.name, filter))
-    .map((row) => {
-      const buy = strategyEntryBuy(row);
-      if (!buy) return null;
-      return { ...buy, name: shortCompanyName(row.name) || row.name };
+function EditField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="min-w-0">
+      <span className="block text-[10px] font-bold leading-4 text-zinc-400">{label}</span>
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        inputMode="decimal"
+        aria-label={label}
+        dir="ltr"
+        className="mt-0.5 w-full min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-center font-mono text-sm text-zinc-100"
+      />
+    </label>
+  );
+}
+
+function searchCatalogue(
+  query: string,
+  catalogue: { symbol: string; name: string }[],
+  filter: ShariahFilter,
+): { hits: { symbol: string; name: string }[]; ineligible: boolean } {
+  const raw = query.trim();
+  if (!raw) return { hits: [], ineligible: false };
+  const needle = normalizeCompanyQuery(raw);
+  const tickerNeedle = latinDigits(raw).trim();
+  const hits = catalogue
+    .filter((item) => {
+      const name = shortCompanyName(item.name);
+      const listed = LISTED_COMPANIES.find((row) => row.symbol === item.symbol);
+      const english = listed?.nameEn ? normalizeCompanyQuery(listed.nameEn) : "";
+      return (
+        item.symbol.includes(tickerNeedle) ||
+        normalizeCompanyQuery(item.name).includes(needle) ||
+        normalizeCompanyQuery(name).includes(needle) ||
+        (english !== "" && english.includes(needle))
+      );
     })
-    .filter((row): row is NonNullable<typeof row> => row != null);
-}
-
-async function fetchStrategyLiquidity(): Promise<Map<string, LiquidityPrint>> {
-  try {
-    const response = await apiFetch("/api/v1/tickchart/market", { timeoutMs: 20_000 });
-    if (!response.ok) return new Map();
-    const payload = await response.json().catch(() => null);
-    return payload ? parseLiquidityBook(payload) : new Map();
-  } catch {
-    return new Map();
-  }
-}
-
-function giftPicks(
-  picks: { symbol: string; name: string; closePrice: number; shariahStatus: string | null }[],
-  filter: ShariahFilter,
-): GiftBuyPick[] {
-  return picks
-    .filter(
-      (pick) =>
-        passesShariahFilter(pick.symbol, filter) &&
-        !isBlockedSymbol(pick.symbol, pick.shariahStatus, pick.name) &&
-        !isUnlistedSymbol(pick.symbol) &&
-        !isDebtInstrument(pick.symbol, pick.name) &&
-        !pick.name.includes("صندوق"),
-    )
-    .map((pick) => ({ symbol: pick.symbol, name: shortCompanyName(pick.name), price: pick.closePrice }));
-}
-
-function advisorPicks(orders: AdvisorBuyOrder[], filter: ShariahFilter): AdvisorBuyOrder[] {
-  return orders.filter(
-    (order) =>
-      passesShariahFilter(order.symbol, filter) &&
-      !isUnlistedSymbol(order.symbol) &&
-      !isBlockedSymbol(order.symbol, undefined, order.name) &&
-      !isDebtInstrument(order.symbol, order.name) &&
-      !order.name.includes("صندوق"),
-  );
-}
-
-async function safeEntryPicks(
-  names: { symbol: string; symbolName: string }[],
-  filter: ShariahFilter,
-  marks: ReadonlyMap<string, number>,
-): Promise<GiftBuyPick[]> {
-  const eligible = names.filter((item) => allowedName(item.symbol, item.symbolName, filter));
-  const found: GiftBuyPick[] = [];
-  let cursor = 0;
-  const worker = async () => {
-    while (cursor < eligible.length) {
-      const item = eligible[cursor];
-      cursor += 1;
-      if (!item) return;
-      try {
-        const payload = await fetchLiveRadar(item.symbol);
-        const report = payload?.analysis;
-        if (!report || followedGuidance(report) !== GUIDANCE_SAFE_ENTRY) continue;
-        const price = marks.get(item.symbol) ?? 0;
-        if (!(price > 0)) continue;
-        found.push({ symbol: item.symbol, name: shortCompanyName(item.symbolName), price });
-      } catch {
-        /* the next name still loads */
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(4, eligible.length) }, () => worker()));
-  return found;
-}
-
-function readPercent(raw: string): number | null {
-  const value = Number(raw.replace(/[%٪,\s]/g, ""));
-  if (!Number.isFinite(value) || value <= 0 || value > 100) return null;
-  return value;
+    .sort((left, right) => {
+      const leftExact = left.symbol === tickerNeedle ? 0 : 1;
+      const rightExact = right.symbol === tickerNeedle ? 0 : 1;
+      return leftExact - rightExact || left.symbol.localeCompare(right.symbol);
+    })
+    .slice(0, 8);
+  if (hits.length) return { hits, ineligible: false };
+  const blocked = LISTED_COMPANIES.some((item) => {
+    const name = catalogueFixedName(item.symbol) || item.name;
+    const matches =
+      item.symbol.includes(tickerNeedle) ||
+      normalizeCompanyQuery(name).includes(needle) ||
+      (item.nameEn ? normalizeCompanyQuery(item.nameEn).includes(needle) : false);
+    return matches && !allowedName(item.symbol, name, filter);
+  });
+  return { hits: [], ineligible: blocked };
 }
 
 function allowedName(symbol: string, name: string, filter: ShariahFilter): boolean {
@@ -1780,40 +1062,6 @@ function allowedName(symbol: string, name: string, filter: ShariahFilter): boole
   );
 }
 
-function isCloseRecommendation(row: MarketRecommendation): boolean {
-  if (row.scan_mode === "live") return false;
-  if (row.scan_mode === "end_of_day") return true;
-  return row.signal_type.includes("إغلاق") || row.signal_type.includes("اختراق");
-}
-
-function toPreopenPick(row: PreOpenRow): PreopenPick {
-  const expected = Number(row.expected_open);
-  const previous = Number(row.prev_close);
-  const price = Number.isFinite(expected) && expected > 0 ? expected : previous;
-  return {
-    symbol: row.symbol,
-    name: shortCompanyName(row.name || row.symbol),
-    price: Number.isFinite(price) && price > 0 ? price : 0,
-    accumulation: row.signal_kind === "accumulation" && row.score > 0,
-  };
-}
-
-function toClosePick(row: MarketRecommendation): ClosePick {
-  const entry = Number(row.entry_price);
-  const close = Number(row.close_price);
-  const target = Number(row.target_price);
-  const stop = Number(row.stop_loss);
-  const price = Number.isFinite(entry) && entry > 0 ? entry : close;
-  return {
-    symbol: row.symbol,
-    name: shortCompanyName(row.name || row.symbol),
-    price,
-    retest: row.signal_kind === "bounce" || row.signal_type.includes("اختراق بعد اختبار"),
-    target: Number.isFinite(target) && target > 0 ? target : undefined,
-    stop: Number.isFinite(stop) && stop > 0 ? stop : undefined,
-  };
-}
-
 const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
 
 function latinDigits(value: string): string {
@@ -1822,7 +1070,7 @@ function latinDigits(value: string): string {
 
 function readSellQty(raw: string): number | null | "bad" {
   if (raw.trim() === "") return null;
-  const value = Number(raw.replace(/[,٪%\s]/g, ""));
+  const value = Number(latinDigits(raw).replace(/[,٪%\s]/g, ""));
   if (!Number.isFinite(value) || value <= 0) return "bad";
   return value;
 }
@@ -1868,10 +1116,6 @@ function TradeActions({
       <button
         type="button"
         onClick={onSell}
-        onDoubleClick={(event) => {
-          event.preventDefault();
-          onSell();
-        }}
         className={`${fit} min-w-0 rounded bg-rose-700 px-0.5 py-0.5 text-[10px] font-bold leading-4 text-white`}
       >
         {ar.portfolioSell}
@@ -1879,11 +1123,10 @@ function TradeActions({
       <button
         type="button"
         onClick={onEdit}
-        aria-label={`تعديل الكمية ${name}`}
-        title="اكتب العدد الجديد في الحقل ثم اضغط (0 يحذف)"
+        aria-label={`${ar.portfolioEdit} ${name}`}
         className={`${fit} min-w-0 rounded border border-sky-600 px-0.5 py-0.5 text-[10px] leading-4 text-sky-200`}
       >
-        تعديل الكمية
+        {ar.portfolioEdit}
       </button>
       <button
         type="button"
@@ -1902,18 +1145,32 @@ function pnlTone(value: number | null | undefined): string {
   return value > 0 ? "pnl-up" : "pnl-down";
 }
 
+function readPercent(raw: string): number | null {
+  const value = Number(latinDigits(raw).replace(/[%٪,\s]/g, ""));
+  if (!Number.isFinite(value) || value <= 0 || value > 100) return null;
+  return value;
+}
+
 function readShareCount(raw: string): number | "blank" | "bad" {
-  const trimmed = raw.trim().replace(/,/g, "");
+  const trimmed = latinDigits(raw).trim().replace(/,/g, "");
   if (!trimmed) return "blank";
   const value = Number(trimmed);
   if (!Number.isFinite(value) || value < 1 || Math.floor(value) !== value) return "bad";
   return value;
 }
 
+function readOptionalPrice(raw: string): number | null | "bad" {
+  const typed = latinDigits(raw).replace(/[,\s]/g, "").replace(/٫/g, ".").trim();
+  if (!typed) return null;
+  const value = Number(typed);
+  if (!Number.isFinite(value) || !(value > 0)) return "bad";
+  return value;
+}
+
 function readCommissionPercent(raw: string): number {
   const trimmed = raw.trim();
   if (!trimmed) return SNB_COMMISSION_RATE;
-  const value = Number(trimmed.replace(/[%٪,\s]/g, ""));
+  const value = Number(latinDigits(trimmed).replace(/[%٪,\s]/g, ""));
   if (!Number.isFinite(value) || value < 0) return SNB_COMMISSION_RATE;
   return value / 100;
 }
