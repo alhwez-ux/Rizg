@@ -6,7 +6,7 @@ import { DataSkeleton } from "@/components/DataSkeleton";
 import { entryPriceClass } from "@/components/EntryPriceMark";
 import { priceToneClass } from "@/components/priceToneClass";
 import { useLiquidityHunt } from "@/hooks/useLiquidityHunt";
-import { useCanonicalQuote } from "@/hooks/useQuoteSession";
+import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { canonicalCloseFields, entryCloseConflict } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
@@ -43,7 +43,41 @@ const HUNT = {
   failed: "تعذر الشراء",
   atEntry: "عند الدخول",
   tight: "المسافة إلى الهدف ضيقة جداً",
+  unsynced: "غير متزامن",
+  outOfBand: "خارج نطاق ±10%",
+  basisReview: "خارج نطاق الأساس / يحتاج مراجعة",
+  staleBasis: "تحذير: محاذاة السجل أو اللقطة غير مكتملة — الصفوف غير المنطبقة خارج نطاق الأساس وتحتاج مراجعة.",
 };
+
+const ALIGN_RATIO = 1.15;
+const SETUP_SLACK = 0.15;
+
+function huntRatioAligned(left: number, right: number, limit = ALIGN_RATIO): boolean {
+  if (!(left > 0) || !(right > 0)) return false;
+  const ratio = left / right;
+  return ratio >= 1 / limit && ratio <= limit;
+}
+
+function huntSetupAligned(price: number, row: HuntRow): boolean {
+  if (!(price > 0) || !(row.lastPrice > 0) || !huntRatioAligned(price, row.lastPrice)) return false;
+  const anchors = [row.support, row.sweep, row.structure, row.entry, row.stop, row.target, row.trigger].filter(
+    (value): value is number => value != null && Number.isFinite(value) && value > 0,
+  );
+  if (anchors.length === 0) return false;
+  const floor = Math.min(...anchors) * (1 - SETUP_SLACK);
+  const ceiling = Math.max(...anchors) * (1 + SETUP_SLACK);
+  return price >= floor && price <= ceiling;
+}
+
+function huntRowBlocked(
+  row: HuntRow,
+  fields: ReturnType<typeof canonicalCloseFields>,
+): "unsynced" | "outOfBand" | "basis" | null {
+  if (fields.unsynced || fields.price == null) return "unsynced";
+  if (fields.outOfBand) return "outOfBand";
+  if (!huntSetupAligned(fields.price, row)) return "basis";
+  return null;
+}
 
 const COLUMNS: { id: HuntSortColumn | "buy"; label: string; width: string; sort: boolean }[] = [
   { id: "name", label: "الشركة", width: "13%", sort: true },
@@ -67,6 +101,7 @@ export function LiquidityHuntCard({
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
   const { payload, rows, loading, error } = useLiquidityHunt(enabled);
+  const quoteSession = useQuoteSession();
   const [sort, setSort] = useState<HuntSort | null>(null);
   const [note, setNote] = useState("");
   const visible = useMemo(() => {
@@ -74,8 +109,13 @@ export function LiquidityHuntCard({
     return orderHuntRows(next, sort);
   }, [rows, shariahFilter, sort]);
   useTapeLastPrices(useMemo(() => visible.map((row) => row.symbol), [visible]));
+  const snapshotMissing = Boolean(payload) && !String(payload?.scannedAt ?? "").trim();
+  const alignmentWarning =
+    snapshotMissing ||
+    visible.some((row) => huntRowBlocked(row, canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase()))) != null);
   const buy = (row: HuntRow) => {
-    if (row.entry == null || !(row.entry > 0)) return;
+    const blocked = huntRowBlocked(row, canonicalCloseFields(quoteSession.quoteMap.get(row.symbol.trim().toUpperCase())));
+    if (blocked || row.entry == null || !(row.entry > 0)) return;
     const status = storeHuntEntryBuy({
       symbol: row.symbol,
       name: shortCompanyName(row.name) || row.name,
@@ -90,6 +130,11 @@ export function LiquidityHuntCard({
     <div data-liquidity-hunt className="mt-6 min-w-0 max-w-full border-t border-zinc-800 pt-5 text-center">
       <h3 className="text-lg font-bold text-zinc-50">{HUNT.title}</h3>
       <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{payload?.hint || HUNT.hint}</p>
+      {alignmentWarning ? (
+        <p data-hunt-basis-warning className="mx-auto mt-2 max-w-3xl rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+          {HUNT.staleBasis}
+        </p>
+      ) : null}
       {error && visible.length === 0 ? (
         <p className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>
       ) : loading && visible.length === 0 ? (
@@ -163,32 +208,38 @@ function HuntRowView({
   onOpen?: (company: { symbol: string; name: string }) => void;
   onBuy: () => void;
 }) {
-  const shownPrice = canonicalCloseFields(useCanonicalQuote(row.symbol)).price;
+  const fields = canonicalCloseFields(useCanonicalQuote(row.symbol));
+  const blocked = huntRowBlocked(row, fields);
+  const shownPrice = blocked ? null : fields.price;
   const shown = shownPrice == null ? { ...row, lastPrice: Number.NaN } : shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
   const ready =
+    blocked == null &&
     shown.status === "entry" &&
     shown.entry != null &&
     !shown.targetHit &&
     !shown.stopHit &&
     !(shown.stop != null && shown.lastPrice <= shown.stop) &&
     !(shown.target != null && shown.lastPrice >= shown.target);
-  const support = useConfirmedReading(`hunt-safe:${row.symbol}`, row.safeEntry ? "on" : "off");
-  const notice = huntTargetNotice(shown);
-  const priceTone = huntPriceTone(shown);
-  const conflict = entryCloseConflict(shown.entry, shown.lastPrice, null);
+  const support = useConfirmedReading(`hunt-safe:${row.symbol}`, blocked == null && row.safeEntry ? "on" : "off");
+  const notice = blocked == null ? huntTargetNotice(shown) : null;
+  const priceTone = blocked == null ? huntPriceTone(shown) : null;
+  const conflict = blocked == null && entryCloseConflict(shown.entry, shown.lastPrice, null);
   const name = shortCompanyName(row.name) || row.name;
   const lastBuy = useRef(0);
-  const detail = notice
-    ? [
-        notice.achieved ? HUNT.hit : HUNT.pending,
-        notice.atEntry ? HUNT.atEntry : "",
-        notice.tight ? HUNT.tight : "",
-        notice.achieved ? "" : `${HUNT.left} ${formatCompact(notice.remaining)} (${formatCompact(notice.remainingPct)}%)`,
-        notice.stopHit ? HUNT.stopHit : "",
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : HUNT.watch;
+  const blockedLabel = blocked === "unsynced" ? HUNT.unsynced : blocked === "outOfBand" ? HUNT.outOfBand : blocked === "basis" ? HUNT.basisReview : null;
+  const detail = blockedLabel
+    ? blockedLabel
+    : notice
+      ? [
+          notice.achieved ? HUNT.hit : HUNT.pending,
+          notice.atEntry ? HUNT.atEntry : "",
+          notice.tight ? HUNT.tight : "",
+          notice.achieved ? "" : `${HUNT.left} ${formatCompact(notice.remaining)} (${formatCompact(notice.remainingPct)}%)`,
+          notice.stopHit ? HUNT.stopHit : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : HUNT.watch;
   return (
     <tr data-hunt-row={row.symbol} className="bg-zinc-950/40">
       <td className={CELL}>
@@ -212,7 +263,7 @@ function HuntRowView({
           dir="ltr"
           className={`inline-block max-w-full rounded px-0.5 font-mono font-bold tabular-nums ${priceTone ? priceToneClass[priceTone] : "text-zinc-100"}`}
         >
-          {formatPrice(shown.lastPrice)}
+          {blocked ? "—" : formatPrice(shown.lastPrice)}
         </span>
       </td>
       <td className={CELL}>
@@ -247,11 +298,17 @@ function HuntRowView({
       <td className={`${NUM} text-rose-200`} dir="ltr">
         {row.stop == null ? "—" : formatPrice(row.stop)}
       </td>
-      <td data-hunt-status={row.status} data-hunt-target={notice ? (notice.achieved ? "hit" : "pending") : undefined} title={detail} className={CELL}>
-        <p className={`whitespace-normal break-words font-bold ${notice?.achieved ? "followed-up" : notice?.stopHit ? "followed-down" : ready ? "text-emerald-100" : "text-amber-100"}`}>
-          {notice?.stopHit ? HUNT.stopHit : notice?.achieved ? HUNT.hit : ready ? HUNT.pending : HUNT.watch}
+      <td
+        data-hunt-status={blocked ? "blocked" : row.status}
+        data-hunt-target={blocked ? undefined : notice ? (notice.achieved ? "hit" : "pending") : undefined}
+        data-hunt-basis={blocked ?? undefined}
+        title={detail}
+        className={CELL}
+      >
+        <p className={`whitespace-normal break-words font-bold ${blocked ? "text-amber-100" : notice?.achieved ? "followed-up" : notice?.stopHit ? "followed-down" : ready ? "text-emerald-100" : "text-amber-100"}`}>
+          {blockedLabel ?? (notice?.stopHit ? HUNT.stopHit : notice?.achieved ? HUNT.hit : ready ? HUNT.pending : HUNT.watch)}
         </p>
-        {notice?.atEntry ? (
+        {blocked == null && notice?.atEntry ? (
           <p data-hunt-at-entry className="whitespace-normal break-words text-zinc-200">
             {HUNT.atEntry}
           </p>
@@ -268,6 +325,7 @@ function HuntRowView({
           data-hunt-buy={row.symbol}
           disabled={!ready}
           onClick={() => {
+            if (!ready) return;
             const now = Date.now();
             if (now - lastBuy.current < 700) return;
             lastBuy.current = now;

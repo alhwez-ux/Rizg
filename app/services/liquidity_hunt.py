@@ -26,6 +26,11 @@ CUSHION = 0.0015
 RR_MULTIPLE = 2.0
 MIN_REWARD_R = 0.10
 MAX_ROWS = 24
+# Main-market daily limit is ±10%. A larger close-to-close step is a rebase/split.
+REBASE_RATIO = 1.25
+# Live/reference vs last close, and price vs the setup envelope.
+ALIGN_RATIO = 1.15
+SETUP_SLACK = 0.15
 
 
 def _num(value: Any) -> float | None:
@@ -61,8 +66,8 @@ def _blocked(symbol: str, name: str | None = None, sector: str | None = None) ->
     return "صندوق" in label
 
 
-def _ohlc_bars(history: Any) -> list[dict[str, float]]:
-    rows: list[dict[str, float]] = []
+def _ohlc_bars(history: Any) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
     if not isinstance(history, list):
         return rows
     for item in history:
@@ -78,13 +83,75 @@ def _ohlc_bars(history: Any) -> list[dict[str, float]]:
         low = min(low, open_, close)
         if high <= low:
             continue
-        rows.append({"open": open_, "high": high, "low": low, "close": close})
-    if len(rows) > LOOKBACK:
-        return rows[-LOOKBACK:]
+        bar: dict[str, Any] = {"open": open_, "high": high, "low": low, "close": close}
+        day = str(item.get("date") or item.get("session_date") or "")[:10]
+        if len(day) >= 10:
+            bar["date"] = day
+        rows.append(bar)
     return rows
 
 
-def _swing_lows(bars: list[dict[str, float]]) -> list[tuple[int, float]]:
+def _rebase_cut(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep only the latest price basis after a split/rebase step in close_history."""
+
+    cut = 0
+    for index in range(1, len(bars)):
+        previous = float(bars[index - 1]["close"])
+        current = float(bars[index]["close"])
+        if previous <= 0 or current <= 0:
+            continue
+        ratio = current / previous
+        if ratio >= REBASE_RATIO or ratio <= 1 / REBASE_RATIO:
+            cut = index
+    return bars[cut:]
+
+
+def _current_basis_bars(history: Any) -> list[dict[str, Any]]:
+    bars = _rebase_cut(_ohlc_bars(history))
+    if len(bars) > LOOKBACK:
+        return bars[-LOOKBACK:]
+    return bars
+
+
+def _ratio_aligned(left: float, right: float, limit: float = ALIGN_RATIO) -> bool:
+    if left <= 0 or right <= 0:
+        return False
+    ratio = left / right
+    return (1 / limit) <= ratio <= limit
+
+
+def _setup_aligned(
+    price: float,
+    *,
+    last_close: float,
+    support: float,
+    sweep: float,
+    structure: float,
+    stop: float,
+    target: float,
+    entry: float | None,
+) -> bool:
+    if not _ratio_aligned(price, last_close):
+        return False
+    anchors = [value for value in (support, sweep, structure, stop, target, entry) if value is not None and value > 0]
+    if not anchors:
+        return False
+    floor = min(anchors) * (1 - SETUP_SLACK)
+    ceiling = max(anchors) * (1 + SETUP_SLACK)
+    return floor <= price <= ceiling
+
+
+def _session_aligned(bars: list[dict[str, Any]], session_date: str | None) -> bool:
+    wanted = str(session_date or "")[:10]
+    if len(wanted) < 10:
+        return True
+    last_day = str(bars[-1].get("date") or "")[:10] if bars else ""
+    if len(last_day) < 10:
+        return True
+    return last_day == wanted
+
+
+def _swing_lows(bars: list[dict[str, Any]]) -> list[tuple[int, float]]:
     found: list[tuple[int, float]] = []
     for index in range(PIVOT, len(bars) - PIVOT):
         window = bars[index - PIVOT : index + PIVOT + 1]
@@ -94,7 +161,7 @@ def _swing_lows(bars: list[dict[str, float]]) -> list[tuple[int, float]]:
     return found
 
 
-def _reclaimed(bar: dict[str, float], support: float) -> bool:
+def _reclaimed(bar: dict[str, Any], support: float) -> bool:
     if bar["low"] >= support or bar["close"] <= support:
         return False
     depth = (support - bar["low"]) / support
@@ -111,14 +178,14 @@ def _lost(price: float, level: float) -> bool:
     return price < level * (1 - CUSHION)
 
 
-def _structure_high(bars: list[dict[str, float]], support_at: int, sweep_at: int) -> float | None:
+def _structure_high(bars: list[dict[str, Any]], support_at: int, sweep_at: int) -> float | None:
     window = bars[support_at + 1 : sweep_at + 1]
     if not window:
         return None
     return max(bar["high"] for bar in window)
 
 
-def _bos_index(bars: list[dict[str, float]], sweep_at: int, structure: float) -> int | None:
+def _bos_index(bars: list[dict[str, Any]], sweep_at: int, structure: float) -> int | None:
     for index in range(sweep_at + 1, len(bars)):
         if bars[index]["close"] > structure:
             return index
@@ -126,7 +193,7 @@ def _bos_index(bars: list[dict[str, float]], sweep_at: int, structure: float) ->
 
 
 def _target(
-    bars: list[dict[str, float]],
+    bars: list[dict[str, Any]],
     *,
     anchor: float,
     stop: float,
@@ -162,10 +229,15 @@ def _separate_target(high: float, anchor: float, stop: float) -> bool:
     return True
 
 
-def evaluate_liquidity_hunt(history: Any, *, live_price: float | None = None) -> dict[str, Any] | None:
+def evaluate_liquidity_hunt(
+    history: Any,
+    *,
+    live_price: float | None = None,
+    session_date: str | None = None,
+) -> dict[str, Any] | None:
     """One bullish liquidity hunt, or None when the sessions cannot support it."""
 
-    bars = _ohlc_bars(history)
+    bars = _current_basis_bars(history)
     if len(bars) < MIN_BARS:
         return None
     last = len(bars) - 1
@@ -214,8 +286,18 @@ def evaluate_liquidity_hunt(history: Any, *, live_price: float | None = None) ->
     target = tick_floor(target)
     if target <= anchor and not (price >= target):
         return None
-    stop_hit = price <= stop
-    target_hit = price >= target
+    aligned = _session_aligned(bars, session_date) and _setup_aligned(
+        price,
+        last_close=bars[-1]["close"],
+        support=support,
+        sweep=sweep,
+        structure=structure,
+        stop=stop,
+        target=target,
+        entry=_px(bars[int(bos_at)]["close"]) if held and bos_at is not None else None,
+    )
+    stop_hit = bool(aligned and price <= stop)
+    target_hit = bool(aligned and price >= target)
     prior = bars[-2]["close"] if len(bars) >= 2 else bars[-1]["close"]
     confirmed_hold = (
         held
@@ -224,7 +306,7 @@ def evaluate_liquidity_hunt(history: Any, *, live_price: float | None = None) ->
         and bars[-1]["close"] > structure * (1 + CUSHION)
         and prior > structure * (1 + CUSHION)
     )
-    safe_entry = bool(confirmed_hold and not stop_hit and not target_hit and not _lost(price, structure))
+    safe_entry = bool(aligned and confirmed_hold and not stop_hit and not target_hit and not _lost(price, structure))
     return {
         "status": status,
         "support": _px(support),
@@ -288,6 +370,7 @@ def scan_liquidity_hunt(
         reading = evaluate_liquidity_hunt(
             _history_with_today(item.get("history"), item),
             live_price=_positive(item.get("last_price")),
+            session_date=str(item.get("session_date") or "")[:10] or None,
         )
         if reading is None or symbol in seen:
             continue
