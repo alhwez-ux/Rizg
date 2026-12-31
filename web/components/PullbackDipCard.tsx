@@ -16,6 +16,7 @@ import { usePullbackDip } from "@/hooks/usePullbackDip";
 import { useStaleSnapshots } from "@/hooks/useStaleSnapshots";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
 import { liveStockQuote } from "@/lib/liveFeedQuote";
@@ -263,6 +264,7 @@ function PullbackRowView({
           className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
         >
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
           {qualified ? (
             <span className="mt-0.5 block text-[8px] font-bold leading-none sm:text-[9px]">{ar.pullbackQualified}</span>

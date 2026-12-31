@@ -10,8 +10,13 @@ web/prisma/*.db
 
 # Python & Virtual Environment
 .venv/
+.venv.old-device/
 __pycache__/
 *.pyc
+
+# Local scratch and TickChart push logs
+.tmp/
+data/tickchart_live/*.log
 
 # Node & Next.js build directories
 web/node_modules/
@@ -29,6 +34,8 @@ data/eod_recommendations.json
 data/expected_ratio_snapshot.json
 data/opening_breakout_samples.json
 data/logs/
+data/bridge_last_known.json
+data/bridge_last_known.json.tmp
 .pytest_cache/
 *.tsbuildinfo
 web/tsconfig.tsbuildinfo

@@ -14,6 +14,7 @@ import { useReversalRadar } from "@/hooks/useReversalRadar";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { canonicalCloseFields } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { ar } from "@/lib/ar";
 import { formatPrice } from "@/lib/liquidity";
 import { reversalEmptyDetail, reversalIsComplete, reversalPriceTone, reversalProgress, type LiquidityMark, type ReversalRow, type ReversalTimeframe } from "@/lib/reversalRadar";
@@ -225,6 +226,7 @@ function ReversalTableRow({
           className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
         >
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
         </button>
       </td>

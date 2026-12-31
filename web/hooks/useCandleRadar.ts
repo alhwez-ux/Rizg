@@ -8,7 +8,9 @@ import { useQuoteSession } from "@/hooks/useQuoteSession";
 import {
   buildCandleRadarRows,
   candleRadarCandidates,
+  DEFAULT_CANDLE_LOOKBACK,
   loadCandleSeries,
+  type CandleLookbackId,
   type CandleRadarRow,
 } from "@/lib/candleRadar";
 import type { OhlcBar } from "@/lib/dailySeries";
@@ -16,7 +18,11 @@ import { watchQuoteSymbols } from "@/lib/quoteSession";
 import type { ShariahFilter } from "@/lib/shariah";
 
 /** Daily candle scan from TickChart history + canonical quoteMap. Runs only while the tab is open. */
-export function useCandleRadar(enabled: boolean, shariahFilter: ShariahFilter) {
+export function useCandleRadar(
+  enabled: boolean,
+  shariahFilter: ShariahFilter,
+  lookback: CandleLookbackId = DEFAULT_CANDLE_LOOKBACK,
+) {
   const session = useQuoteSession();
   const feed = useLiveFeedQuotes();
   const { isConnected } = useConnectionGuard();
@@ -64,8 +70,8 @@ export function useCandleRadar(enabled: boolean, shariahFilter: ShariahFilter) {
 
   const rows = useMemo<CandleRadarRow[]>(() => {
     if (!enabled || series.size === 0) return [];
-    return buildCandleRadarRows(session, feed.stocks, series, shariahFilter);
-  }, [enabled, feed.stocks, series, session, shariahFilter]);
+    return buildCandleRadarRows(session, feed.stocks, series, shariahFilter, lookback);
+  }, [enabled, feed.stocks, lookback, series, session, shariahFilter]);
 
   return { rows, loading, error, session };
 }

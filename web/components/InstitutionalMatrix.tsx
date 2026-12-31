@@ -15,6 +15,7 @@ import {
   type BoardCard,
 } from "@/lib/institutionalMatrix";
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { PureCrescent } from "@/components/PureCrescent";
 import { FeedFidelityNote } from "@/components/FeedFidelityNote";
 import { formatPrice } from "@/lib/liquidity";
 import { companyIdentity, displayCompanyTitle } from "@/lib/listedCompanies";
@@ -139,8 +140,9 @@ export function InstitutionalMatrix({
                       className="w-full rounded-xl border border-white/5 bg-zinc-950/50 px-3 py-2.5 text-start transition hover:border-white/15 hover:bg-zinc-950/80"
                     >
                       <span className="flex items-baseline justify-between gap-2">
-                        <span className="min-w-0 break-words text-sm font-bold text-zinc-50">
+                        <span className="inline-flex min-w-0 items-center break-words text-sm font-bold text-zinc-50">
                           {displayCompanyTitle(card.symbol, card.name)}
+                          <PureCrescent symbol={card.symbol} />
                         </span>
                         <span className="shrink-0 font-mono text-xs text-zinc-400" dir="ltr">
                           {card.symbol}

@@ -1,6 +1,7 @@
 "use client";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { PureCrescent } from "@/components/PureCrescent";
 import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { ar } from "@/lib/ar";
 import type { AnalystConsensusResponse, AnalystPickRow } from "@/lib/analystConsensus";
@@ -22,7 +23,10 @@ function PickCard({
     <article className="flex h-full min-h-[210px] min-w-0 flex-col rounded-2xl border border-violet-400/25 bg-zinc-950/50 p-4 text-start">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="min-w-0 text-start">
-          <p className="font-bold text-zinc-50">{row.name}</p>
+          <p className="inline-flex items-center font-bold text-zinc-50">
+            {row.name}
+            <PureCrescent symbol={row.symbol} />
+          </p>
           <p className="mt-0.5 font-mono text-xs text-zinc-400" dir="ltr">
             {row.symbol}
           </p>
@@ -112,7 +116,10 @@ function ConsensusCard({
       <button type="button" onClick={() => onOpen?.({ symbol: row.symbol, name: row.name })} className="w-full text-start">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <span className="min-w-0">
-            <span className="block font-bold text-zinc-50">{row.name}</span>
+            <span className="inline-flex items-center font-bold text-zinc-50">
+              {row.name}
+              <PureCrescent symbol={row.symbol} />
+            </span>
             <span className="mt-0.5 block font-mono text-xs text-zinc-400" dir="ltr">
               {row.symbol}
             </span>

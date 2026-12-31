@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 
+import { PureCrescent } from "@/components/PureCrescent";
 import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
 import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
@@ -93,7 +94,12 @@ function UnderWatchCard({ row }: { row: UnderWatchRow }) {
             <WatchPulse explosive={explosive} hidden={hidden} />
             {row.symbol}
           </p>
-          {title ? <p className="mt-0.5 break-words text-xs text-zinc-400">{title}</p> : null}
+          {title ? (
+            <p className="mt-0.5 inline-flex items-center break-words text-xs text-zinc-400">
+              {title}
+              <PureCrescent symbol={row.symbol} />
+            </p>
+          ) : null}
         </div>
         {hidden ? (
           <HiddenAccumBadge />

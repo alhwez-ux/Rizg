@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, typ
 import { DataCompletenessBadge } from "@/components/DataCompletenessBadge";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { followedGuidance, GUIDANCE_CAUTIOUS_EXIT, GUIDANCE_FULL_EXIT, GUIDANCE_WATCH } from "@/lib/followedGuidance";
 import { useConfirmedReading } from "@/lib/readingHold";
 import {
@@ -518,6 +519,7 @@ function FollowedStockRow({
           >
             {name}
           </span>
+          <PureCrescent symbol={company.symbol} />
           <LossFlag symbol={company.symbol} />
         </span>
       </td>

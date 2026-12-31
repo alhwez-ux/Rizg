@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { PureCrescent } from "@/components/PureCrescent";
 import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
 import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { ar } from "@/lib/ar";
@@ -49,6 +50,7 @@ function FlowRow({
           className="min-w-0 truncate text-sm font-semibold text-zinc-100"
         >
           {row.name}
+          <PureCrescent symbol={row.symbol} />
         </button>
         <span className="font-mono text-xs tabular-nums text-zinc-300" dir="ltr">
           {row.symbol}

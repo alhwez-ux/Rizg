@@ -8,6 +8,7 @@ import { useLiveFeedQuotes } from "@/hooks/useLiveFeedQuotes";
 import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
 import { canonicalCloseFields, watchQuoteSymbols } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
 import {
@@ -448,6 +449,7 @@ function RatioRowView({
           className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
         >
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
         </button>
       </td>
@@ -516,6 +518,7 @@ function SurpriseRowView({
           className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
         >
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
         </button>
       </td>

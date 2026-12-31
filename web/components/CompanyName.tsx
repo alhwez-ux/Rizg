@@ -1,6 +1,7 @@
 "use client";
 
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 
 export function CompanyName({
@@ -18,6 +19,7 @@ export function CompanyName({
       {title ? (
         <span className="inline-flex items-center font-bold text-zinc-50">
           {title}
+          <PureCrescent symbol={symbol} />
           <LossFlag symbol={symbol} />
         </span>
       ) : null}

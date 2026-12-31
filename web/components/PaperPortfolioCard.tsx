@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CompanyName } from "@/components/CompanyName";
 import { GuidanceBadge } from "@/components/GuidanceBadge";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
 import { readFollowedCompanies } from "@/hooks/useMarketRadarList";
@@ -1150,7 +1151,10 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                       on ? "border-violet-200 bg-violet-700 text-white" : "border-zinc-700 bg-zinc-950 text-zinc-200"
                     }`}
                   >
-                    <span className="min-w-0 break-words">{pick.name}</span>
+                    <span className="inline-flex min-w-0 items-center break-words">
+                      {pick.name}
+                      <PureCrescent symbol={pick.symbol} />
+                    </span>
                     <span dir="ltr" className="font-mono">
                       {pick.symbol}
                     </span>
@@ -1288,7 +1292,9 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                       }}
                       className="max-w-full select-none whitespace-normal px-1 py-0.5 text-center text-[11px] font-bold leading-4"
                     >
-                      {shortCompanyName(item.symbolName)} <span dir="ltr">{item.symbol}</span>
+                      {shortCompanyName(item.symbolName)}
+                      <PureCrescent symbol={item.symbol} />{" "}
+                      <span dir="ltr">{item.symbol}</span>
                     </button>
                     {on && percentMode ? (
                       <input
@@ -1373,6 +1379,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                           <td>
                             <p className="break-words text-[11px] font-bold leading-tight text-zinc-50">
                               {name}
+                              <PureCrescent symbol={item.symbol} />
                               <LossFlag symbol={item.symbol} />
                             </p>
                             <p className="break-words text-[9px] leading-tight text-zinc-500">{item.source}</p>
@@ -1481,6 +1488,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 border-b border-zinc-800 px-1.5 py-1">
                         <p className="min-w-0 break-words text-[13px] font-bold leading-4 text-zinc-50">
                           {name}
+                          <PureCrescent symbol={item.symbol} />
                           <LossFlag symbol={item.symbol} />
                         </p>
                         <span dir="ltr" className="font-mono text-[11px] text-zinc-400">
@@ -1576,6 +1584,7 @@ export function PaperPortfolioCard({ shariahFilter }: { shariahFilter: ShariahFi
                       <tr key={`${item.id}-closed`}>
                         <td className="break-words text-[11px] font-bold text-zinc-50">
                           {shortCompanyName(item.name)}
+                          <PureCrescent symbol={item.symbol} />
                           <LossFlag symbol={item.symbol} />
                         </td>
                         <td dir="ltr" className="font-mono text-[11px] text-zinc-300">
@@ -1649,6 +1658,7 @@ function BuyLine({ name, symbol, onBuy }: { name: string; symbol: string; onBuy:
       >
         <span className="min-w-0 break-words text-zinc-100">
           {shortCompanyName(name)}
+          <PureCrescent symbol={symbol} />
           <LossFlag symbol={symbol} />
         </span>
         <span dir="ltr" className="shrink-0 font-mono text-zinc-400">

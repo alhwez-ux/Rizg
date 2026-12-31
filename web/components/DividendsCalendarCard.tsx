@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { PureCrescent } from "@/components/PureCrescent";
 import { ar } from "@/lib/ar";
 import {
   formatRiyadhDate,
@@ -113,6 +114,7 @@ export function DividendsCalendarCard({
                         className="text-start font-semibold text-zinc-100 hover:text-emerald-300"
                       >
                         {row.name}
+                        <PureCrescent symbol={row.symbol} />
                       </button>
                       <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
                         {row.sector ? <span>{row.sector}</span> : null}

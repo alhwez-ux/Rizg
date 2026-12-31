@@ -10,6 +10,7 @@ import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { canonicalCloseFields, entryCloseConflict } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { storeHuntEntryBuy } from "@/lib/liquidityHuntBuy";
 import { huntPriceTone, huntTargetNotice, type HuntRow } from "@/lib/liquidityHunt";
 import { nextHuntSort, orderHuntRows, type HuntSort, type HuntSortColumn } from "@/lib/liquidityHuntTableSort";
@@ -198,6 +199,7 @@ function HuntRowView({
           className="w-full min-w-0 whitespace-normal break-words text-[8px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
         >
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
         </button>
       </td>

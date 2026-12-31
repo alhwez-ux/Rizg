@@ -16,6 +16,7 @@ import { useQuoteFreshness } from "@/hooks/useQuoteFreshness";
 import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
 import { canonicalCloseFields, entryCloseConflict, watchQuoteSymbols } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { apiFetch } from "@/lib/api";
 import {
   buildEarningsDiscovery,
@@ -587,6 +588,7 @@ function StrategyRowView({
           className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
         >
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
         </button>
         {row.stale ? (

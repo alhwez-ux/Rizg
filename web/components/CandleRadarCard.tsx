@@ -5,6 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { CandlePatternModal } from "@/components/CandlePatternModal";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { QuoteSyncHint, UnsyncedPriceMark } from "@/components/QuoteSyncHint";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useCandleRadar } from "@/hooks/useCandleRadar";
@@ -13,9 +14,13 @@ import { useCanonicalQuote, useQuoteSession } from "@/hooks/useQuoteSession";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { ar } from "@/lib/ar";
 import {
+  CANDLE_LOOKBACK_OPTIONS,
   CANDLE_STATUSES,
+  DEFAULT_CANDLE_LOOKBACK,
   formatRewardRisk,
+  isCandleLookbackId,
   type CandleGuidance,
+  type CandleLookbackId,
   type CandleRadarRow,
   type CandleStatus,
 } from "@/lib/candleRadar";
@@ -68,14 +73,18 @@ export function CandleRadarCard({
   enabled?: boolean;
   onOpenSymbol?: (company: { symbol: string; name: string }) => void;
 }) {
-  const { rows, loading, error } = useCandleRadar(enabled, shariahFilter);
   const [statusFilter, setStatusFilter] = useState<CandleStatus | "all">("all");
+  const [lookback, setLookback] = useState<CandleLookbackId>(DEFAULT_CANDLE_LOOKBACK);
   const [query, setQuery] = useState("");
-  const [openStatus, setOpenStatus] = useState<CandleStatus | null>(null);
+  const [openRow, setOpenRow] = useState<CandleRadarRow | null>(null);
+  const { rows, loading, error } = useCandleRadar(enabled, shariahFilter, lookback);
   useNavView("candleStatusFilter", statusFilter, (value) => {
     if (value === "all" || (CANDLE_STATUSES as readonly string[]).includes(value)) {
       setStatusFilter(value as CandleStatus | "all");
     }
+  });
+  useNavView("candleLookback", lookback, (value) => {
+    if (isCandleLookbackId(value)) setLookback(value);
   });
   useNavView("candleSearch", query, setQuery);
   useTapeLastPrices(useMemo(() => rows.map((row) => row.symbol), [rows]));
@@ -104,6 +113,25 @@ export function CandleRadarCard({
           autoComplete="off"
           className="min-h-11 w-full max-w-md rounded-xl border px-3 text-sm outline-none"
         />
+      </div>
+      <div className="mb-3 flex flex-wrap items-center justify-center gap-1.5" role="group" aria-label={ar.candleRadarLookback}>
+        {CANDLE_LOOKBACK_OPTIONS.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            data-candle-lookback={option.id}
+            aria-pressed={lookback === option.id}
+            onClick={() => {
+              setLookback(option.id);
+              setOpenRow(null);
+            }}
+            className={`rounded-full border px-3 py-1 text-[12px] font-bold ${
+              lookback === option.id ? "border-violet-300 bg-violet-600 text-white" : "border-zinc-700 bg-zinc-900 text-zinc-200"
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-center gap-1.5" role="group" aria-label={ar.candleRadarTitle}>
         <FilterChip id="all" label={ar.candleRadarAll} active={statusFilter === "all"} onPick={() => setStatusFilter("all")} />
@@ -139,13 +167,17 @@ export function CandleRadarCard({
             </thead>
             <tbody>
               {visible.map((row) => (
-                <CandleRadarRowView key={row.symbol} row={row} onOpen={onOpenSymbol} onOpenPattern={setOpenStatus} />
+                <CandleRadarRowView key={row.symbol} row={row} onOpen={onOpenSymbol} onOpenPattern={setOpenRow} />
               ))}
             </tbody>
           </table>
         </div>
       )}
-      <CandlePatternModal status={openStatus} onClose={() => setOpenStatus(null)} />
+      <CandlePatternModal
+        status={openRow?.status ?? null}
+        contextNote={openRow?.contextNote}
+        onClose={() => setOpenRow(null)}
+      />
     </section>
   );
 }
@@ -183,7 +215,7 @@ function CandleRadarRowView({
 }: {
   row: CandleRadarRow;
   onOpen?: (company: { symbol: string; name: string }) => void;
-  onOpenPattern: (status: CandleStatus) => void;
+  onOpenPattern: (row: CandleRadarRow) => void;
 }) {
   const quote = useCanonicalQuote(row.symbol);
   const link = quoteLinkAttrs(quote);
@@ -205,6 +237,7 @@ function CandleRadarRowView({
           className="candle-radar-name w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight sm:text-xs"
         >
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
         </button>
       </td>
@@ -218,7 +251,7 @@ function CandleRadarRowView({
         <button
           type="button"
           data-candle-status={row.status}
-          onClick={() => onOpenPattern(row.status)}
+          onClick={() => onOpenPattern(row)}
           className="candle-status-chip rounded-full border px-2 py-0.5 text-[10px] font-bold sm:text-xs"
         >
           {row.status}

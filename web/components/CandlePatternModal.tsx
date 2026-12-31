@@ -70,9 +70,11 @@ function CandleMark({ item }: { item: CandleDraw }) {
 
 export function CandlePatternModal({
   status,
+  contextNote,
   onClose,
 }: {
   status: CandleStatus | null;
+  contextNote?: string | null;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -121,6 +123,9 @@ export function CandlePatternModal({
           ))}
         </svg>
         <p className="candle-modal-summary mt-3 text-xs leading-relaxed">{copy.summary}</p>
+        {contextNote ? (
+          <p className="candle-modal-context mt-2 text-xs font-semibold">{contextNote}</p>
+        ) : null}
         <p className="candle-modal-rule mt-2 rounded-xl border px-3 py-2 text-xs font-semibold">
           {copy.invalidation}
         </p>

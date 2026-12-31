@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { PureCrescent } from "@/components/PureCrescent";
 import { ar } from "@/lib/ar";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { fetchRankingMatrix, type RankingRow } from "@/lib/rankingMatrix";
@@ -202,7 +203,10 @@ function RankingTable({ rows }: { rows: Array<RankingRow & { financial_grade: Fi
                     <span className="w-5 text-xs text-zinc-500" dir="ltr">
                       #{index + 1}
                     </span>
-                    <span>{name || ar.dossierMissing}</span>
+                    <span className="inline-flex items-center">
+                      {name || ar.dossierMissing}
+                      <PureCrescent symbol={comp.symbol} />
+                    </span>
                   </span>
                   <span className="ps-7 font-mono text-xs font-normal text-zinc-400" dir="ltr">
                     {comp.symbol}

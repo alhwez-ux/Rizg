@@ -10,6 +10,7 @@ import { useFvgRadar } from "@/hooks/useFvgRadar";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { canonicalCloseFields } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { ar } from "@/lib/ar";
 import { fvgTargetNotice, type FvgRow } from "@/lib/fvgRadar";
 import { nextFvgSort, orderFvgRows, type FvgSort, type FvgSortColumn } from "@/lib/fvgTableSort";
@@ -157,6 +158,7 @@ function FvgRowView({
           className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
         >
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
         </button>
         {bos ? <FvgBosMark compact /> : null}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { PureCrescent } from "@/components/PureCrescent";
 import { apiFetch } from "@/lib/api";
 import { ar } from "@/lib/ar";
 import type { AnalystPickRow } from "@/lib/analystConsensus";
@@ -348,7 +349,10 @@ export function DigitalDesk({
                       <div className="flex items-center gap-2">
                         <CorrectionLamp kind={lamp} />
                         <div>
-                          <div className="font-bold text-zinc-100">{row.name}</div>
+                          <div className="inline-flex items-center font-bold text-zinc-100">
+                            {row.name}
+                            <PureCrescent symbol={row.symbol} />
+                          </div>
                           <div className="text-xs text-zinc-500">{row.symbol}</div>
                         </div>
                       </div>
@@ -495,7 +499,8 @@ function NewsList({
                 onClick={() => onOpen(company)}
                 className="rounded-full border border-white/15 px-2 py-0.5 text-[11px] font-bold text-zinc-200"
               >
-                {company.name} {company.symbol}
+                {company.name}
+                <PureCrescent symbol={company.symbol} /> {company.symbol}
               </button>
             ))}
           </div>
@@ -536,7 +541,10 @@ function ResilientNames({
               onClick={() => onOpen({ symbol: row.symbol, name: row.name })}
               className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-right"
             >
-              <span className="block text-sm font-bold text-zinc-50">{row.name}</span>
+              <span className="inline-flex items-center text-sm font-bold text-zinc-50">
+                {row.name}
+                <PureCrescent symbol={row.symbol} />
+              </span>
               <span className="text-[11px] text-zinc-400">{row.symbol}</span>
               <span className="ms-2 font-mono text-xs" dir="ltr">
                 {formatPrice(row.price)} <span className={signedClass(row.change)}>{formatPercent(row.change, 2)}</span>

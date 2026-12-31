@@ -9,6 +9,7 @@ import { useBosQuality } from "@/hooks/useBosQuality";
 import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { canonicalCloseFields } from "@/lib/quoteSession";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { ar } from "@/lib/ar";
 import type { BosDirection, BosRow } from "@/lib/bosQuality";
 import { bosTargets } from "@/lib/bosTargets";
@@ -170,6 +171,7 @@ function BosRowView({
           className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
         >
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
         </button>
       </td>

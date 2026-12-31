@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { DataSkeleton } from "@/components/DataSkeleton";
+import { PureCrescent } from "@/components/PureCrescent";
 import { useIchimokuFallback } from "@/hooks/useIchimokuFallback";
 import { useCanonicalQuote } from "@/hooks/useQuoteSession";
 import { useSessionOverview } from "@/hooks/useSessionOverview";
@@ -217,6 +218,7 @@ function IdentityCell({
       <span className="w-full truncate text-[11px] font-bold text-zinc-50">
         {tracked ? <span className="me-1 text-[10px] text-rose-200">{ar.overviewTracked}</span> : null}
         {short}
+        <PureCrescent symbol={symbol} />
       </span>
       <span className="whitespace-nowrap font-mono text-[10px] tabular-nums text-zinc-400" dir="ltr">
         {symbol}

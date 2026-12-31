@@ -12,6 +12,7 @@ import { quoteLinkAttrs } from "@/lib/quoteSession";
 import { useFastRebound } from "@/hooks/useFastRebound";
 import { useTapeLastPrices } from "@/hooks/useTapeLastPrices";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { ar } from "@/lib/ar";
 import {
   applyFastReboundLivePrice,
@@ -218,6 +219,7 @@ function FastReboundRowView({
           className="w-full min-w-0 whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]"
         >
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
         </button>
       </td>

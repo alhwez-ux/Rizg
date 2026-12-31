@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { IctTimingPill } from "@/components/IctTimingPill";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
 import { useIctTiming } from "@/hooks/useIctTiming";
 import { useCanonicalQuote } from "@/hooks/useQuoteSession";
@@ -175,6 +176,7 @@ function TradeBurstRowView({
           className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
         >
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
         </button>
       </td>

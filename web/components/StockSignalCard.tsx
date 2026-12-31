@@ -1,5 +1,6 @@
 "use client";
 
+import { PureCrescent } from "@/components/PureCrescent";
 import { SignalBadge, SuggestedPrices } from "@/components/SignalBadge";
 import { ar } from "@/lib/ar";
 import { formatMoney, formatPercent, formatPrice, formatRatio } from "@/lib/liquidity";
@@ -34,7 +35,12 @@ export function StockSignalCard({
           className="min-w-0 text-start"
         >
           <p className="font-mono text-lg font-semibold text-zinc-50">{row.symbol}</p>
-          {row.name ? <p className="truncate text-xs text-zinc-500">{row.name}</p> : null}
+          {row.name ? (
+            <p className="inline-flex max-w-full items-center truncate text-xs text-zinc-500">
+              {row.name}
+              <PureCrescent symbol={row.symbol} />
+            </p>
+          ) : null}
         </button>
         <div className="flex shrink-0 flex-col items-end gap-2">
           <SignalBadge row={row} />

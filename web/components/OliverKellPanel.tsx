@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { useOliverKell } from "@/hooks/useOliverKell";
 import { formatPrice } from "@/lib/liquidity";
 import {
@@ -202,6 +203,7 @@ function KellRow({
           className="w-full min-w-0 whitespace-normal break-words text-[10px] font-bold leading-tight text-zinc-50 sm:text-xs"
         >
           {short}
+          <PureCrescent symbol={symbol} />
           <LossFlag symbol={symbol} />
         </button>
         <p className="font-mono text-[10px] text-zinc-500" dir="ltr">

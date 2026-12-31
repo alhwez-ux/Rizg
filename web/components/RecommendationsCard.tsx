@@ -8,6 +8,7 @@ import { FinancialGradeBadge } from "@/components/GradeBadge";
 import { DataSkeleton } from "@/components/DataSkeleton";
 import { LiquidityRadarCard } from "@/components/LiquidityRadarCard";
 import { LossFlag } from "@/components/LossFlag";
+import { PureCrescent } from "@/components/PureCrescent";
 import { CloseRecommendationIcon } from "@/components/CloseRecommendationIcon";
 import { PathBadge } from "@/components/PathBadge";
 import { StaleSnapshotBadge } from "@/components/StaleSnapshotBadge";
@@ -592,7 +593,10 @@ export function RecommendationsCard({ shariahFilter = "all" }: { shariahFilter?:
                 className="inline-flex min-h-11 items-center gap-2 rounded-full border border-rose-400/40 bg-zinc-950/50 px-3 text-xs font-semibold text-rose-50"
               >
                 <span dir="ltr" className="font-mono tabular-nums">{row.symbol}</span>
-                <span>{shortCompanyName(row.name) || row.name}</span>
+                <span className="inline-flex items-center">
+                  {shortCompanyName(row.name) || row.name}
+                  <PureCrescent symbol={row.symbol} />
+                </span>
                 <span dir="ltr" className="font-mono tabular-nums">{Number.isFinite(row.close_price) ? formatPrice(row.close_price) : "—"}</span>
               </button>
             ))}
@@ -795,6 +799,7 @@ function CloseRecoRow({
       <td className={CLOSE_CELL}>
         <span title={row.name} className="block whitespace-normal break-words text-[9px] font-bold leading-tight text-zinc-50 sm:text-[11px]">
           {name}
+          <PureCrescent symbol={row.symbol} />
           <LossFlag symbol={row.symbol} />
         </span>
         <FinancialGradeBadge symbol={row.symbol} />

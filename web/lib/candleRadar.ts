@@ -29,11 +29,46 @@ export type CandleGuidance = (typeof CANDLE_GUIDANCE)[number];
 export const CANDLE_UNSYNCED = "غير متزامن";
 export const CANDLE_BAND = "خارج نطاق ±10%";
 
+export const CANDLE_LOOKBACKS = ["3-5", "10", "20"] as const;
+export type CandleLookbackId = (typeof CANDLE_LOOKBACKS)[number];
+export const DEFAULT_CANDLE_LOOKBACK: CandleLookbackId = "10";
+
+export const CANDLE_LOOKBACK_OPTIONS: ReadonlyArray<{
+  id: CandleLookbackId;
+  sessions: number;
+  minSessions: number;
+  minMove: number;
+  label: string;
+  noteSpan: string;
+}> = [
+  { id: "3-5", sessions: 5, minSessions: 3, minMove: 0.006, label: "3–5 جلسات", noteSpan: "3–5 جلسات" },
+  { id: "10", sessions: 10, minSessions: 8, minMove: 0.012, label: "10 جلسات", noteSpan: "10 جلسات" },
+  { id: "20", sessions: 20, minSessions: 16, minMove: 0.02, label: "20 جلسة", noteSpan: "20 جلسة" },
+];
+
+export type PriorTrend = "هابط" | "صاعد" | "عرضي";
+
+export interface PriorContext {
+  lookback: CandleLookbackId;
+  sessions: number;
+  trend: PriorTrend;
+  changePct: number | null;
+  note: string;
+}
+
 const BREAKOUT_LOOKBACK = 20;
 const VOLUME_LOOKBACK = 20;
 const RVOL_CONFIRM = 1.2;
 const MIN_BARS = 3;
 const REWARD_R = 2;
+
+export function candleLookbackOption(id: CandleLookbackId = DEFAULT_CANDLE_LOOKBACK) {
+  return CANDLE_LOOKBACK_OPTIONS.find((item) => item.id === id) ?? CANDLE_LOOKBACK_OPTIONS[1];
+}
+
+export function isCandleLookbackId(value: string): value is CandleLookbackId {
+  return (CANDLE_LOOKBACKS as readonly string[]).includes(value);
+}
 
 export interface CandleBar {
   date: string;
@@ -60,6 +95,9 @@ export interface CandleRadarRow {
   actionable: boolean;
   gate: string | null;
   invalidation: string;
+  priorTrend: PriorTrend;
+  lookback: CandleLookbackId;
+  contextNote: string;
 }
 
 export const CANDLE_PATTERN_COPY: Record<
@@ -167,15 +205,76 @@ function risingInto(bars: CandleBar[]): boolean {
   return bars[bars.length - 2].close > bars[bars.length - 3].close;
 }
 
-export function reversalCandle(bars: CandleBar[]): boolean {
+function closeSlope(closes: number[]): number {
+  const n = closes.length;
+  if (n < 2) return 0;
+  let sumX = 0;
+  let sumY = 0;
+  let sumXY = 0;
+  let sumXX = 0;
+  for (let i = 0; i < n; i += 1) {
+    sumX += i;
+    sumY += closes[i];
+    sumXY += i * closes[i];
+    sumXX += i * i;
+  }
+  const denom = n * sumXX - sumX * sumX;
+  if (denom === 0) return 0;
+  return (n * sumXY - sumX * sumY) / denom;
+}
+
+function averageRangePct(window: CandleBar[]): number {
+  if (!window.length) return 0;
+  const total = window.reduce((sum, bar) => sum + (bar.close > 0 ? (bar.high - bar.low) / bar.close : 0), 0);
+  return total / window.length;
+}
+
+export function priorBars(bars: CandleBar[], lookback: CandleLookbackId = DEFAULT_CANDLE_LOOKBACK): CandleBar[] {
+  const option = candleLookbackOption(lookback);
+  return bars.slice(-(option.sessions + 1), -1);
+}
+
+export function measurePriorTrend(
+  bars: CandleBar[],
+  lookback: CandleLookbackId = DEFAULT_CANDLE_LOOKBACK,
+): PriorContext {
+  const option = candleLookbackOption(lookback);
+  const window = priorBars(bars, lookback);
+  const noteFor = (trend: PriorTrend) => `السياق السابق: ${trend} خلال ${option.noteSpan}`;
+  if (window.length < option.minSessions) {
+    return { lookback, sessions: window.length, trend: "عرضي", changePct: null, note: noteFor("عرضي") };
+  }
+  const closes = window.map((bar) => bar.close);
+  const first = closes[0];
+  const last = closes[closes.length - 1];
+  if (!(first > 0) || !(last > 0)) {
+    return { lookback, sessions: window.length, trend: "عرضي", changePct: null, note: noteFor("عرضي") };
+  }
+  const changePct = ((last - first) / first) * 100;
+  const slopeMove = (closeSlope(closes) * (closes.length - 1)) / first;
+  const netMove = (last - first) / first;
+  const threshold = Math.max(option.minMove, 0.45 * averageRangePct(window));
+  let trend: PriorTrend = "عرضي";
+  if (netMove <= -threshold && slopeMove < 0) trend = "هابط";
+  else if (netMove >= threshold && slopeMove > 0) trend = "صاعد";
+  return { lookback, sessions: window.length, trend, changePct, note: noteFor(trend) };
+}
+
+export function reversalKind(bars: CandleBar[]): "hammer" | "star" | null {
   const candle = bars.at(-1);
-  if (!candle) return false;
+  if (!candle) return null;
   const body = Math.max(bodySize(candle), candle.close * 0.001);
   const upper = candle.high - bodyTop(candle);
   const lower = bodyBottom(candle) - candle.low;
   const hammer = lower >= body * 2 && upper <= body && candle.close >= (candle.high + candle.low) / 2 && decliningInto(bars);
   const star = upper >= body * 2 && lower <= body && candle.close <= (candle.high + candle.low) / 2 && risingInto(bars);
-  return hammer || star;
+  if (hammer) return "hammer";
+  if (star) return "star";
+  return null;
+}
+
+export function reversalCandle(bars: CandleBar[]): boolean {
+  return reversalKind(bars) != null;
 }
 
 export function declineCandle(bars: CandleBar[]): boolean {
@@ -185,16 +284,19 @@ export function declineCandle(bars: CandleBar[]): boolean {
   return bearish(candle) && candle.close < previous.close;
 }
 
-export function classifyCandle(bars: CandleBar[]): CandleStatus {
+export function classifyCandle(bars: CandleBar[], lookback: CandleLookbackId = DEFAULT_CANDLE_LOOKBACK): CandleStatus {
   if (bars.length < 2) return "ترقب";
   const candle = bars[bars.length - 1];
   const previous = bars[bars.length - 2];
-  if (bearishEngulfing(previous, candle)) return "ابتلاع بيعي";
-  if (bullishEngulfing(previous, candle)) return "ابتلاع شرائي";
+  const prior = measurePriorTrend(bars, lookback);
+  if (bearishEngulfing(previous, candle)) return prior.trend === "صاعد" ? "ابتلاع بيعي" : "ترقب";
+  if (bullishEngulfing(previous, candle)) return prior.trend === "هابط" ? "ابتلاع شرائي" : "ترقب";
   if (bullishBreakout(bars)) return "اختراق شرائي";
   if (bearishBreakout(bars)) return "اختراق بيعي";
-  if (reversalCandle(bars)) return "انعكاس";
-  if (declineCandle(bars)) return "هبوط";
+  const reversal = reversalKind(bars);
+  if (reversal === "hammer") return prior.trend === "هابط" ? "انعكاس" : "ترقب";
+  if (reversal === "star") return prior.trend === "صاعد" ? "انعكاس" : "ترقب";
+  if (declineCandle(bars)) return prior.trend === "صاعد" ? "هبوط" : "ترقب";
   return "ترقب";
 }
 
@@ -236,12 +338,13 @@ function levelsFor(
   bars: CandleBar[],
   price: number,
   prevClose: number | null,
+  priorTrend: PriorTrend,
 ): { target: number | null; stop: number | null; rr: number | null; bias: "buy" | "sell" | "watch" } {
   const candle = bars.at(-1);
   const previous = bars.at(-2);
   if (!candle || !(price > 0)) return { target: null, stop: null, rr: null, bias: "watch" };
 
-  if (status === "ابتلاع شرائي" || status === "اختراق شرائي" || (status === "انعكاس" && decliningInto(bars))) {
+  if (status === "ابتلاع شرائي" || status === "اختراق شرائي" || (status === "انعكاس" && priorTrend === "هابط")) {
     const rawStop = status === "اختراق شرائي" ? Math.min(candle.low, previous?.low ?? candle.low) : candle.low;
     const stop = moneyRound(rawStop, "down");
     if (!(stop < price)) return { target: null, stop: null, rr: null, bias: "watch" };
@@ -253,7 +356,7 @@ function levelsFor(
     return { target, stop, rr, bias: status === "انعكاس" ? "watch" : "buy" };
   }
 
-  if (status === "ابتلاع بيعي" || status === "اختراق بيعي" || status === "هبوط" || (status === "انعكاس" && risingInto(bars))) {
+  if (status === "ابتلاع بيعي" || status === "اختراق بيعي" || status === "هبوط" || (status === "انعكاس" && priorTrend === "صاعد")) {
     const rawStop = status === "اختراق بيعي" ? Math.max(candle.high, previous?.high ?? candle.high) : candle.high;
     const stop = moneyRound(rawStop, "up");
     if (!(stop > price)) return { target: null, stop: null, rr: null, bias: "watch" };
@@ -316,6 +419,7 @@ export function buildCandleRadarRow(input: {
   liveVolume?: number | null;
   sessionDate?: string | null;
   filter: ShariahFilter;
+  lookback?: CandleLookbackId;
 }): CandleRadarRow | null {
   const symbol = input.symbol.trim().toUpperCase();
   const name = displayCompanyTitle(symbol, input.name || "") || input.name || symbol;
@@ -328,7 +432,9 @@ export function buildCandleRadarRow(input: {
     input.quote && !unsynced
       ? overlayLiveBar(input.bars, input.quote, input.sessionDate || input.quote.sessionDate, input.liveVolume ?? null)
       : input.bars.map(asCandle);
-  const status = bars.length >= MIN_BARS ? classifyCandle(bars) : "ترقب";
+  const lookback = input.lookback ?? DEFAULT_CANDLE_LOOKBACK;
+  const prior = measurePriorTrend(bars, lookback);
+  const status = bars.length >= MIN_BARS ? classifyCandle(bars, lookback) : "ترقب";
   const copy = CANDLE_PATTERN_COPY[status];
   const lastBarClose = input.bars.at(-1)?.close ?? null;
   const closePrice = isPostCloseSession()
@@ -359,10 +465,13 @@ export function buildCandleRadarRow(input: {
       actionable: false,
       gate: CANDLE_UNSYNCED,
       invalidation: copy.invalidation,
+      priorTrend: prior.trend,
+      lookback,
+      contextNote: prior.note,
     };
   }
 
-  const plan = levelsFor(status, bars, price, fields.prevClose);
+  const plan = levelsFor(status, bars, price, fields.prevClose, prior.trend);
   const blocked = outOfBand;
   const guidance: CandleGuidance = blocked
     ? "مراقبة"
@@ -389,6 +498,9 @@ export function buildCandleRadarRow(input: {
     actionable: showLevels,
     gate: blocked ? CANDLE_BAND : null,
     invalidation: copy.invalidation,
+    priorTrend: prior.trend,
+    lookback,
+    contextNote: prior.note,
   };
 }
 
@@ -422,6 +534,7 @@ export function buildCandleRadarRows(
   tapeQuotes: LiveStockQuote[],
   series: Map<string, OhlcBar[]>,
   filter: ShariahFilter,
+  lookback: CandleLookbackId = DEFAULT_CANDLE_LOOKBACK,
 ): CandleRadarRow[] {
   const rows: CandleRadarRow[] = [];
   for (const quote of candleRadarCandidates(session, filter)) {
@@ -434,6 +547,7 @@ export function buildCandleRadarRows(
       liveVolume: tape?.volume ?? null,
       sessionDate: session.sessionDate,
       filter,
+      lookback,
     });
     if (row) rows.push(row);
   }
