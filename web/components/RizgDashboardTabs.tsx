@@ -39,6 +39,7 @@ import { CorrectionRadarCard } from "@/components/CorrectionRadarCard";
 import { IntradayScalpCard } from "@/components/IntradayScalpCard";
 import { TradeBurstRadarCard } from "@/components/TradeBurstRadarCard";
 import { ReversalRadarCard } from "@/components/ReversalRadarCard";
+import { PreSpikeRadarCard } from "@/components/PreSpikeRadarCard";
 import { CandleRadarCard } from "@/components/CandleRadarCard";
 import { InvestmentRadarCard } from "@/components/InvestmentRadarCard";
 import { StructureRadarCard } from "@/components/StructureRadarCard";
@@ -1236,6 +1237,7 @@ function DashboardShell() {
         {!watchOpen && (focus === "reversal" || focus === "reboundGroup") && visible.toolReversal ? (
           <PanelBoundary>
             <ReversalRadarCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
+            <PreSpikeRadarCard shariahFilter={shariahFilter} enabled onOpenSymbol={openWatchedCompany} />
           </PanelBoundary>
         ) : null}
         {!watchOpen &&
