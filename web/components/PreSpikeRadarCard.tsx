@@ -8,8 +8,11 @@ import { PureCrescent } from "@/components/PureCrescent";
 import { usePreSpikeRadar } from "@/hooks/usePreSpikeRadar";
 import { formatPrice } from "@/lib/liquidity";
 import {
+  computeMaskedRiskPct,
+  formatRiskPct,
   preSpikeActionEnabled,
   preSpikeLevelsMasked,
+  riskPctTone,
   type PreSpikeRow,
   type PreSpikeStatus,
 } from "@/lib/preSpikeRadar";
@@ -26,6 +29,7 @@ const COPY = {
   last: "السعر",
   entry: "منطقة الدخول",
   stop: "وقف الخسارة",
+  risk: "المخاطرة %",
   invalidation: "الإبطال",
   reason: "السبب",
   action: "متابعة",
@@ -49,16 +53,23 @@ const STATUS_TONE: Record<PreSpikeStatus, string> = {
 const STATUSES: PreSpikeStatus[] = ["PRE_SPIKE_READY", "WATCH", "TRAP_WARNING", "BLOCKED_BASIS"];
 
 const COLUMNS = [
-  { id: "name", label: "الشركة", width: "16%" },
+  { id: "name", label: "الشركة", width: "14%" },
   { id: "symbol", label: "الرمز", width: "8%" },
-  { id: "price", label: COPY.last, width: "9%" },
-  { id: "score", label: COPY.score, width: "8%" },
-  { id: "entry", label: COPY.entry, width: "13%" },
-  { id: "stop", label: COPY.stop, width: "11%" },
-  { id: "status", label: "الحالة", width: "14%" },
-  { id: "reason", label: COPY.reason, width: "13%" },
+  { id: "price", label: COPY.last, width: "8%" },
+  { id: "score", label: COPY.score, width: "7%" },
+  { id: "entry", label: COPY.entry, width: "12%" },
+  { id: "stop", label: COPY.stop, width: "10%" },
+  { id: "risk", label: COPY.risk, width: "9%" },
+  { id: "status", label: "الحالة", width: "13%" },
+  { id: "reason", label: COPY.reason, width: "11%" },
   { id: "action", label: COPY.action, width: "8%" },
 ] as const;
+
+const RISK_TONE: Record<"tight" | "moderate" | "wide", string> = {
+  tight: "text-emerald-200",
+  moderate: "text-amber-200",
+  wide: "text-rose-200",
+};
 
 export function PreSpikeRadarCard({
   shariahFilter = "all",
@@ -203,6 +214,9 @@ function PreSpikeRowView({
   const name = shortCompanyName(row.name) || row.name;
   const entryText = masked || row.entryZone == null ? "—" : `${formatPrice(row.entryZone.from)}–${formatPrice(row.entryZone.to)}`;
   const stopText = masked || row.stopLoss == null ? "—" : formatPrice(row.stopLoss);
+  const riskPct = masked ? null : computeMaskedRiskPct(row);
+  const riskText = formatRiskPct(riskPct);
+  const riskTone = riskPctTone(riskPct);
   return (
     <tr data-pre-spike-row={row.symbol} data-pre-spike-status={row.status} className="bg-zinc-950/40">
       <td className={CELL}>
@@ -231,6 +245,13 @@ function PreSpikeRowView({
       </td>
       <td className={`${NUM} ${masked ? "text-zinc-500" : "text-rose-200"}`} dir="ltr" data-pre-spike-level={masked ? "masked" : undefined}>
         {stopText}
+      </td>
+      <td
+        className={`${NUM} ${riskPct == null ? "text-zinc-500" : RISK_TONE[riskTone ?? "moderate"]}`}
+        dir="ltr"
+        data-pre-spike-risk={riskPct == null ? "masked" : riskTone ?? undefined}
+      >
+        {riskText}
       </td>
       <td className={CELL}>
         <span className={`inline-flex max-w-full rounded-full border px-1.5 py-0.5 text-[8px] font-bold sm:text-[10px] ${STATUS_TONE[row.status]}`}>

@@ -72,6 +72,45 @@ export function preSpikeActionEnabled(row: Pick<PreSpikeRow, "status" | "stopLos
   return row.status === "PRE_SPIKE_READY" && row.entryZone != null && row.stopLoss != null;
 }
 
+type RiskPctRow = {
+  status?: string | null;
+  entry?: number | null;
+  entry_zone?: unknown;
+  entryZone?: PreSpikeEntryZone | null;
+  stop_loss?: number | null;
+  stopLoss?: number | null;
+};
+
+/** Low bound of a single entry or an entry zone. */
+export function preSpikeEntryPrice(row: RiskPctRow): number | null {
+  const single = toFiniteNumber(row.entry) ?? toFiniteNumber(row.entry_zone);
+  if (single != null) return single;
+  const zone = row.entryZone ?? parseEntryZone(row.entry_zone);
+  if (!zone) return null;
+  return Math.min(zone.from, zone.to);
+}
+
+export function computeMaskedRiskPct(row: RiskPctRow): number | null {
+  const status = String(row.status ?? "").trim().toUpperCase();
+  if (status === "TRAP_WARNING" || status === "BLOCKED_BASIS") return null;
+  const entry = preSpikeEntryPrice(row);
+  const stop = toFiniteNumber(row.stopLoss ?? row.stop_loss);
+  if (entry == null || stop == null || !(entry > 0) || !(stop > 0) || stop >= entry) return null;
+  return ((entry - stop) / entry) * 100;
+}
+
+export function formatRiskPct(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return `${value.toFixed(1)}%`;
+}
+
+export function riskPctTone(value: number | null): "tight" | "moderate" | "wide" | null {
+  if (value == null || !Number.isFinite(value)) return null;
+  if (value <= 3) return "tight";
+  if (value <= 7) return "moderate";
+  return "wide";
+}
+
 export async function fetchPreSpikeRadar(): Promise<PreSpikeRadarResponse> {
   const response = await apiFetch("/api/v1/pre-spike-radar/scan", { timeoutMs: READ_TIMEOUT_MS });
   const payload = await response.json().catch(() => null);
