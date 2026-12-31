@@ -23,6 +23,7 @@ export const CAUTIOUS_EXIT = "خروج حذر";
 export const FULL_EXIT = "خروج كلي";
 export const LIQUIDITY_EXIT_WARN = "تحذير خروج سيولة";
 export const LIQUIDITY_EXIT_CRITICAL = "خروج سيولة طارئ · بيانات عمق ناقصة";
+export const LIQUIDITY_EXIT_RESTRICTED = "خروج سيولة مقيّد · ثقة منخفضة · بيانات عمق ناقصة";
 
 export type AlertBlockReason =
   | "FEED_STALE"
@@ -46,7 +47,7 @@ export interface AlertCooldownMark {
   price: number | null;
 }
 
-export type AlertDowngradeReason = "LIQUIDITY_BELOW_FLOOR" | "SINGLE_WICK_EXIT" | "INCOMPLETE_SETUP";
+export type AlertDowngradeReason = "LIQUIDITY_BELOW_FLOOR" | "SINGLE_WICK_EXIT" | "INCOMPLETE_SETUP" | "MISSING_DEPTH";
 
 export interface CanonicalFeed {
   live: boolean;
@@ -106,12 +107,17 @@ function isExitAlert(alert: MarketAlert): boolean {
     alert.title.includes(FULL_EXIT) ||
     alert.title.includes(CAUTIOUS_EXIT) ||
     alert.title.includes(LIQUIDITY_EXIT_WARN) ||
-    alert.title.includes(LIQUIDITY_EXIT_CRITICAL)
+    alert.title.includes(LIQUIDITY_EXIT_CRITICAL) ||
+    alert.title.includes(LIQUIDITY_EXIT_RESTRICTED)
   );
 }
 
 function isCriticalFallbackExit(alert: MarketAlert): boolean {
   return alert.title.includes(LIQUIDITY_EXIT_CRITICAL);
+}
+
+function isRestrictedFallbackExit(alert: MarketAlert): boolean {
+  return alert.title.includes(LIQUIDITY_EXIT_RESTRICTED);
 }
 
 function isEntryAlert(alert: MarketAlert): boolean {
@@ -177,10 +183,14 @@ export function alertEligibility(input: EligibilityInput): Eligibility {
   let shown = alert;
   let downgrade: AlertDowngradeReason | null = null;
 
-  if (isCriticalFallbackExit(alert)) {
-    seen.add(key);
-    input.cooldown?.set(cooldownKey, { at: now.getTime(), price: firedPrice });
-    return { ok: true, alert: shown, downgrade };
+  if (isCriticalFallbackExit(alert) || isRestrictedFallbackExit(alert)) {
+    if (!feed.live || feed.sourceState === "cached_closed") {
+      return { ok: false, reason: feed.sourceState === "cached_closed" ? "SOURCE_CLOSED" : "FEED_STALE" };
+    }
+    if (isCriticalFallbackExit(alert)) {
+      shown = retitle(shown, LIQUIDITY_EXIT_CRITICAL, LIQUIDITY_EXIT_RESTRICTED);
+      downgrade = "MISSING_DEPTH";
+    }
   }
 
   if (isEntryAlert(alert)) {

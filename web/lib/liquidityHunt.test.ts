@@ -81,6 +81,15 @@ const done = huntTargetNotice({ lastPrice: 11.2, target: 11.2, stop: 9.69 });
 assert.equal(done?.achieved, true);
 assert.equal(done?.tight, false);
 
+const overlayGap = huntTargetNotice({ lastPrice: 8.02, scanPrice: 1.07, target: 1.11, stop: 1.07, support: 1.08, sweep: 1.07, structure: 1.11 });
+assert.equal(overlayGap?.achieved, false);
+
+const staleScanHit = huntTargetNotice({ lastPrice: 26.2, scanPrice: 24.12, target: 24.54, stop: 23.34, support: 23.71, sweep: 23.34, structure: 24.55 });
+assert.equal(staleScanHit?.achieved, false);
+
+const alignedHit = huntTargetNotice({ lastPrice: 11.3, scanPrice: 11.3, target: 11.2, stop: 9.69, entry: 11.05, targetHit: true });
+assert.equal(alignedHit?.achieved, true);
+
 const touching = huntTargetNotice({ lastPrice: 649.5, target: 650.5, stop: 599.49, entry: 650 });
 assert.equal(touching?.atEntry, true);
 assert.equal(touching?.tight, true);

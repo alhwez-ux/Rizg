@@ -114,32 +114,64 @@ export interface HuntTargetNotice {
 const ENTRY_TOUCH = 0.002;
 const TIGHT_REWARD_R = 0.1;
 
+const HUNT_ALIGN_RATIO = 1.15;
+const HUNT_BASIS_RATIO = 1.25;
+
+export type HuntNoticeRow = Pick<HuntRow, "lastPrice" | "target" | "stop"> & {
+  entry?: number | null;
+  /** Scan print before the card overlays the live TickerChart quote. */
+  scanPrice?: number | null;
+  support?: number | null;
+  sweep?: number | null;
+  structure?: number | null;
+  targetHit?: boolean;
+};
+
+function huntRatioAligned(left: number, right: number, limit: number): boolean {
+  if (!(left > 0) || !(right > 0)) return false;
+  const ratio = left / right;
+  return ratio >= 1 / limit && ratio <= limit;
+}
+
+/** Live overlay may paint a hit only when it still sits on the scan basis. */
+export function huntNoticeBasisOk(row: HuntNoticeRow): boolean {
+  const price = row.lastPrice;
+  if (!(price > 0)) return false;
+  const scan = row.scanPrice != null && row.scanPrice > 0 ? row.scanPrice : price;
+  if (!huntRatioAligned(price, scan, HUNT_ALIGN_RATIO)) return false;
+  if (row.target != null && row.target > 0 && price / row.target >= HUNT_BASIS_RATIO) return false;
+  if (row.target != null && row.target > 0 && row.target / price >= HUNT_BASIS_RATIO) return false;
+  return true;
+}
+
 /** Display-only read of the price already on the card. Does not recompute the hunt. */
-export function huntTargetNotice(
-  row: Pick<HuntRow, "lastPrice" | "target" | "stop"> & { entry?: number | null },
-): HuntTargetNotice | null {
+export function huntTargetNotice(row: HuntNoticeRow): HuntTargetNotice | null {
   const target = row.target;
   const price = row.lastPrice;
   if (target == null || !(target > 0) || !(price > 0)) return null;
-  const achieved = price >= target;
-  const remaining = achieved ? 0 : target - price;
+  const scan = row.scanPrice != null && row.scanPrice > 0 ? row.scanPrice : price;
+  const basisOk = huntNoticeBasisOk(row);
+  const scanHit = row.targetHit === true || scan >= target;
+  const achieved = basisOk && price >= target && scanHit;
+  const remaining = achieved ? 0 : Math.max(target - price, 0);
   const entry = row.entry;
   return {
     achieved,
-    stopHit: !achieved && row.stop != null && price <= row.stop,
+    stopHit: basisOk && !achieved && row.stop != null && price <= row.stop && (row.scanPrice == null || scan <= row.stop),
     remaining,
     remainingPct: achieved ? 0 : (remaining / price) * 100,
-    atEntry: priceTouchesEntry(price, entry),
+    atEntry: basisOk && priceTouchesEntry(price, entry),
     tight: !achieved && targetDistanceIsTight(target, entry, row.stop),
   };
 }
 
 export function huntPriceTone(
-  row: Pick<HuntRow, "lastPrice" | "target" | "stop" | "entry">,
+  row: Pick<HuntRow, "lastPrice" | "target" | "stop" | "entry"> & { scanPrice?: number | null; targetHit?: boolean },
 ): "entry" | "sell" | null {
   const price = row.lastPrice;
   if (!(price > 0)) return null;
-  if (row.target != null && price >= row.target) return "sell";
+  const notice = huntTargetNotice(row);
+  if (notice?.achieved) return "sell";
   if (row.stop != null && price <= row.stop) return null;
   if (row.entry != null && (price >= row.entry || priceTouchesEntry(price, row.entry))) return "entry";
   return null;

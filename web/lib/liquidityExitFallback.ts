@@ -1,5 +1,7 @@
 import type { LiveFeedClientSnapshot } from "@/lib/liveFeedQuote";
+import { liveFeedClientFresh } from "@/lib/liveFeedQuote";
 import type { LiveStockQuote } from "@/lib/liveFeed";
+import { LIVE_FEED_MAX_AGE_MS, liveFeedAgeMs } from "@/lib/liveFeed";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import type { MarketAlert } from "@/lib/notifications";
 import { isBlockedSymbol } from "@/lib/shariah";
@@ -7,6 +9,7 @@ import { canonicalScreenQuote, drawdownFromHigh } from "@/lib/canonicalScreenQuo
 
 export const LIQUIDITY_EXIT_WARN = "تحذير خروج سيولة";
 export const LIQUIDITY_EXIT_CRITICAL = "خروج سيولة طارئ · بيانات عمق ناقصة";
+export const LIQUIDITY_EXIT_RESTRICTED = "خروج سيولة مقيّد · ثقة منخفضة · بيانات عمق ناقصة";
 export const SWING_REVERSAL_PCT = 5.5;
 
 const TIER_DRAWDOWN = {
@@ -47,6 +50,14 @@ const LARGE_CAP = new Set([
 
 export type LiquidityTier = keyof typeof TIER_DRAWDOWN;
 
+export interface FallbackExitContext {
+  live?: boolean;
+  sourceState?: LiveFeedClientSnapshot["sourceState"];
+  receivedAt?: string | null;
+  depthPresent?: boolean;
+  now?: Date;
+}
+
 export function liquidityTier(symbol: string, price: number | null, high: number | null, low: number | null): LiquidityTier {
   const ticker = symbol.trim().toUpperCase();
   if (LARGE_CAP.has(ticker)) return "large";
@@ -55,11 +66,26 @@ export function liquidityTier(symbol: string, price: number | null, high: number
   return "mid";
 }
 
-export function fallbackExitForQuote(quote: LiveStockQuote, now: Date = new Date()): MarketAlert | null {
+function quoteAgeMs(quote: LiveStockQuote, receivedAt: string | null | undefined, now: Date): number | null {
+  return liveFeedAgeMs(quote.asOf ?? receivedAt ?? null, now);
+}
+
+/** Canonical live-feed quotes carry price and session range only. Depth is absent unless a caller proves otherwise. */
+export function fallbackQuoteFresh(quote: LiveStockQuote, context: FallbackExitContext = {}): boolean {
+  const now = context.now ?? new Date();
+  if (context.live === false) return false;
+  if (context.sourceState === "cached_closed" || context.sourceState === "awaiting_first_ingest") return false;
+  const age = quoteAgeMs(quote, context.receivedAt, now);
+  if (age != null && age > LIVE_FEED_MAX_AGE_MS) return false;
+  return quote.price > 0;
+}
+
+export function fallbackExitForQuote(quote: LiveStockQuote, now: Date = new Date(), context: FallbackExitContext = {}): MarketAlert | null {
   const screen = canonicalScreenQuote(quote, null);
   const price = screen.price;
   const high = screen.high;
   if (price == null || high == null) return null;
+  if (!fallbackQuoteFresh(quote, { ...context, now })) return null;
   const symbol = quote.symbol.trim().toUpperCase();
   if (!symbol || isBlockedSymbol(symbol, null, quote.name ?? undefined)) return null;
   const name = displayCompanyTitle(symbol, quote.name ?? undefined) || quote.name || symbol;
@@ -68,14 +94,15 @@ export function fallbackExitForQuote(quote: LiveStockQuote, now: Date = new Date
   const bands = TIER_DRAWDOWN[tier];
   const drawdown = drawdownFromHigh(price, high) ?? 0;
   const reversed = high > (screen.open ?? 0) || high > price;
-  const critical = drawdown >= bands.critical;
+  const severe = drawdown >= bands.critical;
   const warning = drawdown >= bands.warn || (reversed && drawdown >= SWING_REVERSAL_PCT);
-  if (!critical && !warning) return null;
-  const title = critical ? LIQUIDITY_EXIT_CRITICAL : LIQUIDITY_EXIT_WARN;
+  if (!severe && !warning) return null;
+  const depthPresent = context.depthPresent === true;
+  const title = severe && depthPresent ? LIQUIDITY_EXIT_CRITICAL : severe ? LIQUIDITY_EXIT_RESTRICTED : LIQUIDITY_EXIT_WARN;
   const at = now.toISOString();
   const day = at.slice(0, 10);
   return {
-    id: `${critical ? "exit-critical" : "exit-warn"}-${symbol}-${day}`,
+    id: `${severe && depthPresent ? "exit-critical" : severe ? "exit-restricted" : "exit-warn"}-${symbol}-${day}`,
     kind: "trap",
     type: "alert",
     symbol,
@@ -90,15 +117,23 @@ export function fallbackExitForQuote(quote: LiveStockQuote, now: Date = new Date
   };
 }
 
-/** Live-feed fallback exits. A closed or cached snapshot stays silent. */
+/** Live-feed fallback exits. A closed, cached, or stale snapshot stays silent. */
 export function fallbackLiquidityExitAlerts(
   feed: LiveFeedClientSnapshot | null | undefined,
   now: Date = new Date(),
 ): MarketAlert[] {
   if (!feed?.live || !feed.stocks?.length) return [];
+  if (feed.sourceState === "cached_closed" || feed.sourceState === "awaiting_first_ingest") return [];
+  if (!liveFeedClientFresh(feed, now)) return [];
   const alerts: MarketAlert[] = [];
   for (const quote of feed.stocks) {
-    const alert = fallbackExitForQuote(quote, now);
+    const alert = fallbackExitForQuote(quote, now, {
+      live: feed.live,
+      sourceState: feed.sourceState,
+      receivedAt: feed.receivedAt,
+      depthPresent: false,
+      now,
+    });
     if (alert) alerts.push(alert);
   }
   return alerts;
@@ -115,9 +150,13 @@ export function mergeFallbackLiquidityExits(existing: MarketAlert[], fallback: M
 }
 
 export function isFallbackExitTitle(title: string): boolean {
-  return title.includes(LIQUIDITY_EXIT_CRITICAL) || title.includes(LIQUIDITY_EXIT_WARN);
+  return title.includes(LIQUIDITY_EXIT_CRITICAL) || title.includes(LIQUIDITY_EXIT_RESTRICTED) || title.includes(LIQUIDITY_EXIT_WARN);
 }
 
 export function isCriticalFallbackExit(title: string): boolean {
   return title.includes(LIQUIDITY_EXIT_CRITICAL);
+}
+
+export function isRestrictedFallbackExit(title: string): boolean {
+  return title.includes(LIQUIDITY_EXIT_RESTRICTED);
 }

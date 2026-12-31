@@ -31,7 +31,7 @@ from app.services.shariah import company_name_for, is_debt_instrument, is_prohib
 from app.services.tasi_clock import now_riyadh, phase_label, session_phase
 from app.services.tickchart_tape import SymbolTape, parse_book_levels
 from app.services.explosive_momentum import evaluate_explosive, inputs_from_snapshot
-from app.services.alert_quality_gate import fallback_liquidity_exit
+from app.services.alert_quality_gate import gated_fallback_exit, suppress_reason_for_exit
 from app.services.last_quotes import TICKERCHART_SOURCE, LastQuoteBook
 from app.services.under_watch import UnderWatchService
 from app.services.watchlist import WatchlistService
@@ -2915,6 +2915,8 @@ class TickChartFeed:
                 continue
             items.append(notice)
             seen.add(symbol)
+        quotes_fresh = _quotes_are_fresh(self._quotes.snapshot(), self._last_trade_time)
+        source_state = "live" if quotes_fresh else "cached_closed"
         for row in self.market_rows():
             trap = row.get("trap") or {}
             kind = str(trap.get("kind") or "")
@@ -2932,7 +2934,8 @@ class TickChartFeed:
                 )
                 seen.add(str(row["symbol"]))
                 continue
-            fallback = fallback_liquidity_exit(row)
+            facts = _fallback_exit_facts(row, quotes_fresh=quotes_fresh, source_state=source_state)
+            fallback = gated_fallback_exit(row, facts)
             if fallback is not None:
                 items.append(fallback)
                 seen.add(str(row["symbol"]))
@@ -3013,7 +3016,14 @@ class TickChartFeed:
         from app.services.close_alert_gate import gate_alert_notices
 
         fresh = _quotes_are_fresh(self._quotes.snapshot(), self._last_trade_time)
-        return self._alert_clock.stamp_all(gate_alert_notices(_visible_notices(items), quotes_fresh=fresh))
+        kept: list[dict[str, Any]] = []
+        for notice in items:
+            if notice.get("fallback_exit") is True:
+                facts = _fallback_exit_facts(notice, quotes_fresh=fresh, source_state="live" if fresh else "cached_closed")
+                if suppress_reason_for_exit(notice, facts) is not None:
+                    continue
+            kept.append(notice)
+        return self._alert_clock.stamp_all(gate_alert_notices(_visible_notices(kept), quotes_fresh=fresh))
 
     def _intraday_surge_notices(self) -> list[dict[str, Any]]:
         """Opening-break onset with elevated liquidity. One notice per symbol each session."""
@@ -3801,6 +3811,37 @@ def _live_session_day():
     if session_phase(moment) not in {"preopen", "open", "auction"}:
         return None
     return moment.date()
+
+
+def _fallback_exit_facts(
+    row: dict[str, Any],
+    *,
+    quotes_fresh: bool,
+    source_state: str,
+) -> dict[str, Any]:
+    price = row.get("last_price") or row.get("price") or row.get("alert_price")
+    change = row.get("price_change_pct")
+    if change is None:
+        change = row.get("change_percent")
+    prev_close = None
+    try:
+        last = float(price) if price is not None else None
+        pct = float(change) if change is not None else None
+        if last is not None and last > 0 and pct is not None and pct > -100:
+            previous = last / (1 + pct / 100.0)
+            prev_close = previous if previous > 0 else None
+    except (TypeError, ValueError):
+        prev_close = None
+    mode = str(row.get("quote_mode") or "")
+    return {
+        "price": price,
+        "prev_close": prev_close,
+        "age_sec": 0.0 if quotes_fresh and mode == "live" else None,
+        "is_stale_snapshot": (not quotes_fresh) or mode == "last_close",
+        "quote_mode": mode,
+        "quotes_fresh": quotes_fresh,
+        "source_state": source_state,
+    }
 
 
 _QUOTE_FRESH_SECONDS = 90.0

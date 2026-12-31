@@ -211,7 +211,10 @@ function HuntRowView({
   const fields = canonicalCloseFields(useCanonicalQuote(row.symbol));
   const blocked = huntRowBlocked(row, fields);
   const shownPrice = blocked ? null : fields.price;
-  const shown = shownPrice == null ? { ...row, lastPrice: Number.NaN } : shownPrice === row.lastPrice ? row : { ...row, lastPrice: shownPrice };
+  const shown =
+    shownPrice == null
+      ? { ...row, lastPrice: Number.NaN, scanPrice: row.lastPrice }
+      : { ...row, lastPrice: shownPrice, scanPrice: row.lastPrice };
   const ready =
     blocked == null &&
     shown.status === "entry" &&
