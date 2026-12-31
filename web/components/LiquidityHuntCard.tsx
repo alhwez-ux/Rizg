@@ -230,6 +230,9 @@ function HuntRowView({
   const name = shortCompanyName(row.name) || row.name;
   const lastBuy = useRef(0);
   const blockedLabel = blocked === "unsynced" ? HUNT.unsynced : blocked === "outOfBand" ? HUNT.outOfBand : blocked === "basis" ? HUNT.basisReview : null;
+  const levelsMasked = blocked != null;
+  const buyLocked = levelsMasked || row.status !== "entry" || !ready;
+  const buyTitle = blockedLabel ?? (buyLocked ? HUNT.watch : HUNT.buy);
   const detail = blockedLabel
     ? blockedLabel
     : notice
@@ -271,17 +274,20 @@ function HuntRowView({
       </td>
       <td className={CELL}>
         <span
-          data-entry-price={row.entry == null ? undefined : ""}
+          data-entry-price={levelsMasked || row.entry == null ? undefined : ""}
           data-entry-conflict={conflict ? "1" : undefined}
+          data-hunt-level={levelsMasked ? "masked" : undefined}
           title={conflict ? "تعارض سعر الدخول مع الإغلاق النهائي" : undefined}
           dir="ltr"
           className={
-            row.entry == null
+            levelsMasked || row.entry == null
               ? "font-mono text-zinc-500"
               : `inline-block max-w-full rounded border px-0.5 font-mono font-black tabular-nums ${conflict ? "border-amber-400/70 bg-amber-500/20 text-amber-100" : entryPriceClass}`
           }
         >
-          {row.entry != null ? (
+          {levelsMasked ? (
+            "—"
+          ) : row.entry != null ? (
             formatPrice(row.entry)
           ) : row.trigger != null ? (
             <span data-hunt-trigger title="إغلاق فوق هذا السعر يؤكد كسر الهيكل" className="text-amber-200/80">
@@ -292,14 +298,14 @@ function HuntRowView({
           )}
         </span>
       </td>
-      <td className={`${NUM} text-sky-100`} dir="ltr">
-        {formatPrice(row.sweep)}–{formatPrice(row.support)}
+      <td className={`${NUM} ${levelsMasked ? "text-zinc-500" : "text-sky-100"}`} dir="ltr" data-hunt-level={levelsMasked ? "masked" : undefined}>
+        {levelsMasked ? "—" : `${formatPrice(row.sweep)}–${formatPrice(row.support)}`}
       </td>
-      <td className={`${NUM} text-emerald-200`} dir="ltr">
-        {row.target == null ? "—" : formatPrice(row.target)}
+      <td className={`${NUM} ${levelsMasked ? "text-zinc-500" : "text-emerald-200"}`} dir="ltr" data-hunt-level={levelsMasked ? "masked" : undefined}>
+        {levelsMasked || row.target == null ? "—" : formatPrice(row.target)}
       </td>
-      <td className={`${NUM} text-rose-200`} dir="ltr">
-        {row.stop == null ? "—" : formatPrice(row.stop)}
+      <td className={`${NUM} ${levelsMasked ? "text-zinc-500" : "text-rose-200"}`} dir="ltr" data-hunt-level={levelsMasked ? "masked" : undefined}>
+        {levelsMasked || row.stop == null ? "—" : formatPrice(row.stop)}
       </td>
       <td
         data-hunt-status={blocked ? "blocked" : row.status}
@@ -326,16 +332,19 @@ function HuntRowView({
         <button
           type="button"
           data-hunt-buy={row.symbol}
-          disabled={!ready}
+          data-hunt-buy-locked={buyLocked ? "1" : undefined}
+          disabled={buyLocked}
+          aria-disabled={buyLocked}
+          title={buyTitle}
           onClick={() => {
-            if (!ready) return;
+            if (buyLocked) return;
             const now = Date.now();
             if (now - lastBuy.current < 700) return;
             lastBuy.current = now;
             onBuy();
           }}
           className={`w-full min-w-0 rounded-lg px-0.5 py-1 text-[8px] font-bold leading-tight sm:text-[11px] ${
-            ready ? "bg-emerald-600 text-white" : "cursor-not-allowed bg-zinc-800 text-zinc-500"
+            buyLocked ? "pointer-events-none cursor-not-allowed bg-zinc-800 text-zinc-500" : "bg-emerald-600 text-white"
           }`}
         >
           {HUNT.buy}

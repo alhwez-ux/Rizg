@@ -28,6 +28,8 @@ MIN_REWARD_R = 0.10
 MAX_ROWS = 24
 # Main-market daily limit is ±10%. A larger close-to-close step is a rebase/split.
 REBASE_RATIO = 1.25
+# Mid-series pockets (split then recovery) sit >3x away from the latest close.
+POCKET_RATIO = 3.0
 # Live/reference vs last close, and price vs the setup envelope.
 ALIGN_RATIO = 1.15
 SETUP_SLACK = 0.15
@@ -91,6 +93,13 @@ def _ohlc_bars(history: Any) -> list[dict[str, Any]]:
     return rows
 
 
+def _off_basis(price: float, basis: float, limit: float) -> bool:
+    if price <= 0 or basis <= 0:
+        return True
+    ratio = price / basis
+    return ratio >= limit or ratio <= 1 / limit
+
+
 def _rebase_cut(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Keep only the latest price basis after a split/rebase step in close_history."""
 
@@ -106,8 +115,30 @@ def _rebase_cut(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return bars[cut:]
 
 
+def _basis_consistent_tail(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop a mid-series split pocket and keep the tail that matches the latest close.
+
+    A last-jump cut is not enough when the lookback window still opens inside a
+    recovered pocket such as 3008 on 2026-10-07..2026-10-20 (1.04-1.19) inside a
+    12-13 / 8.14 series. Walk back from the latest close and stop at the first
+    >3x discontinuity or print that is off that latest basis.
+    """
+
+    if not bars:
+        return []
+    latest = float(bars[-1]["close"])
+    start = len(bars) - 1
+    while start > 0:
+        previous = float(bars[start - 1]["close"])
+        current = float(bars[start]["close"])
+        if _off_basis(previous, current, REBASE_RATIO) or _off_basis(previous, latest, POCKET_RATIO):
+            break
+        start -= 1
+    return bars[start:]
+
+
 def _current_basis_bars(history: Any) -> list[dict[str, Any]]:
-    bars = _rebase_cut(_ohlc_bars(history))
+    bars = _basis_consistent_tail(_rebase_cut(_ohlc_bars(history)))
     if len(bars) > LOOKBACK:
         return bars[-LOOKBACK:]
     return bars

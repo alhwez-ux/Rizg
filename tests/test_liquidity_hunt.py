@@ -111,6 +111,88 @@ def test_reaching_the_target_marks_it_achieved_and_ends_the_safe_support() -> No
     assert reading["safe_entry"] is False
 
 
+def _dated(day: str, open_: float, high: float, low: float, close: float) -> dict:
+    return {"date": day, "open": open_, "high": high, "low": low, "close": close}
+
+
+def _alkathiri_pocket_bars() -> list[dict]:
+    """3008 closes/3008 shape: 12-13, a 1.04-1.19 pocket, then recovery to 8.14."""
+
+    prefix = [
+        _dated("2026-09-28", 12.65, 13.82, 12.65, 13.47),
+        _dated("2026-09-29", 13.47, 13.47, 12.42, 12.53),
+        _dated("2026-09-30", 12.53, 12.65, 12.30, 12.42),
+        _dated("2026-10-01", 12.65, 13.59, 12.53, 12.53),
+        _dated("2026-10-04", 12.77, 12.88, 12.53, 12.65),
+        _dated("2026-10-05", 12.77, 12.77, 12.53, 12.65),
+        _dated("2026-10-06", 12.88, 13.12, 12.77, 13.00),
+    ]
+    pocket = [
+        _dated("2026-10-07", 1.15, 1.19, 1.12, 1.14),
+        _dated("2026-10-08", 1.14, 1.15, 1.09, 1.10),
+        _dated("2026-10-11", 1.09, 1.12, 1.08, 1.11),
+        _dated("2026-10-12", 1.10, 1.11, 1.08, 1.09),
+        _dated("2026-10-13", 1.09, 1.10, 1.08, 1.09),
+        _dated("2026-10-14", 1.09, 1.09, 1.06, 1.07),
+        _dated("2026-10-15", 1.07, 1.08, 1.04, 1.08),
+        _dated("2026-10-18", 1.07, 1.08, 1.06, 1.08),
+        _dated("2026-10-19", 1.08, 1.11, 1.07, 1.09),
+        _dated("2026-10-20", 1.09, 1.09, 1.06, 1.06),
+    ]
+    tail = [
+        _dated("2026-10-21", 12.42, 12.53, 12.30, 12.53),
+        _dated("2026-10-22", 12.88, 13.47, 12.06, 12.30),
+        _dated("2026-10-25", 12.42, 12.42, 11.36, 11.60),
+        _dated("2026-11-19", 11.35, 11.92, 10.66, 11.27),
+        _dated("2026-11-30", 9.16, 9.24, 8.94, 9.07),
+        _dated("2026-12-16", 8.40, 8.48, 8.01, 8.10),
+        _dated("2026-12-17", 8.15, 8.15, 7.85, 7.85),
+        _dated("2026-12-20", 7.90, 8.45, 7.90, 8.21),
+        _dated("2026-12-24", 7.97, 7.97, 7.91, 7.91),
+        _dated("2026-12-27", 7.91, 8.04, 7.91, 8.02),
+        _dated("2026-12-28", 8.00, 8.08, 7.90, 8.00),
+        _dated("2026-12-29", 7.84, 8.33, 7.80, 8.14),
+    ]
+    return [*prefix, *pocket, *tail]
+
+
+def _emits_pocket_levels(reading: dict | None) -> bool:
+    if reading is None:
+        return False
+    values = [
+        reading.get("support"),
+        reading.get("sweep"),
+        reading.get("structure"),
+        reading.get("stop"),
+        reading.get("target"),
+        reading.get("last_price"),
+        reading.get("entry"),
+    ]
+    pocket = {1.07, 1.08, 1.11}
+    return any(value in pocket for value in values if value is not None)
+
+
+def test_mid_series_rebase_pocket_never_emits_stale_3008_levels() -> None:
+    bars = _alkathiri_pocket_bars()
+    reading = evaluate_liquidity_hunt(bars)
+    assert reading is None or reading["last_price"] == 8.14
+    assert not _emits_pocket_levels(reading)
+    stale_live = evaluate_liquidity_hunt(bars, live_price=1.07)
+    assert stale_live is None or stale_live["last_price"] != 1.07
+    assert not _emits_pocket_levels(stale_live)
+    payload = scan_liquidity_hunt(
+        snapshots=[{"symbol": "3008", "name": "الكثيري", "history": bars, "last_price": 8.14}]
+    )
+    rows = [row for row in payload["data"] if row["symbol"] == "3008"]
+    assert all(not _emits_pocket_levels(row) for row in rows)
+    stale_scan = scan_liquidity_hunt(
+        snapshots=[{"symbol": "3008", "name": "الكثيري", "history": bars, "last_price": 1.07}]
+    )
+    stale_rows = [row for row in stale_scan["data"] if row["symbol"] == "3008"]
+    assert stale_rows == []
+    assert all(not _emits_pocket_levels(row) for row in stale_rows)
+
+
 def test_scan_drops_sukuk_and_unlisted_names() -> None:
     history = _entry_bars()
     payload = scan_liquidity_hunt(
