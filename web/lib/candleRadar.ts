@@ -1,4 +1,4 @@
-import { fetchDailySeries, type OhlcBar } from "@/lib/dailySeries";
+import { fetchCompletedDailySeries, type OhlcBar } from "@/lib/dailySeries";
 import { displayCompanyTitle } from "@/lib/listedCompanies";
 import { liveStockQuote } from "@/lib/liveFeedQuote";
 import type { LiveStockQuote } from "@/lib/liveFeed";
@@ -8,7 +8,7 @@ import {
   type QuoteSessionStore,
 } from "@/lib/quoteSession";
 import { isBlockedSymbol, isDebtInstrument, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
-import { isPostCloseSession } from "@/lib/tasiClock";
+import { isPostCloseSession, latestCompletedSession } from "@/lib/tasiClock";
 import { moneyRound, tickSize } from "@/lib/tradeTargets";
 
 export const CANDLE_STATUSES = [
@@ -99,6 +99,7 @@ export interface CandleRadarRow {
   lookback: CandleLookbackId;
   contextNote: string;
   patternSummary: string;
+  bars: CandleBar[];
 }
 
 export const CANDLE_RANGE_WATCH_SUMMARY = "نموذج شمعة داخل نطاق عرضي — بانتظار تأكيد الاختراق";
@@ -342,6 +343,29 @@ function sessionDateKey(value: string | null | undefined): string {
   return String(value ?? "").slice(0, 10);
 }
 
+function candleSessionDate(value: string | null | undefined, postClose: boolean): string {
+  const stamped = sessionDateKey(value);
+  if (!postClose) return stamped;
+  return latestCompletedSession();
+}
+
+function quoteHasSessionRange(quote: CanonicalQuote | null): boolean {
+  return Boolean(
+    quote &&
+      quote.price > 0 &&
+      quote.open != null &&
+      quote.open > 0 &&
+      quote.high != null &&
+      quote.high > 0 &&
+      quote.low != null &&
+      quote.low > 0,
+  );
+}
+
+function closesAligned(left: number, right: number): boolean {
+  return Math.abs(left - right) <= Math.max(tickSize(left), tickSize(right));
+}
+
 /** Daily close the candle reading and the displayed target must share. */
 export function latestSessionClose(
   bars: Array<{ date: string; close: number }>,
@@ -504,13 +528,15 @@ export function buildCandleRadarRow(input: {
   const unsynced = fields.unsynced;
   const outOfBand = fields.outOfBand;
   const postClose = isPostCloseSession();
-  const sessionDate = sessionDateKey(input.sessionDate || input.quote?.sessionDate);
-  const history = input.bars.map(asCandle);
+  const sessionDate = candleSessionDate(input.sessionDate || input.quote?.sessionDate, postClose);
+  const history = input.bars.map(asCandle).filter((bar) => !sessionDate || bar.date <= sessionDate);
   const lastHistory = history.at(-1);
-  const officialBarReady = Boolean(postClose && lastHistory && sessionDate && lastHistory.date === sessionDate);
+  const quoteReady = quoteHasSessionRange(input.quote);
+  const seriesHasCompleted = Boolean(postClose && lastHistory && sessionDate && lastHistory.date === sessionDate);
+  const quoteAgrees = Boolean(input.quote && lastHistory && closesAligned(lastHistory.close, input.quote.price));
   const bars =
-    input.quote && !unsynced && !officialBarReady
-      ? overlayLiveBar(input.bars, input.quote, sessionDate || input.quote.sessionDate, input.liveVolume ?? null)
+    input.quote && !unsynced && quoteReady && (!seriesHasCompleted || quoteAgrees)
+      ? overlayLiveBar(history, input.quote, sessionDate || input.quote.sessionDate, input.liveVolume ?? null)
       : history;
   const lookback = input.lookback ?? DEFAULT_CANDLE_LOOKBACK;
   const prior = measurePriorTrend(bars, lookback);
@@ -549,6 +575,7 @@ export function buildCandleRadarRow(input: {
       lookback,
       contextNote: prior.note,
       patternSummary,
+      bars: bars.slice(-24),
     };
   }
 
@@ -583,6 +610,7 @@ export function buildCandleRadarRow(input: {
     lookback,
     contextNote: prior.note,
     patternSummary,
+    bars: bars.slice(-24),
   };
 }
 
@@ -601,7 +629,7 @@ export async function loadCandleSeries(symbols: string[]): Promise<Map<string, O
   await Promise.all(
     symbols.map(async (symbol) => {
       try {
-        const daily = await fetchDailySeries(symbol);
+        const daily = await fetchCompletedDailySeries(symbol);
         series.set(symbol, daily.bars);
       } catch {
         series.set(symbol, []);
@@ -621,10 +649,19 @@ export function buildCandleRadarRows(
   const rows: CandleRadarRow[] = [];
   for (const quote of candleRadarCandidates(session, filter)) {
     const tape = liveStockQuote(tapeQuotes, quote.symbol);
+    const rangedQuote =
+      quote.open != null && quote.high != null && quote.low != null
+        ? quote
+        : {
+            ...quote,
+            open: quote.open ?? tape?.open ?? null,
+            high: quote.high ?? tape?.high ?? null,
+            low: quote.low ?? tape?.low ?? null,
+          };
     const row = buildCandleRadarRow({
       symbol: quote.symbol,
       name: tape?.name,
-      quote,
+      quote: rangedQuote,
       bars: series.get(quote.symbol) ?? [],
       liveVolume: tape?.volume ?? null,
       sessionDate: session.sessionDate,

@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 import { ar } from "@/lib/ar";
-import { CANDLE_PATTERN_COPY, type CandleRadarRow, type CandleStatus } from "@/lib/candleRadar";
+import { CANDLE_PATTERN_COPY, type CandleBar, type CandleRadarRow, type CandleStatus } from "@/lib/candleRadar";
 import { formatPrice } from "@/lib/liquidity";
 
 type CandleDraw = {
@@ -59,15 +59,49 @@ const DIAGRAMS: Record<CandleStatus, CandleDraw[]> = {
   ],
 };
 
-function CandleMark({ item }: { item: CandleDraw }) {
+function CandleMark({ item, width = 24 }: { item: CandleDraw; width?: number }) {
   const top = Math.min(item.open, item.close);
-  const height = Math.max(4, Math.abs(item.close - item.open));
+  const height = Math.max(3, Math.abs(item.close - item.open));
   return (
     <g>
       <line x1={item.x} x2={item.x} y1={item.high} y2={item.low} stroke={WICK} strokeWidth="2" />
-      <rect x={item.x - 12} y={top} width="24" height={height} rx="2" fill={item.fill} />
+      <rect x={item.x - width / 2} y={top} width={width} height={height} rx="1.5" fill={item.fill} />
     </g>
   );
+}
+
+const CHART_LEFT = 18;
+const CHART_RIGHT = 202;
+const CHART_TOP = 16;
+const CHART_BOTTOM = 114;
+const MODAL_CANDLES = 10;
+
+function realCandleDraws(bars: CandleBar[]): { draws: CandleDraw[]; width: number } {
+  const window = bars.slice(-MODAL_CANDLES);
+  if (!window.length) return { draws: [], width: 24 };
+  const high = Math.max(...window.map((bar) => bar.high));
+  const low = Math.min(...window.map((bar) => bar.low));
+  const span = Math.max(high - low, high * 0.004, 0.01);
+  const pad = span * 0.08;
+  const topPrice = high + pad;
+  const bottomPrice = low - pad;
+  const priceSpan = Math.max(topPrice - bottomPrice, 0.01);
+  const yOf = (price: number) => CHART_TOP + ((topPrice - price) / priceSpan) * (CHART_BOTTOM - CHART_TOP);
+  const slot = (CHART_RIGHT - CHART_LEFT) / window.length;
+  const width = Math.max(6, Math.min(16, slot * 0.62));
+  return {
+    width,
+    draws: window.map((bar, index) =>
+      candle(
+        CHART_LEFT + slot * (index + 0.5),
+        yOf(bar.open),
+        yOf(bar.close),
+        yOf(bar.high),
+        yOf(bar.low),
+        bar.close >= bar.open ? UP : DOWN,
+      ),
+    ),
+  };
 }
 
 function levelText(value: number | null | undefined): string {
@@ -129,11 +163,14 @@ export function CandlePatternModal({
             {status}
           </span>
         </div>
-        <svg viewBox="0 0 220 130" className="mx-auto h-36 w-full max-w-xs" aria-hidden="true">
+        <svg viewBox="0 0 220 130" className="mx-auto h-40 w-full max-w-sm" aria-hidden="true" data-candle-chart={row.bars?.length ? "real" : "diagram"}>
           <rect className="candle-modal-chart" x="8" y="8" width="204" height="114" rx="10" />
-          {DIAGRAMS[status].map((item) => (
-            <CandleMark key={`${status}-${item.x}`} item={item} />
-          ))}
+          {(() => {
+            const real = realCandleDraws(row.bars ?? []);
+            const draws = real.draws.length ? real.draws : DIAGRAMS[status];
+            const width = real.draws.length ? real.width : 24;
+            return draws.map((item) => <CandleMark key={`${status}-${item.x}`} item={item} width={width} />);
+          })()}
         </svg>
         <dl className="candle-modal-levels mt-3 grid grid-cols-3 gap-2 text-xs">
           <div>

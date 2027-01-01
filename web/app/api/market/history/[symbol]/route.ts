@@ -4,6 +4,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 
 import { API_BASE } from "@/lib/api";
+import { completeDailyBars, readYahooDailyBars } from "@/lib/candleHistory";
 
 export const dynamic = "force-dynamic";
 
@@ -111,6 +112,17 @@ function requestedInterval(request: Request): string {
   return String(raw ?? "1d").trim().toLowerCase() || "1d";
 }
 
+function wantsCompleteCandles(request: Request): boolean {
+  const raw = new URL(request.url).searchParams.get("complete");
+  return raw === "1" || raw === "true";
+}
+
+async function completedDailyBars(symbol: string, bars: HistoryBar[]): Promise<HistoryBar[]> {
+  const gaps = await readYahooDailyBars(symbol);
+  if (!gaps.length) return bars;
+  return completeDailyBars(bars, gaps).slice(-90);
+}
+
 export async function GET(request: Request, context: { params: Promise<{ symbol: string }> }) {
   const { symbol: raw } = await context.params;
   const symbol = String(raw ?? "").trim().toUpperCase();
@@ -146,7 +158,8 @@ export async function GET(request: Request, context: { params: Promise<{ symbol:
       });
     }
     const remote = response.ok ? parseDailyBars(payload?.bars) : [];
-    const bars = remote.length >= 78 ? remote : mergeDaily(remote, await bundledDailyBars(symbol));
+    const stored = remote.length >= 78 ? remote : mergeDaily(remote, await bundledDailyBars(symbol));
+    const bars = wantsCompleteCandles(request) ? await completedDailyBars(symbol, stored) : stored;
     return NextResponse.json({
       success: bars.length > 0,
       symbol,
@@ -158,7 +171,8 @@ export async function GET(request: Request, context: { params: Promise<{ symbol:
     });
   } catch {
     if (daily) {
-      const bars = await bundledDailyBars(symbol);
+      const stored = await bundledDailyBars(symbol);
+      const bars = wantsCompleteCandles(request) ? await completedDailyBars(symbol, stored) : stored;
       if (bars.length) {
         return NextResponse.json({
           success: true,

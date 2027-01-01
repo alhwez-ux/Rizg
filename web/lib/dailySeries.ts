@@ -26,6 +26,8 @@ const CONCURRENCY = 4;
 
 const cache = new Map<string, { at: number; series: DailySeries }>();
 const inflight = new Map<string, Promise<DailySeries>>();
+const completeCache = new Map<string, { at: number; series: DailySeries }>();
+const completeInflight = new Map<string, Promise<DailySeries>>();
 const queue: Array<() => void> = [];
 let running = 0;
 
@@ -70,12 +72,13 @@ export function mergeSeries(primary: OhlcBar[], fallback: OhlcBar[]): OhlcBar[] 
   return [...merged.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-async function readTickChart(symbol: string): Promise<OhlcBar[]> {
+async function readTickChart(symbol: string, complete = false): Promise<OhlcBar[]> {
   try {
-    const response = await fetch(`/api/market/history/${encodeURIComponent(symbol)}?interval=1d`, {
+    const query = complete ? "interval=1d&complete=1" : "interval=1d";
+    const response = await fetch(`/api/market/history/${encodeURIComponent(symbol)}?${query}`, {
       cache: "no-store",
       credentials: "include",
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(complete ? 18_000 : 12_000),
     });
     const payload = (await response.json().catch(() => null)) as { bars?: unknown } | null;
     return response.ok ? parseOhlcBars(payload?.bars) : [];
@@ -89,8 +92,8 @@ async function readYahoo(_symbol: string): Promise<OhlcBar[]> {
   return [];
 }
 
-async function load(symbol: string): Promise<DailySeries> {
-  const tick = await readTickChart(symbol);
+async function load(symbol: string, complete = false): Promise<DailySeries> {
+  const tick = await readTickChart(symbol, complete);
   if (tick.length) {
     return { bars: tick, source: "tickerchart", lastDate: tick.at(-1)?.date ?? null };
   }
@@ -133,4 +136,21 @@ export function fetchDailySeries(symbol: string): Promise<DailySeries> {
 
 export function cachedDailySeries(symbol: string): DailySeries | null {
   return cache.get(symbol.trim().toUpperCase())?.series ?? null;
+}
+
+/** Candle radar series: TickChart sessions completed through the latest daily bars. */
+export function fetchCompletedDailySeries(symbol: string): Promise<DailySeries> {
+  const ticker = symbol.trim().toUpperCase();
+  const hit = completeCache.get(ticker);
+  if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.series);
+  const pending = completeInflight.get(ticker);
+  if (pending) return pending;
+  const task = schedule(() => load(ticker, true))
+    .then((series) => {
+      completeCache.set(ticker, { at: Date.now(), series });
+      return series;
+    })
+    .finally(() => completeInflight.delete(ticker));
+  completeInflight.set(ticker, task);
+  return task;
 }
