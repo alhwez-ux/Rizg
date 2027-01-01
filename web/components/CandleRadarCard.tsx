@@ -173,11 +173,7 @@ export function CandleRadarCard({
           </table>
         </div>
       )}
-      <CandlePatternModal
-        status={openRow?.status ?? null}
-        contextNote={openRow?.contextNote}
-        onClose={() => setOpenRow(null)}
-      />
+      <CandlePatternModal row={openRow} onClose={() => setOpenRow(null)} />
     </section>
   );
 }
@@ -247,12 +243,12 @@ function CandleRadarRowView({
       <td className={NUM} dir="ltr">
         {row.closePrice == null ? "—" : formatPrice(row.closePrice)}
       </td>
-      <td className={CELL}>
+      <td className={`${CELL} candle-status-cell`}>
         <button
           type="button"
           data-candle-status={row.status}
           onClick={() => onOpenPattern(row)}
-          className="candle-status-chip rounded-full border px-2 py-0.5 text-[10px] font-bold sm:text-xs"
+          className="candle-status-chip mx-auto inline-flex max-w-full items-center justify-center truncate rounded-full border px-2 py-0.5 text-[10px] font-bold sm:text-xs"
         >
           {row.status}
         </button>

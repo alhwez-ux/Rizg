@@ -898,7 +898,11 @@ body {
   background: #7c3aed;
   color: #ffffff;
 }
+.candle-status-cell {
+  overflow: hidden;
+}
 .candle-status-chip {
+  max-width: 100%;
   border-color: rgb(167 139 250 / 0.55);
   background: rgb(139 92 246 / 0.18);
   color: #ede9fe;
@@ -1017,14 +1021,19 @@ body {
 }
 .candle-modal-backdrop { background: rgb(0 0 0 / 0.6); }
 .candle-modal-panel {
+  position: relative;
   border-color: #3f3f46;
   background: #09090b;
   color: #f4f4f5;
 }
 .candle-modal-close {
   border-color: #52525b;
+  background: #09090b;
   color: #e4e4e7;
 }
+.candle-modal-levels dt { color: #a1a1aa; }
+.candle-modal-levels dd { color: #f4f4f5; }
+[data-candle-radar] [data-candle-modal] p { color: inherit; }
 .candle-modal-chart {
   fill: #09090b;
   stroke: #3f3f46;
@@ -1049,8 +1058,11 @@ body {
 }
 [data-theme="light"] .candle-modal-close {
   border-color: #94a3b8;
+  background: #ffffff;
   color: #0f172a;
 }
+[data-theme="light"] .candle-modal-levels dt { color: #64748b; }
+[data-theme="light"] .candle-modal-levels dd { color: #0f172a; }
 [data-theme="light"] .candle-modal-chart {
   fill: #f8fafc;
   stroke: #cbd5e1;

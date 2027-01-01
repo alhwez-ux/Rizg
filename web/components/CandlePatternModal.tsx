@@ -2,7 +2,9 @@
 
 import { useEffect } from "react";
 
-import { CANDLE_PATTERN_COPY, type CandleStatus } from "@/lib/candleRadar";
+import { ar } from "@/lib/ar";
+import { CANDLE_PATTERN_COPY, type CandleRadarRow, type CandleStatus } from "@/lib/candleRadar";
+import { formatPrice } from "@/lib/liquidity";
 
 type CandleDraw = {
   x: number;
@@ -68,15 +70,20 @@ function CandleMark({ item }: { item: CandleDraw }) {
   );
 }
 
+function levelText(value: number | null | undefined): string {
+  if (value == null) return "—";
+  return formatPrice(value);
+}
+
 export function CandlePatternModal({
-  status,
-  contextNote,
+  row,
   onClose,
 }: {
-  status: CandleStatus | null;
-  contextNote?: string | null;
+  row: CandleRadarRow | null;
   onClose: () => void;
 }) {
+  const status = row?.status ?? null;
+
   useEffect(() => {
     if (!status) return;
     const onKey = (event: KeyboardEvent) => {
@@ -86,8 +93,11 @@ export function CandlePatternModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, status]);
 
-  if (!status) return null;
+  if (!row || !status) return null;
   const copy = CANDLE_PATTERN_COPY[status];
+  const summary = row.patternSummary || copy.summary;
+  const invalidation = row.invalidation || copy.invalidation;
+  const gated = row.unsynced;
 
   return (
     <div
@@ -100,21 +110,24 @@ export function CandlePatternModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="candle-pattern-title"
-        className="candle-modal-panel w-full max-w-md rounded-2xl border p-4 text-center shadow-xl"
+        className="candle-modal-panel relative w-full max-w-md rounded-2xl border p-4 pt-12 text-center shadow-xl"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="mb-3 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          aria-label="إغلاق"
+          onClick={onClose}
+          className="candle-modal-close absolute top-3 end-3 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border text-lg leading-none"
+        >
+          ×
+        </button>
+        <div className="mb-3 flex flex-col items-center gap-2 px-10">
           <h3 id="candle-pattern-title" className="text-base font-bold">
             {copy.title}
           </h3>
-          <button
-            type="button"
-            aria-label="إغلاق"
-            onClick={onClose}
-            className="candle-modal-close inline-flex h-8 w-8 items-center justify-center rounded-full border text-lg leading-none"
-          >
-            ×
-          </button>
+          <span data-candle-modal-status={status} className="candle-status-chip rounded-full border px-2 py-0.5 text-[10px] font-bold sm:text-xs">
+            {status}
+          </span>
         </div>
         <svg viewBox="0 0 220 130" className="mx-auto h-36 w-full max-w-xs" aria-hidden="true">
           <rect className="candle-modal-chart" x="8" y="8" width="204" height="114" rx="10" />
@@ -122,12 +135,32 @@ export function CandlePatternModal({
             <CandleMark key={`${status}-${item.x}`} item={item} />
           ))}
         </svg>
-        <p className="candle-modal-summary mt-3 text-xs leading-relaxed">{copy.summary}</p>
-        {contextNote ? (
-          <p className="candle-modal-context mt-2 text-xs font-semibold">{contextNote}</p>
+        <dl className="candle-modal-levels mt-3 grid grid-cols-3 gap-2 text-xs">
+          <div>
+            <dt>{ar.candleRadarColPrice}</dt>
+            <dd className="font-mono font-bold tabular-nums" dir="ltr">
+              {gated ? "—" : levelText(row.price)}
+            </dd>
+          </div>
+          <div>
+            <dt>{ar.candleRadarColTarget}</dt>
+            <dd className="font-mono tabular-nums" dir="ltr">
+              {gated ? "—" : levelText(row.target)}
+            </dd>
+          </div>
+          <div>
+            <dt>{ar.candleRadarColStop}</dt>
+            <dd className="font-mono tabular-nums" dir="ltr">
+              {gated ? "—" : levelText(row.stop)}
+            </dd>
+          </div>
+        </dl>
+        <p className="candle-modal-summary mt-3 text-xs leading-relaxed">{summary}</p>
+        {row.contextNote ? (
+          <p className="candle-modal-context mt-2 text-xs font-semibold">{row.contextNote}</p>
         ) : null}
         <p className="candle-modal-rule mt-2 rounded-xl border px-3 py-2 text-xs font-semibold">
-          {copy.invalidation}
+          {invalidation}
         </p>
       </div>
     </div>

@@ -349,6 +349,9 @@ export const ar = {
   candleRadarSearchEmpty: "لا توجد نتيجة مطابقة لهذا البحث ضمن رادار الشموع.",
   candleRadarLookback: "نافذة السياق السابق",
   candleRadarAll: "الكل",
+  candleRadarColPrice: "السعر",
+  candleRadarColTarget: "الهدف",
+  candleRadarColStop: "الوقف",
   railInvest: "رادار الاستثمار",
   investRadarTitle: "رادار الاستثمار",
   investRadarHint:

@@ -9,7 +9,7 @@ import {
 } from "@/lib/quoteSession";
 import { isBlockedSymbol, isDebtInstrument, passesShariahFilter, type ShariahFilter } from "@/lib/shariah";
 import { isPostCloseSession } from "@/lib/tasiClock";
-import { moneyRound } from "@/lib/tradeTargets";
+import { moneyRound, tickSize } from "@/lib/tradeTargets";
 
 export const CANDLE_STATUSES = [
   "ابتلاع بيعي",
@@ -98,7 +98,11 @@ export interface CandleRadarRow {
   priorTrend: PriorTrend;
   lookback: CandleLookbackId;
   contextNote: string;
+  patternSummary: string;
 }
+
+export const CANDLE_RANGE_WATCH_SUMMARY = "نموذج شمعة داخل نطاق عرضي — بانتظار تأكيد الاختراق";
+export const CANDLE_RANGE_WATCH_INVALIDATION = "لا يُعتمد الشراء أو البيع قبل إغلاق خارج النطاق العرضي.";
 
 export const CANDLE_PATTERN_COPY: Record<
   CandleStatus,
@@ -300,6 +304,73 @@ export function classifyCandle(bars: CandleBar[], lookback: CandleLookbackId = D
   return "ترقب";
 }
 
+/** True when a named candle printed, but the lookback is still a tight sideways range. */
+export function rangeGatedPattern(
+  bars: CandleBar[],
+  lookback: CandleLookbackId = DEFAULT_CANDLE_LOOKBACK,
+): boolean {
+  if (bars.length < 2) return false;
+  if (measurePriorTrend(bars, lookback).trend !== "عرضي") return false;
+  const candle = bars[bars.length - 1];
+  const previous = bars[bars.length - 2];
+  return (
+    bullishEngulfing(previous, candle) ||
+    bearishEngulfing(previous, candle) ||
+    reversalKind(bars) != null
+  );
+}
+
+export function candlePatternSummary(
+  status: CandleStatus,
+  bars: CandleBar[],
+  lookback: CandleLookbackId = DEFAULT_CANDLE_LOOKBACK,
+): string {
+  if (status === "ترقب" && rangeGatedPattern(bars, lookback)) return CANDLE_RANGE_WATCH_SUMMARY;
+  return CANDLE_PATTERN_COPY[status].summary;
+}
+
+export function candlePatternInvalidation(
+  status: CandleStatus,
+  bars: CandleBar[],
+  lookback: CandleLookbackId = DEFAULT_CANDLE_LOOKBACK,
+): string {
+  if (status === "ترقب" && rangeGatedPattern(bars, lookback)) return CANDLE_RANGE_WATCH_INVALIDATION;
+  return CANDLE_PATTERN_COPY[status].invalidation;
+}
+
+function sessionDateKey(value: string | null | undefined): string {
+  return String(value ?? "").slice(0, 10);
+}
+
+/** Daily close the candle reading and the displayed target must share. */
+export function latestSessionClose(
+  bars: Array<{ date: string; close: number }>,
+  quotePrice: number | null,
+  prevClose: number | null,
+  sessionDate?: string | null,
+  postClose = isPostCloseSession(),
+): number | null {
+  const last = bars.at(-1);
+  const lastClose = last != null && last.close > 0 ? last.close : null;
+  if (postClose) {
+    const session = sessionDateKey(sessionDate);
+    if (last && session && last.date === session && lastClose != null) return lastClose;
+    return quotePrice ?? lastClose ?? prevClose;
+  }
+  return quotePrice ?? lastClose ?? prevClose;
+}
+
+function beyondClose(target: number, price: number, side: "up" | "down"): number | null {
+  if (side === "up") {
+    if (target > price) return target;
+    const nudged = moneyRound(price + tickSize(price), "up");
+    return nudged > price ? nudged : null;
+  }
+  if (target < price && target > 0) return target;
+  const nudged = moneyRound(price - tickSize(price), "down");
+  return nudged > 0 && nudged < price ? nudged : null;
+}
+
 function averageVolume(bars: CandleBar[]): number | null {
   const volumes = bars
     .slice(-(VOLUME_LOOKBACK + 1), -1)
@@ -351,7 +422,9 @@ function levelsFor(
     let target = moneyRound(price + REWARD_R * (price - stop), "down");
     const cap = bandCap(price, prevClose, "up");
     if (cap != null) target = Math.min(target, cap);
-    if (!(target > price)) return { target: null, stop: null, rr: null, bias: "watch" };
+    const lifted = beyondClose(target, price, "up");
+    if (lifted == null || (cap != null && lifted > cap)) return { target: null, stop: null, rr: null, bias: "watch" };
+    target = lifted;
     const rr = (target - price) / (price - stop);
     return { target, stop, rr, bias: status === "انعكاس" ? "watch" : "buy" };
   }
@@ -363,7 +436,9 @@ function levelsFor(
     let target = moneyRound(price - REWARD_R * (stop - price), "up");
     const cap = bandCap(price, prevClose, "down");
     if (cap != null) target = Math.max(target, cap);
-    if (!(target < price) || !(target > 0)) return { target: null, stop: null, rr: null, bias: "watch" };
+    const lifted = beyondClose(target, price, "down");
+    if (lifted == null || (cap != null && lifted < cap)) return { target: null, stop: null, rr: null, bias: "watch" };
+    target = lifted;
     const rr = (price - target) / (stop - price);
     const bias = status === "انعكاس" ? "watch" : "sell";
     return { target, stop, rr, bias };
@@ -428,19 +503,24 @@ export function buildCandleRadarRow(input: {
   const fields = canonicalCloseFields(input.quote);
   const unsynced = fields.unsynced;
   const outOfBand = fields.outOfBand;
+  const postClose = isPostCloseSession();
+  const sessionDate = sessionDateKey(input.sessionDate || input.quote?.sessionDate);
+  const history = input.bars.map(asCandle);
+  const lastHistory = history.at(-1);
+  const officialBarReady = Boolean(postClose && lastHistory && sessionDate && lastHistory.date === sessionDate);
   const bars =
-    input.quote && !unsynced
-      ? overlayLiveBar(input.bars, input.quote, input.sessionDate || input.quote.sessionDate, input.liveVolume ?? null)
-      : input.bars.map(asCandle);
+    input.quote && !unsynced && !officialBarReady
+      ? overlayLiveBar(input.bars, input.quote, sessionDate || input.quote.sessionDate, input.liveVolume ?? null)
+      : history;
   const lookback = input.lookback ?? DEFAULT_CANDLE_LOOKBACK;
   const prior = measurePriorTrend(bars, lookback);
   const status = bars.length >= MIN_BARS ? classifyCandle(bars, lookback) : "ترقب";
-  const copy = CANDLE_PATTERN_COPY[status];
-  const lastBarClose = input.bars.at(-1)?.close ?? null;
-  const closePrice = isPostCloseSession()
-    ? fields.price ?? lastBarClose ?? fields.prevClose
-    : fields.prevClose ?? lastBarClose;
-  const price = fields.price;
+  const patternSummary = candlePatternSummary(status, bars, lookback);
+  const invalidation = candlePatternInvalidation(status, bars, lookback);
+  const sessionClose = latestSessionClose(bars, fields.price, fields.prevClose, sessionDate, postClose);
+  const closePrice = postClose ? sessionClose : fields.prevClose ?? bars.at(-2)?.close ?? sessionClose;
+  const price = postClose ? sessionClose : fields.price;
+  const prevClose = postClose ? bars.at(-2)?.close ?? fields.prevClose : fields.prevClose;
   const tag = volumeConfluenceTag({
     bars,
     status,
@@ -464,14 +544,15 @@ export function buildCandleRadarRow(input: {
       outOfBand: false,
       actionable: false,
       gate: CANDLE_UNSYNCED,
-      invalidation: copy.invalidation,
+      invalidation,
       priorTrend: prior.trend,
       lookback,
       contextNote: prior.note,
+      patternSummary,
     };
   }
 
-  const plan = levelsFor(status, bars, price, fields.prevClose, prior.trend);
+  const plan = levelsFor(status, bars, price, prevClose, prior.trend);
   const blocked = outOfBand;
   const guidance: CandleGuidance = blocked
     ? "مراقبة"
@@ -497,10 +578,11 @@ export function buildCandleRadarRow(input: {
     outOfBand,
     actionable: showLevels,
     gate: blocked ? CANDLE_BAND : null,
-    invalidation: copy.invalidation,
+    invalidation,
     priorTrend: prior.trend,
     lookback,
     contextNote: prior.note,
+    patternSummary,
   };
 }
 
