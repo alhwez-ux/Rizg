@@ -115,7 +115,9 @@ export async function fetchPreSpikeRadar(): Promise<PreSpikeRadarResponse> {
   const response = await apiFetch("/api/v1/pre-spike-radar/scan", { timeoutMs: READ_TIMEOUT_MS });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload) throw new Error("تعذر جلب رادار التجميع الاستباقي");
-  return parsePreSpikeRadar(payload);
+  const parsed = parsePreSpikeRadar(payload);
+  if (!parsed.success || !parsed.scannedAt) throw new Error("تعذر جلب رادار التجميع الاستباقي");
+  return parsed;
 }
 
 export function parsePreSpikeRadar(payload: unknown): PreSpikeRadarResponse {
@@ -163,7 +165,8 @@ function parseRow(raw: unknown): PreSpikeRow | null {
     reason: "",
   };
   const masked = maskPreSpikeLevels(parsed);
-  return { ...masked, reason: preSpikeReason(masked) };
+  const note = String(row.note ?? row.reason ?? "").trim();
+  return { ...masked, reason: note || preSpikeReason(masked) };
 }
 
 function parseStatus(value: unknown): PreSpikeStatus | null {

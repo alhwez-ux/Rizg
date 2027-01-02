@@ -23,6 +23,7 @@ const COPY = {
   title: "رادار التجميع الاستباقي وحارس المصيدة",
   hint: "تجميع هادئ بمدى ضيق وحجم معتدل قبل قفزة سعرية. تحذير المصيدة عند ارتفاع قريب من الحد ثم إغلاق متراجع. تُحجب المستويات عند اختلاف أساس السعر.",
   empty: "لا يوجد تجميع استباقي أو تحذير مصيدة الآن.",
+  pending: "بانتظار مسح مكتمل لرادار التجميع الاستباقي.",
   hideGuarded: "إخفاء المحظور والمصائد",
   showGuarded: "إظهار المحظور والمصائد",
   score: "النتيجة",
@@ -121,7 +122,9 @@ export function PreSpikeRadarCard({
     >
       <div className="mb-4 border-b border-zinc-800 pb-4">
         <h2 className="text-xl font-bold text-zinc-50">{COPY.title}</h2>
-        <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">{data?.hint || COPY.hint}</p>
+        <p className="mx-auto mt-1 max-w-3xl text-xs leading-relaxed text-zinc-400">
+          {data?.success && data.scannedAt ? data.hint || COPY.hint : COPY.pending}
+        </p>
         <button
           type="button"
           onClick={() => refresh()}
@@ -165,7 +168,9 @@ export function PreSpikeRadarCard({
       ) : loading && visible.length === 0 ? (
         <DataSkeleton kind="table" rows={3} />
       ) : visible.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-sm text-zinc-500">{COPY.empty}</p>
+        <p className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-sm text-zinc-500">
+          {data?.success && data.scannedAt ? COPY.empty : COPY.pending}
+        </p>
       ) : (
         <div className="w-full min-w-0 max-w-full overflow-x-hidden">
           <style>{`

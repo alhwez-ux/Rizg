@@ -311,9 +311,15 @@ class TickChartFeed:
         self._history_task = asyncio.create_task(
             asyncio.to_thread(self.hydrate_tickerchart_history), name="tickerchart-daily-history"
         )
+        from app.services.history_fallback import schedule_history_fallback
+
+        schedule_history_fallback(self)
         if self.local_bridge_mode:
             self.ensure_close_book()
             self._feed_mode = "local-bridge"
+            self._tasks = [
+                asyncio.create_task(self._hydrate_close_history(), name="tickchart-close-history"),
+            ]
             logger.info("TickChart local-bridge mode: Sahmk sockets and automatic quote polls are off")
             return
         self._tasks = [
@@ -2292,11 +2298,21 @@ class TickChartFeed:
         return window
 
     def hydrate_main_market_history(self, *, sessions: int = 10) -> dict[str, Any]:
-        """Use the TickChart/local close book only. Yahoo daily closes stay off."""
+        """Complete missing close-session candles after the bell. Live Sahmk polls stay off."""
+
+        from app.services.history_fallback import history_day, refill_history
 
         self.ensure_close_book()
+        imported = refill_history(self)
         ready, total = self.close_history_coverage(need=sessions + 1)
-        return {"imported": 0, "quotes": 0, "ready": ready, "symbols": total, "skipped": True}
+        return {
+            "imported": imported,
+            "quotes": 0,
+            "ready": ready,
+            "symbols": total,
+            "history_day": history_day(self),
+            "skipped": imported == 0,
+        }
 
     def main_market_symbols(self) -> list[str]:
         from app.services.session_history import listed_main_market_symbols
@@ -2484,6 +2500,7 @@ class TickChartFeed:
 
     async def _hydrate_close_history(self) -> None:
         try:
+            await asyncio.to_thread(self.hydrate_tickerchart_history)
             await asyncio.to_thread(self.hydrate_main_market_history)
             await asyncio.to_thread(self.close_recommendations)
         except asyncio.CancelledError:

@@ -521,10 +521,13 @@ def _download_chart(symbol: str, timeout: float) -> dict[str, Any] | None:
 
 
 def _chart_with_client(http: httpx.Client, symbol: str) -> dict[str, Any] | None:
+    from app.core.local_only import external_permit
+
     try:
-        response = http.get(YAHOO_CHART.format(symbol=symbol), params={"range": _RANGE, "interval": "1d"})
-        response.raise_for_status()
-        body = response.json()
+        with external_permit("query1.finance.yahoo.com"):
+            response = http.get(YAHOO_CHART.format(symbol=symbol), params={"range": _RANGE, "interval": "1d"})
+            response.raise_for_status()
+            body = response.json()
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("daily close fetch failed for %s: %s", symbol, exc)
         return None
@@ -608,6 +611,63 @@ def fetch_prior_session_bars(
 
     bars, _quotes = fetch_main_market_closes(symbols, sessions=sessions, today=today, client=client)
     return bars
+
+
+def _complete_ohlc(bar: dict[str, Any]) -> bool:
+    for key in ("open", "high", "low", "close"):
+        value = _positive(bar.get(key))
+        if value is None:
+            return False
+    return True
+
+
+def fetch_completed_session_bars(
+    symbols: Iterable[str] | None = None,
+    *,
+    completed: date | None = None,
+    sessions: int = 12,
+    client: httpx.Client | None = None,
+    budget_seconds: float = 90.0,
+) -> list[dict[str, Any]]:
+    """Daily OHLCV through the approved close session, including that session's bar.
+
+    Yahoo spark prints omit high/low, so this path reads the chart endpoint and
+    keeps only complete candles. TickerChart bars remain the record on overlap.
+    """
+
+    tickers = main_market_symbols(symbols or listed_main_market_symbols())
+    if not tickers:
+        return []
+    day = completed or latest_completed_session()
+    stamp = day.isoformat()
+    want = max(1, min(int(sessions), 40))
+    timeout = min(8.0, max(2.0, float(budget_seconds)))
+    kept: list[dict[str, Any]] = []
+
+    def take(item: dict[str, Any] | None) -> None:
+        if item is None:
+            return
+        for bar in parse_chart_ohlc({"spark": {"result": [item]}}, limit=want):
+            bar_day = str(bar.get("date") or "")[:10]
+            if len(bar_day) == 10 and bar_day <= stamp and _complete_ohlc(bar):
+                kept.append({**bar, "source": "yahoo"})
+
+    if client is not None:
+        for symbol in tickers:
+            take(_chart_with_client(client, symbol))
+        return kept
+
+    workers = min(4, len(tickers))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_download_chart, symbol, timeout) for symbol in tickers]
+        for future in as_completed(futures):
+            try:
+                take(future.result())
+            except Exception:
+                logger.warning("completed-session chart batch failed", exc_info=True)
+    if not kept:
+        logger.warning("completed-session chart fetch returned no complete bars for %s symbols", len(tickers))
+    return kept
 
 
 def _spark_results(payload: Any) -> list[dict[str, Any]]:

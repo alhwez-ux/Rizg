@@ -8,7 +8,7 @@ import { ar } from "@/lib/ar";
 import { QUOTE_SOURCE_LABEL, verifiedSessionDate } from "@/lib/quoteSession";
 import { formatRelativeAgo } from "@/lib/relativeTime";
 import { sessionPollMs } from "@/lib/sessionPoll";
-import { tapeLateDiagnostic, tapeLateLabel } from "@/lib/tapeLate";
+import { approvedSessionDate, tapeLateDiagnostic, tapeLateLabel } from "@/lib/tapeLate";
 import { fetchTickChartStatus, SESSION_REFRESHED_EVENT, type TickChartStatus } from "@/lib/tickchartStatus";
 
 export function TrustBar() {
@@ -67,11 +67,12 @@ function LiveDataStatus() {
   const sourceLabel = QUOTE_SOURCE_LABEL[session.source];
   const fallback = session.fallbackTag && session.fallbackTag !== sourceLabel ? ` · ${session.fallbackTag}` : "";
   const lateTape = tape.late ? ` · ${ar.tapeLate}` : "";
+  const sessionLabel = approvedSessionDate(tape);
   const when =
     !Number.isFinite(asOfMs)
       ? ar.lastUpdateWaiting
-      : `${ar.lastUpdate}: ${formatRelativeAgo(now - asOfMs)} · ${sourceLabel}${fallback}${lateTape}`;
-  const diag = tape.late ? tapeLateLabel(tape) : "";
+      : `${ar.lastUpdate}: ${formatRelativeAgo(now - asOfMs)} · ${sourceLabel}${fallback} · جلسة ${sessionLabel}${lateTape}`;
+  const diag = tapeLateLabel(tape);
 
   return (
     <div
@@ -90,11 +91,9 @@ function LiveDataStatus() {
       <span className="text-zinc-400" title={diag || undefined}>
         {when}
       </span>
-      {tape.late ? (
-        <span className="max-w-full truncate font-mono text-[9px] text-amber-200/90" title={`${ar.tapeLateDiag}: ${diag}`} dir="ltr">
-          {diag}
-        </span>
-      ) : null}
+      <span className="max-w-full truncate text-[9px] text-zinc-500" title={`${ar.tapeLateDiag}: ${diag}`}>
+        {diag}
+      </span>
     </div>
   );
 }

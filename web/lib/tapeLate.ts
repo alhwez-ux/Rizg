@@ -60,8 +60,15 @@ export function tapeLateDiagnostic(
   };
 }
 
+export function approvedSessionDate(diag: TapeLateDiagnostic): string {
+  return diag.backendSessionDate || diag.historyDay || diag.clientSessionDate;
+}
+
 export function tapeLateLabel(diag: TapeLateDiagnostic): string {
-  const age = diag.tickAgeSec == null ? "—" : String(diag.tickAgeSec);
-  const backend = diag.backendSessionDate ?? "—";
-  return `tickAgeSec=${age} · backendSessionDate=${backend} vs clientSessionDate=${diag.clientSessionDate} · sourceState=${diag.sourceState}`;
+  const session = approvedSessionDate(diag);
+  const source = diag.sourceState || "cached_closed";
+  if (diag.historyDay && diag.historyDay < session) {
+    return `جلسة معتمدة ${session} · الشموع حتى ${diag.historyDay} · ${source}`;
+  }
+  return `جلسة معتمدة ${session} · ${source}`;
 }

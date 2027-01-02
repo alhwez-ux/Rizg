@@ -13,6 +13,10 @@ async def scan_pre_spike(request: Request) -> dict[str, object]:
     """Pre-spike accumulation radar. No-op when the caller is logged out."""
 
     feed = getattr(request.app.state, "tickchart", None)
+    if feed is not None:
+        from app.services.history_fallback import schedule_history_fallback
+
+        schedule_history_fallback(feed)
     try:
         return await asyncio.to_thread(scan_pre_spike_radar, feed)
     except Exception:

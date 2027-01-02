@@ -482,8 +482,10 @@ def _integrity_block(
     if _closed_like(phase):
         if len(last_day) < 10 or last_day != completed:
             return "سجل الشموع لا يغطي جلسة الإغلاق المعتمدة"
-        if live_price is not None and not _price_matches_close(live_price, last_close):
-            return "السعر المعروض لا يطابق إغلاق الشمعة المعتمدة"
+        # Closed quotes may still hold an older cache print. The completed candle
+        # is the price basis; only a rebase-scale mismatch is a real conflict.
+        if live_price is not None and not _ratio_aligned(live_price, last_close):
+            return "السعر الحي لا يطابق أساس السجل الحالي"
         return None
     scored_day = _bar_date(bars)
     if scored_day not in {today, completed}:
@@ -628,6 +630,8 @@ def _blocked_payload(
     allow_live_volume: bool,
 ) -> dict[str, Any]:
     live_price = _positive(live.get("last_price") or live.get("close"))
+    candle_close = _positive(bars[-1].get("close")) if bars else None
+    shown = candle_close if _closed_like() and candle_close is not None else live_price
     volume_ratio = _volume_ratio_20d(bars)
     squeeze = _squeeze_ok(bars)
     payload = {
@@ -636,7 +640,7 @@ def _blocked_payload(
         "score": 0,
         "score_max": 5,
         "is_bull_trap": False,
-        "last_price": _px(live_price) if live_price is not None else None,
+        "last_price": _px(shown) if shown is not None else None,
         "change_pct": None,
         **_masked_levels(),
     }
@@ -807,6 +811,16 @@ def scan_pre_spike_radar(
             data.append({"symbol": symbol, "name": name, "sector": sector, **reading})
         data.sort(key=_row_rank)
         bar_dates = [str(row.get("bar_date") or "")[:10] for row in data if str(row.get("bar_date") or "")[:10]]
+        status_counts = {
+            STATUS_READY: 0,
+            STATUS_WATCH: 0,
+            STATUS_TRAP: 0,
+            STATUS_BLOCKED: 0,
+        }
+        for row in data:
+            status = str(row.get("status") or "")
+            if status in status_counts:
+                status_counts[status] += 1
         return {
             "success": True,
             "hint": hint,
@@ -815,6 +829,7 @@ def scan_pre_spike_radar(
             "session_phase": phase,
             "data_as_of": max(bar_dates) if bar_dates else None,
             "count": len(data),
+            "status_counts": status_counts,
             "data": data[:MAX_ROWS],
         }
     except Exception:
@@ -854,12 +869,17 @@ def _snapshots(feed: Any) -> list[dict[str, Any]]:
                 daily_history = loaded
         close_history = quotes.close_history(ticker)
         history = daily_history if len(daily_history) >= MIN_BARS else close_history
+        candle_close = None
+        if history:
+            last_bar = history[-1] if isinstance(history[-1], dict) else {}
+            candle_close = last_bar.get("close")
+        closed_like = _closed_like()
         rows.append(
             {
                 "symbol": ticker,
                 "name": company_name_for(ticker) or stored.get("name") or ticker,
                 "sector": sector_for(ticker),
-                "last_price": live.get("last_price") or stored.get("last_price"),
+                "last_price": candle_close if closed_like and candle_close is not None else (live.get("last_price") or stored.get("last_price")),
                 "open": live.get("open") or stored.get("open"),
                 "high": live.get("high") or stored.get("high"),
                 "low": live.get("low") or stored.get("low"),

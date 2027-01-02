@@ -30,8 +30,15 @@ async def tickchart_status(request: Request) -> TickChartStatusResponse:
     payload = feed.status()
     payload.setdefault("mode", "cloud")
     payload["last_sync_source"] = "TickChart" if payload.get("last_sync_at") else None
-    if not payload.get("history_day"):
-        payload["history_day"] = history_day(feed)
+    payload["history_day"] = history_day(feed)
+    from app.services.history_fallback import fallback_status, schedule_history_fallback
+
+    extra = fallback_status()
+    if extra.get("history_source"):
+        payload["history_source"] = extra.get("history_source")
+    if extra.get("history_fallback_at"):
+        payload["history_fallback_at"] = extra.get("history_fallback_at")
+    schedule_history_fallback(feed)
     phase = session_phase()
     today = now_riyadh().date().isoformat()
     payload["session_phase"] = phase
