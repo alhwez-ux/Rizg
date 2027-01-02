@@ -79,7 +79,7 @@ function LiveDataStatus() {
       className="flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[10px]"
       data-quote-asof={session.asOf ?? ""}
       data-quote-source={session.source}
-      data-quote-session={sessionDate}
+      data-quote-session={sessionLabel}
       data-tape-late={tape.late ? "1" : "0"}
       data-tape-diag={diag}
     >

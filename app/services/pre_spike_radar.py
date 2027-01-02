@@ -777,6 +777,19 @@ def _row_rank(row: dict[str, Any]) -> tuple[int, int, str]:
     )
 
 
+def _scan_rows(data: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the ranked head, and still return every blocked-basis row for the closed scan."""
+
+    head = data[:MAX_ROWS]
+    seen = {str(row.get("symbol") or "") for row in head}
+    blocked = [
+        row
+        for row in data[MAX_ROWS:]
+        if str(row.get("status") or "") == STATUS_BLOCKED and str(row.get("symbol") or "") not in seen
+    ]
+    return [*head, *blocked]
+
+
 def scan_pre_spike_radar(
     feed: Any = None,
     *,
@@ -830,7 +843,7 @@ def scan_pre_spike_radar(
             "data_as_of": max(bar_dates) if bar_dates else None,
             "count": len(data),
             "status_counts": status_counts,
-            "data": data[:MAX_ROWS],
+            "data": _scan_rows(data),
         }
     except Exception:
         return {

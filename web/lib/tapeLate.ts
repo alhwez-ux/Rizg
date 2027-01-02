@@ -64,9 +64,15 @@ export function approvedSessionDate(diag: TapeLateDiagnostic): string {
   return diag.backendSessionDate || diag.historyDay || diag.clientSessionDate;
 }
 
+function sourceLabel(sourceState: string): string {
+  if (sourceState === "live") return "مباشر";
+  if (sourceState === "awaiting_first_ingest") return "بانتظار أول قراءة";
+  return "آخر قراءة محفوظة";
+}
+
 export function tapeLateLabel(diag: TapeLateDiagnostic): string {
   const session = approvedSessionDate(diag);
-  const source = diag.sourceState || "cached_closed";
+  const source = sourceLabel(diag.sourceState || "cached_closed");
   if (diag.historyDay && diag.historyDay < session) {
     return `جلسة معتمدة ${session} · الشموع حتى ${diag.historyDay} · ${source}`;
   }

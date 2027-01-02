@@ -2,7 +2,7 @@ import { liveFeedAgeMs } from "@/lib/liveFeed";
 import type { LiveStockQuote } from "@/lib/liveFeed";
 import { activeSessionDate, riyadhDateOf } from "@/lib/liquidityGuard";
 import { changeFromClose, changeFromOpen, outsideDailyBand, quoteLagsSession, quoteSessionDate } from "@/lib/canonicalScreenQuote";
-import { isPostCloseSession, isTasiLiveSession } from "@/lib/tasiClock";
+import { isPostCloseSession, isTasiLiveSession, latestCompletedSession } from "@/lib/tasiClock";
 import {
   CACHED_CLOSED_LABEL,
   feedSourceState,
@@ -293,10 +293,15 @@ export function verifiedSessionDate(store: Pick<QuoteSessionStore, "quoteMap" | 
     if (quote.sessionDate > newest) newest = quote.sessionDate;
   }
   const feedDay = riyadhDateOf(store.asOf);
-  if (newest >= active) return newest;
-  if (store.live && feedDay && feedDay >= active) return feedDay;
-  if (store.sessionDate >= active) return store.sessionDate;
-  return active;
+  let resolved = active;
+  if (newest >= active) resolved = newest;
+  else if (store.live && feedDay && feedDay >= active) resolved = feedDay;
+  else if (store.sessionDate >= active) resolved = store.sessionDate;
+  if (isPostCloseSession(now)) {
+    const completed = latestCompletedSession(now);
+    if (resolved > completed) return completed;
+  }
+  return resolved;
 }
 
 function ageTag(ageMs: number | null): string | null {

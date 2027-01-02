@@ -95,6 +95,7 @@ export function PreSpikeRadarCard({
     [rows, shariahFilter],
   );
   const counts = useMemo(() => {
+    if (shariahFilter === "all" && data?.statusCounts) return data.statusCounts;
     const next: Record<PreSpikeStatus, number> = {
       PRE_SPIKE_READY: 0,
       WATCH: 0,
@@ -103,7 +104,7 @@ export function PreSpikeRadarCard({
     };
     for (const row of allowed) next[row.status] += 1;
     return next;
-  }, [allowed]);
+  }, [allowed, data?.statusCounts, shariahFilter]);
   const visible = useMemo(
     () =>
       allowed.filter((row) => {

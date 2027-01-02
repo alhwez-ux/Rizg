@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useConnectionGuard } from "@/hooks/useConnectionGuard";
-import { stabilizeClosedPayload } from "@/lib/closedListPin";
 import { fetchPreSpikeRadar, type PreSpikeRadarResponse } from "@/lib/preSpikeRadar";
 import { sessionPollMs } from "@/lib/sessionPoll";
 
@@ -31,7 +30,7 @@ export function usePreSpikeRadar(enabled: boolean) {
       try {
         const next = await fetchPreSpikeRadar();
         if (!alive) return;
-        setData(stabilizeClosedPayload("pre-spike-radar", next));
+        setData(next);
         setError(null);
       } catch (err) {
         if (!alive) return;

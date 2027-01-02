@@ -40,11 +40,21 @@ export interface PreSpikeRow {
   reason: string;
 }
 
+export interface PreSpikeStatusCounts {
+  PRE_SPIKE_READY: number;
+  WATCH: number;
+  TRAP_WARNING: number;
+  BLOCKED_BASIS: number;
+}
+
 export interface PreSpikeRadarResponse {
   success: boolean;
   hint: string;
   scannedAt: string;
+  sessionDate: string;
+  dataAsOf: string;
   count: number;
+  statusCounts: PreSpikeStatusCounts;
   data: PreSpikeRow[];
 }
 
@@ -120,14 +130,37 @@ export async function fetchPreSpikeRadar(): Promise<PreSpikeRadarResponse> {
   return parsed;
 }
 
+function emptyCounts(): PreSpikeStatusCounts {
+  return { PRE_SPIKE_READY: 0, WATCH: 0, TRAP_WARNING: 0, BLOCKED_BASIS: 0 };
+}
+
+function parseStatusCounts(raw: unknown, data: PreSpikeRow[]): PreSpikeStatusCounts {
+  const counts = emptyCounts();
+  if (raw && typeof raw === "object") {
+    const body = raw as Record<string, unknown>;
+    for (const status of STATUSES) {
+      const value = toFiniteNumber(body[status]);
+      if (value != null) counts[status] = Math.max(0, Math.round(value));
+    }
+    if (Object.values(counts).some((value) => value > 0)) return counts;
+  }
+  for (const row of data) counts[row.status] += 1;
+  return counts;
+}
+
 export function parsePreSpikeRadar(payload: unknown): PreSpikeRadarResponse {
   const body = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
   const data = Array.isArray(body.data) ? body.data.map(parseRow).filter((row): row is PreSpikeRow => row != null) : [];
+  const statusCounts = parseStatusCounts(body.status_counts, data);
+  const counted = Object.values(statusCounts).reduce((sum, value) => sum + value, 0);
   return {
     success: body.success !== false,
     hint: String(body.hint ?? ""),
     scannedAt: String(body.scanned_at ?? ""),
-    count: data.length,
+    sessionDate: String(body.session_date ?? "").slice(0, 10),
+    dataAsOf: String(body.data_as_of ?? "").slice(0, 10),
+    count: counted || data.length,
+    statusCounts,
     data,
   };
 }
