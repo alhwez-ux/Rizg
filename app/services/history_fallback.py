@@ -65,11 +65,30 @@ def _daily_bars(feed: Any, symbol: str) -> list[dict[str, Any]]:
 
 
 def _universe(feed: Any) -> list[str]:
-    lister = getattr(feed, "main_market_symbols", None) or getattr(feed, "_universe_symbols", None)
-    if not callable(lister):
-        return list(PROBE_SYMBOLS)
-    symbols = [str(item or "").strip().upper() for item in (lister() or [])]
-    return [symbol for symbol in symbols if symbol] or list(PROBE_SYMBOLS)
+    """Listed names plus any main-market quote already on the close book."""
+
+    ordered: list[str] = []
+    seen: set[str] = set()
+
+    def add(items: Any) -> None:
+        for item in items or []:
+            ticker = str(item.get("symbol") if isinstance(item, dict) else item or "").strip().upper()
+            if not ticker or ticker in seen:
+                continue
+            seen.add(ticker)
+            ordered.append(ticker)
+
+    lister = getattr(feed, "main_market_symbols", None)
+    if callable(lister):
+        add(lister())
+    universe = getattr(feed, "_universe_symbols", None)
+    if callable(universe):
+        add(universe())
+    quotes = getattr(feed, "_quotes", None)
+    snapshot = getattr(quotes, "snapshot", None)
+    if callable(snapshot):
+        add(snapshot())
+    return ordered or list(PROBE_SYMBOLS)
 
 
 def history_day(feed: Any) -> str | None:

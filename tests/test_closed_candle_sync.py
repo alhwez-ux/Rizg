@@ -40,6 +40,9 @@ class _Feed:
     def main_market_symbols(self) -> list[str]:
         return ["1120"]
 
+    def _universe_symbols(self) -> list[str]:
+        return ["1120", "1325"]
+
     def import_close_history(self, bars: list[dict]) -> int:
         return self._quotes.merge_history(bars, keep_today=False)
 
@@ -99,11 +102,29 @@ def test_refill_imports_missing_close_days_and_aligns_quote(tmp_path, monkeypatc
         keep_today=False,
     )
     book.apply_closes([{"symbol": "1120", "last_price": 60.2, "session_date": "2026-10-21"}])
+    book.merge_history(
+        [
+            {
+                "symbol": "1325",
+                "date": "2026-12-29",
+                "open": 2.93,
+                "high": 2.98,
+                "low": 2.90,
+                "close": 2.94,
+                "volume": 10,
+                "source": "tickerchart",
+            },
+        ],
+        keep_today=False,
+    )
     feed = _Feed(book)
 
+    asked: list[str] = []
+
     def fetcher(symbols, completed=None):
-        del symbols, completed
-        return [
+        del completed
+        asked.extend(str(symbol) for symbol in symbols)
+        rows = [
             {
                 "symbol": "1120",
                 "date": "2026-12-29",
@@ -142,13 +163,42 @@ def test_refill_imports_missing_close_days_and_aligns_quote(tmp_path, monkeypatc
                 "source": "yahoo",
             },
         ]
+        if "1325" in asked:
+            rows.extend(
+                [
+                    {
+                        "symbol": "1325",
+                        "date": "2026-12-30",
+                        "open": 2.94,
+                        "high": 2.99,
+                        "low": 2.92,
+                        "close": 2.96,
+                        "volume": 14,
+                        "source": "yahoo",
+                    },
+                    {
+                        "symbol": "1325",
+                        "date": "2026-12-31",
+                        "open": 2.96,
+                        "high": 3.00,
+                        "low": 2.94,
+                        "close": 2.98,
+                        "volume": 15,
+                        "source": "yahoo",
+                    },
+                ]
+            )
+        return rows
 
     imported = refill_history(feed, fetcher=fetcher)
+    assert "1325" in asked
     assert imported >= 2
     assert history_day(feed) == "2026-12-31"
     quote = book.get("1120") or {}
     assert float(quote.get("last_price")) == 58.7
     assert str(quote.get("session_date"))[:10] == "2026-12-31"
+    steel = [bar for bar in feed.daily_closes("1325") if str(bar.get("date"))[:10] == "2026-12-31"]
+    assert steel and float(steel[0]["close"]) == 2.98
     kept = missing_completed_bars(feed, fetcher(["1120"]), date(2026, 12, 31))
     assert kept == []
     dec29 = [bar for bar in feed.daily_closes("1120") if str(bar.get("date"))[:10] == "2026-12-29"]
