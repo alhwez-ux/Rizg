@@ -45,12 +45,15 @@ async def tickchart_status(request: Request) -> TickChartStatusResponse:
     payload["session_date"] = today if phase in {"preopen", "open", "auction"} else latest_completed_session().isoformat()
     payload["quotes_fresh"] = bool(payload.get("quotes_fresh"))
     payload["tick_age_sec"] = _tick_age_sec(payload.get("last_sync_at"))
-    if payload.get("quote_mode") == "live" or payload["quotes_fresh"]:
+    session_live = phase in {"preopen", "open", "auction"}
+    if session_live and (payload.get("quote_mode") == "live" or payload["quotes_fresh"]):
         payload["source_state"] = "live"
-        if phase in {"preopen", "open", "auction"} and payload["quotes_fresh"]:
+        if payload["quotes_fresh"]:
             payload["quote_mode"] = "live"
     elif int(payload.get("last_quotes") or 0) > 0:
         payload["source_state"] = "cached_closed"
+        if payload.get("quote_mode") == "live":
+            payload["quote_mode"] = "last_close"
     else:
         payload["source_state"] = "awaiting_first_ingest"
     if os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"):
