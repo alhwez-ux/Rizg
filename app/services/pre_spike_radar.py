@@ -15,7 +15,7 @@ from typing import Any
 from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, is_unlisted_symbol, sector_for
 from app.services.tasi_clock import latest_completed_session, now_riyadh, session_phase
-from app.services.tick_grid import tick_below
+from app.services.tick_grid import tick_below, tick_size
 
 LOOKBACK = 48
 MIN_BARS = 2
@@ -219,10 +219,16 @@ def _series_with_live(bars: list[dict[str, Any]], live_row: dict[str, Any] | Non
     return [*bars, today]
 
 
-def _prev_close(bars: list[dict[str, Any]], live_row: dict[str, Any] | None) -> float | None:
-    live_prev = _positive((live_row or {}).get("prev_close") or (live_row or {}).get("previous_close"))
-    if live_prev is not None:
-        return live_prev
+def _prev_close(
+    bars: list[dict[str, Any]],
+    live_row: dict[str, Any] | None,
+    *,
+    allow_live: bool = True,
+) -> float | None:
+    if allow_live:
+        live_prev = _positive((live_row or {}).get("prev_close") or (live_row or {}).get("previous_close"))
+        if live_prev is not None:
+            return live_prev
     if len(bars) >= 2:
         return float(bars[-2]["close"])
     return None
@@ -232,10 +238,17 @@ def _close_location(high: float, low: float, close: float) -> float:
     return (close - low) / max(high - low, 1e-6)
 
 
-def _change_pct(close: float, prev_close: float, live_row: dict[str, Any] | None) -> float | None:
-    live_change = _num((live_row or {}).get("change_percent") or (live_row or {}).get("change_pct"))
-    if live_change is not None:
-        return live_change
+def _change_pct(
+    close: float,
+    prev_close: float,
+    live_row: dict[str, Any] | None,
+    *,
+    allow_live: bool = True,
+) -> float | None:
+    if allow_live:
+        live_change = _num((live_row or {}).get("change_percent") or (live_row or {}).get("change_pct"))
+        if live_change is not None:
+            return live_change
     if prev_close <= 0:
         return None
     return (close / prev_close - 1.0) * 100.0
@@ -254,10 +267,20 @@ def _volume_ratio_20d(bars: list[dict[str, Any]]) -> float | None:
     return current / average
 
 
-def _current_volume(bars: list[dict[str, Any]], live_row: dict[str, Any] | None) -> float | None:
-    live_volume = _positive((live_row or {}).get("volume") or (live_row or {}).get("session_volume"))
-    if live_volume is not None:
-        return live_volume
+def _current_volume(
+    bars: list[dict[str, Any]],
+    live_row: dict[str, Any] | None,
+    *,
+    allow_live: bool = True,
+) -> float | None:
+    if bars:
+        bar_volume = _positive(bars[-1].get("volume"))
+        if bar_volume is not None and not allow_live:
+            return bar_volume
+    if allow_live:
+        live_volume = _positive((live_row or {}).get("volume") or (live_row or {}).get("session_volume"))
+        if live_volume is not None:
+            return live_volume
     if bars:
         return _positive(bars[-1].get("volume"))
     return None
@@ -279,7 +302,9 @@ def _volume_text(value: Any) -> str | None:
 def _liquidity_text(volume_ratio: float | None) -> str | None:
     if volume_ratio is None:
         return None
-    if volume_ratio >= LIQUIDITY_SUPPORT:
+    if volume_ratio > VOLUME_RATIO_MAX:
+        return "غير هادئ"
+    if VOLUME_RATIO_MIN <= volume_ratio <= VOLUME_RATIO_MAX:
         return "داعم"
     if volume_ratio >= LIQUIDITY_MID:
         return "متوسط"
@@ -377,32 +402,99 @@ def _note(
     bars: list[dict[str, Any]],
     squeeze: bool | None,
     is_bull_trap: bool,
+    checks: dict[str, Any] | None = None,
+    blocked_note: str | None = None,
 ) -> str | None:
     if status == STATUS_BLOCKED:
-        return "السعر الحي لا يطابق أساس السجل الحالي"
+        return blocked_note or "السعر الحي لا يطابق أساس السجل الحالي"
     if status == STATUS_TRAP or is_bull_trap:
         return "ارتفاع قريب من الحد ثم إغلاق متراجع"
+    flags = checks or {}
+    if flags.get("quiet_volume_surge") is None or flags.get("squeeze") is None:
+        return "القراءة ناقصة: الحجم أو المدى غير متوفر"
+    missed: list[str] = []
+    if flags.get("anti_breakdown") is False:
+        missed.append("كسر القاع")
+    if flags.get("close_location") is False:
+        missed.append("إغلاق ضعيف")
+    if flags.get("pre_spike_band") is False:
+        missed.append("خارج نطاق ما قبل الانفجار")
+    if flags.get("quiet_volume_surge") is False:
+        missed.append("الحجم غير هادئ")
+    if flags.get("squeeze") is False:
+        missed.append("المدى غير مضغوط")
     engulfing = _bullish_engulfing(bars)
     sideways = _sideways_sessions(bars, squeeze) is not None
+    if status == STATUS_READY and not missed:
+        if engulfing and sideways:
+            return "ابتلاع صاعد داخل نطاق عرضي"
+        return "تجميع هادئ مكتمل الشروط"
+    if missed:
+        prefix = "ترقب" if status == STATUS_WATCH else "غير مكتمل"
+        return f"{prefix} · ينقص { '، '.join(missed)}"
     if engulfing and sideways:
         return "ابتلاع صاعد داخل نطاق عرضي"
     if engulfing:
         return "ابتلاع صاعد"
-    if status == STATUS_READY:
-        return "تجميع هادئ مكتمل الشروط"
     if status == STATUS_WATCH:
         return "ترقب اكتمال شروط التجميع"
     return None
 
 
-def _annotation_bars(
-    history_bars: list[dict[str, Any]],
-    live_row: dict[str, Any] | None,
-) -> list[dict[str, Any]]:
+def _closed_like(phase: str | None = None) -> bool:
+    return (phase or session_phase()) in {"weekend", "closed", "preopen"}
+
+
+def _canonical_history(series: Any, live_row: dict[str, Any] | None) -> Any:
     daily = (live_row or {}).get("daily_history")
-    daily_bars = _current_basis_bars(daily) if daily else []
-    source = daily_bars if len(daily_bars) >= MIN_BARS else history_bars
-    return _series_with_live(source, live_row)
+    if isinstance(daily, list) and len(daily) >= MIN_BARS:
+        return daily
+    return series
+
+
+def _price_matches_close(price: float, close: float) -> bool:
+    tick = tick_size(close)
+    return abs(float(price) - float(close)) <= tick + 1e-9
+
+
+def _bar_date(bars: list[dict[str, Any]]) -> str:
+    if not bars:
+        return ""
+    return str(bars[-1].get("date") or "")[:10]
+
+
+def _integrity_block(
+    history_bars: list[dict[str, Any]],
+    bars: list[dict[str, Any]],
+    live_row: dict[str, Any] | None,
+    phase: str,
+) -> str | None:
+    if not history_bars:
+        return "لا توجد شموع مكتملة للقراءة"
+    last = history_bars[-1]
+    if not last.get("complete"):
+        return "شمعة الجلسة غير مكتملة"
+    last_day = _bar_date(history_bars)
+    last_close = float(last["close"])
+    live_price = _positive((live_row or {}).get("last_price") or (live_row or {}).get("close"))
+    completed = latest_completed_session().isoformat()
+    today = now_riyadh().date().isoformat()
+    if _closed_like(phase):
+        if len(last_day) < 10 or last_day != completed:
+            return "سجل الشموع لا يغطي جلسة الإغلاق المعتمدة"
+        if live_price is not None and not _price_matches_close(live_price, last_close):
+            return "السعر المعروض لا يطابق إغلاق الشمعة المعتمدة"
+        return None
+    scored_day = _bar_date(bars)
+    if scored_day not in {today, completed}:
+        return "سجل الشموع لا يغطي جلسة التداول الحالية"
+    if _basis_blocked(history_bars, live_row):
+        return "السعر الحي لا يطابق أساس السجل الحالي"
+    if live_price is not None and scored_day == today:
+        scored_close = float(bars[-1]["close"])
+        if not _price_matches_close(live_price, scored_close):
+            return "السعر الحي لا يطابق شمعة الجلسة"
+    return None
 
 
 def _annotation_fields(
@@ -413,23 +505,27 @@ def _annotation_fields(
     volume_ratio: float | None,
     squeeze: bool | None,
     is_bull_trap: bool,
+    checks: dict[str, Any] | None = None,
+    blocked_note: str | None = None,
+    allow_live_volume: bool = True,
 ) -> dict[str, Any]:
-    display_bars = _annotation_bars(bars, live_row) if live_row is not None else bars
-    display_ratio = _volume_ratio_20d(display_bars)
-    if display_ratio is None:
-        display_ratio = volume_ratio
-    display_squeeze = _squeeze_ok(display_bars)
-    if display_squeeze is None:
-        display_squeeze = squeeze
-    volume = _current_volume(display_bars, live_row)
-    ratio = None if display_ratio is None else round(display_ratio, 4)
+    volume = _current_volume(bars, live_row, allow_live=allow_live_volume)
+    ratio = None if volume_ratio is None else round(volume_ratio, 4)
     return {
         "volume": _volume_text(volume),
         "volume_ratio_20d": ratio,
-        "liquidity_text": _liquidity_text(display_ratio),
-        "momentum_text": _momentum_text(display_bars),
-        "range_text": _range_text(display_bars, display_squeeze),
-        "note": _note(status=status, bars=display_bars, squeeze=display_squeeze, is_bull_trap=is_bull_trap),
+        "liquidity_text": _liquidity_text(volume_ratio),
+        "momentum_text": _momentum_text(bars),
+        "range_text": _range_text(bars, squeeze),
+        "note": _note(
+            status=status,
+            bars=bars,
+            squeeze=squeeze,
+            is_bull_trap=is_bull_trap,
+            checks=checks,
+            blocked_note=blocked_note,
+        ),
+        "bar_date": _bar_date(bars) or None,
     }
 
 
@@ -523,6 +619,42 @@ def _normalized_score(passed: int, available: int) -> tuple[int, float]:
     return max(0, min(5, int(round(ratio * 5)))), ratio
 
 
+def _blocked_payload(
+    ticker: str,
+    live: dict[str, Any],
+    bars: list[dict[str, Any]],
+    note: str,
+    *,
+    allow_live_volume: bool,
+) -> dict[str, Any]:
+    live_price = _positive(live.get("last_price") or live.get("close"))
+    volume_ratio = _volume_ratio_20d(bars)
+    squeeze = _squeeze_ok(bars)
+    payload = {
+        "symbol": ticker,
+        "status": STATUS_BLOCKED,
+        "score": 0,
+        "score_max": 5,
+        "is_bull_trap": False,
+        "last_price": _px(live_price) if live_price is not None else None,
+        "change_pct": None,
+        **_masked_levels(),
+    }
+    payload.update(
+        _annotation_fields(
+            bars,
+            live,
+            status=STATUS_BLOCKED,
+            volume_ratio=volume_ratio,
+            squeeze=squeeze,
+            is_bull_trap=False,
+            blocked_note=note,
+            allow_live_volume=allow_live_volume,
+        )
+    )
+    return payload
+
+
 def evaluate_pre_spike(
     symbol: str,
     series: Any,
@@ -532,34 +664,20 @@ def evaluate_pre_spike(
 
     ticker = str(symbol or "").strip().upper()
     live = live_row if isinstance(live_row, dict) else {}
-    history_bars = _current_basis_bars(series)
+    phase = session_phase()
+    closed_like = _closed_like(phase)
+    history_bars = _current_basis_bars(_canonical_history(series, live))
     live_price = _positive(live.get("last_price") or live.get("close"))
-    if _basis_blocked(history_bars, live):
-        bars = _series_with_live(history_bars, live)
-        volume_ratio = _volume_ratio_20d(bars)
-        squeeze = _squeeze_ok(bars)
-        payload = {
-            "symbol": ticker,
-            "status": STATUS_BLOCKED,
-            "score": 0,
-            "score_max": 5,
-            "is_bull_trap": False,
-            "last_price": _px(live_price) if live_price is not None else None,
-            "change_pct": None,
-            **_masked_levels(),
-        }
-        payload.update(
-            _annotation_fields(
-                bars,
-                live,
-                status=STATUS_BLOCKED,
-                volume_ratio=volume_ratio,
-                squeeze=squeeze,
-                is_bull_trap=False,
-            )
+    bars = history_bars if closed_like else _series_with_live(history_bars, live)
+    blocked_note = _integrity_block(history_bars, bars, live, phase)
+    if blocked_note:
+        return _blocked_payload(
+            ticker,
+            live,
+            bars or history_bars,
+            blocked_note,
+            allow_live_volume=not closed_like,
         )
-        return payload
-    bars = _series_with_live(history_bars, live)
     if len(bars) < MIN_BARS:
         return None
     current = bars[-1]
@@ -569,11 +687,11 @@ def evaluate_pre_spike(
     high = float(current["high"])
     low = float(current["low"])
     close = float(current["close"])
-    prev_close = _prev_close(bars, live)
+    prev_close = _prev_close(bars, live, allow_live=not closed_like)
     if prev_close is None or prev_close <= 0:
         return None
     location = _close_location(high, low, close)
-    change_pct = _change_pct(close, prev_close, live)
+    change_pct = _change_pct(close, prev_close, live, allow_live=not closed_like)
     volume_ratio = _volume_ratio_20d(bars)
     squeeze = _squeeze_ok(bars)
     hard_stop = _hard_stop(bars)
@@ -584,19 +702,14 @@ def evaluate_pre_spike(
         "anti_breakdown": low >= open_ * ANTI_BREAKDOWN,
         "close_location": location >= CLOSE_LOCATION_MIN,
         "pre_spike_band": change_pct is not None and CHANGE_MIN_PCT <= change_pct <= CHANGE_MAX_PCT,
+        "quiet_volume_surge": None if volume_ratio is None else VOLUME_RATIO_MIN <= volume_ratio <= VOLUME_RATIO_MAX,
+        "squeeze": squeeze,
     }
-    available = 3
-    passed = sum(1 for flag in checks.values() if flag)
-    if volume_ratio is not None:
-        checks["quiet_volume_surge"] = VOLUME_RATIO_MIN <= volume_ratio <= VOLUME_RATIO_MAX
-        available += 1
-        passed += int(checks["quiet_volume_surge"])
-    if squeeze is not None:
-        checks["squeeze"] = squeeze
-        available += 1
-        passed += int(squeeze)
+    measured = [flag for flag in checks.values() if flag is not None]
+    available = len(measured)
+    passed = sum(1 for flag in measured if flag)
     score, ratio = _normalized_score(passed, available)
-    live_price = _positive(live.get("last_price") or live.get("close")) or close
+    shown_price = close if closed_like or live_price is None else live_price
     payload: dict[str, Any] = {
         "symbol": ticker,
         "status": STATUS_WATCH,
@@ -605,7 +718,7 @@ def evaluate_pre_spike(
         "checks_passed": passed,
         "checks_available": available,
         "is_bull_trap": is_bull_trap,
-        "last_price": _px(live_price),
+        "last_price": _px(shown_price),
         "change_pct": None if change_pct is None else round(change_pct, 2),
         "close_location": round(location, 4),
         "volume_ratio_20d": None if volume_ratio is None else round(volume_ratio, 4),
@@ -623,11 +736,15 @@ def evaluate_pre_spike(
                 volume_ratio=volume_ratio,
                 squeeze=squeeze,
                 is_bull_trap=True,
+                checks=checks,
+                allow_live_volume=not closed_like,
             )
         )
         return payload
-    if ratio >= READY_RATIO:
+    ready = available == 5 and passed == 5
+    if ready:
         payload["status"] = STATUS_READY
+        payload["score"] = 5
     elif ratio >= WATCH_RATIO:
         payload["status"] = STATUS_WATCH
     else:
@@ -641,6 +758,8 @@ def evaluate_pre_spike(
             volume_ratio=volume_ratio,
             squeeze=squeeze,
             is_bull_trap=False,
+            checks=checks,
+            allow_live_volume=not closed_like,
         )
     )
     return payload
@@ -687,12 +806,14 @@ def scan_pre_spike_radar(
             seen.add(symbol)
             data.append({"symbol": symbol, "name": name, "sector": sector, **reading})
         data.sort(key=_row_rank)
+        bar_dates = [str(row.get("bar_date") or "")[:10] for row in data if str(row.get("bar_date") or "")[:10]]
         return {
             "success": True,
             "hint": hint,
             "scanned_at": scanned_at,
             "session_date": session_date,
             "session_phase": phase,
+            "data_as_of": max(bar_dates) if bar_dates else None,
             "count": len(data),
             "data": data[:MAX_ROWS],
         }
@@ -731,6 +852,8 @@ def _snapshots(feed: Any) -> list[dict[str, Any]]:
                 loaded = []
             if isinstance(loaded, list):
                 daily_history = loaded
+        close_history = quotes.close_history(ticker)
+        history = daily_history if len(daily_history) >= MIN_BARS else close_history
         rows.append(
             {
                 "symbol": ticker,
@@ -744,7 +867,7 @@ def _snapshots(feed: Any) -> list[dict[str, Any]]:
                 "change_percent": live.get("change_percent") or stored.get("change_percent"),
                 "prev_close": live.get("prev_close") or stored.get("prev_close"),
                 "session_date": live.get("session_date") or stored.get("session_date"),
-                "history": quotes.close_history(ticker),
+                "history": history,
                 "daily_history": daily_history,
             }
         )
