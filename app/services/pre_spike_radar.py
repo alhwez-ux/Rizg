@@ -14,7 +14,7 @@ from typing import Any
 
 from app.models.screener import is_tasi_main_symbol
 from app.services.shariah import company_name_for, is_debt_instrument, is_prohibited, is_unlisted_symbol, sector_for
-from app.services.tasi_clock import now_riyadh
+from app.services.tasi_clock import latest_completed_session, now_riyadh, session_phase
 from app.services.tick_grid import tick_below
 
 LOOKBACK = 48
@@ -23,6 +23,13 @@ MAX_ROWS = 24
 CONSOLIDATION = 5
 VOLUME_WINDOW = 20
 RANGE_WINDOW = 20
+RANGE_TEXT_WINDOW = 10
+MACD_FAST = 12
+MACD_SLOW = 26
+MACD_SIGNAL = 9
+LIQUIDITY_SUPPORT = 1.15
+LIQUIDITY_MID = 0.80
+SIDEWAYS_SPAN = 0.06
 # Main-market daily limit is ±10%. A larger close-to-close step is a rebase/split.
 REBASE_RATIO = 1.25
 # Mid-series pockets (split then recovery) sit >3x away from the latest close.
@@ -247,6 +254,175 @@ def _volume_ratio_20d(bars: list[dict[str, Any]]) -> float | None:
     return current / average
 
 
+def _current_volume(bars: list[dict[str, Any]], live_row: dict[str, Any] | None) -> float | None:
+    live_volume = _positive((live_row or {}).get("volume") or (live_row or {}).get("session_volume"))
+    if live_volume is not None:
+        return live_volume
+    if bars:
+        return _positive(bars[-1].get("volume"))
+    return None
+
+
+def _volume_text(value: Any) -> str | None:
+    volume = _positive(value)
+    if volume is None:
+        return None
+    if volume >= 1_000_000_000:
+        return f"{volume / 1_000_000_000:.2f}B"
+    if volume >= 1_000_000:
+        return f"{volume / 1_000_000:.2f}M"
+    if volume >= 1_000:
+        return f"{volume / 1_000:.2f}K"
+    return str(int(round(volume)))
+
+
+def _liquidity_text(volume_ratio: float | None) -> str | None:
+    if volume_ratio is None:
+        return None
+    if volume_ratio >= LIQUIDITY_SUPPORT:
+        return "داعم"
+    if volume_ratio >= LIQUIDITY_MID:
+        return "متوسط"
+    return "ضعيف"
+
+
+def _ema_series(values: list[float], period: int) -> list[float]:
+    if period < 1 or len(values) < period:
+        return []
+    k = 2.0 / (period + 1)
+    out = [sum(values[:period]) / period]
+    for value in values[period:]:
+        out.append(value * k + out[-1] * (1.0 - k))
+    return out
+
+
+def _macd_histogram_pair(closes: list[float]) -> tuple[float, float] | None:
+    if len(closes) < MACD_SLOW + MACD_SIGNAL:
+        return None
+    fast = _ema_series(closes, MACD_FAST)
+    slow = _ema_series(closes, MACD_SLOW)
+    if not fast or not slow:
+        return None
+    macd_line = [left - right for left, right in zip(fast[-len(slow) :], slow)]
+    signal = _ema_series(macd_line, MACD_SIGNAL)
+    if len(signal) < 2:
+        return None
+    aligned = macd_line[-len(signal) :]
+    current = aligned[-1] - signal[-1]
+    previous = aligned[-2] - signal[-2]
+    if current != current or previous != previous:
+        return None
+    return current, previous
+
+
+def _momentum_text(bars: list[dict[str, Any]]) -> str | None:
+    closes = [float(bar["close"]) for bar in bars if _positive(bar.get("close")) is not None]
+    pair = _macd_histogram_pair(closes)
+    if pair is None:
+        return None
+    current, previous = pair
+    hist = f"{current:+.3f}"
+    if current > previous:
+        return f"تحسن ({hist} هيستوغرام)"
+    if current < previous:
+        return f"تراجع ({hist} هيستوغرام)"
+    return f"مستقر ({hist} هيستوغرام)"
+
+
+def _sideways_sessions(bars: list[dict[str, Any]], squeeze: bool | None) -> int | None:
+    complete = _complete_bars(bars)
+    if len(complete) < CONSOLIDATION:
+        return None
+    window = complete[-min(RANGE_TEXT_WINDOW, len(complete)) :]
+    last = float(window[-1]["close"])
+    if last <= 0:
+        return None
+    span = (max(float(bar["high"]) for bar in window) - min(float(bar["low"]) for bar in window)) / last
+    if squeeze is True or span <= SIDEWAYS_SPAN:
+        return len(window)
+    return None
+
+
+def _range_text(bars: list[dict[str, Any]], squeeze: bool | None) -> str | None:
+    complete = _complete_bars(bars)
+    if len(complete) < CONSOLIDATION:
+        return None
+    sessions = min(RANGE_TEXT_WINDOW, len(complete))
+    sideways = _sideways_sessions(bars, squeeze)
+    if sideways is not None:
+        return f"سياق عرضي {sideways} جلسات"
+    return f"مدى متسع {sessions} جلسات"
+
+
+def _bullish_engulfing(bars: list[dict[str, Any]]) -> bool:
+    complete = _complete_bars(bars)
+    if len(complete) < 2:
+        return False
+    previous = complete[-2]
+    candle = complete[-1]
+    prev_open = float(previous["open"])
+    prev_close = float(previous["close"])
+    open_ = float(candle["open"])
+    close = float(candle["close"])
+    if not (prev_close < prev_open and close > open_):
+        return False
+    prev_body = prev_open - prev_close
+    body = close - open_
+    return open_ <= prev_close and close >= prev_open and body > prev_body
+
+
+def _note(
+    *,
+    status: str,
+    bars: list[dict[str, Any]],
+    squeeze: bool | None,
+    is_bull_trap: bool,
+) -> str | None:
+    if status == STATUS_BLOCKED:
+        return "السعر الحي لا يطابق أساس السجل الحالي"
+    if status == STATUS_TRAP or is_bull_trap:
+        return "ارتفاع قريب من الحد ثم إغلاق متراجع"
+    engulfing = _bullish_engulfing(bars)
+    sideways = _sideways_sessions(bars, squeeze) is not None
+    if engulfing and sideways:
+        return "ابتلاع صاعد داخل نطاق عرضي"
+    if engulfing:
+        return "ابتلاع صاعد"
+    if status == STATUS_READY:
+        return "تجميع هادئ مكتمل الشروط"
+    if status == STATUS_WATCH:
+        return "ترقب اكتمال شروط التجميع"
+    return None
+
+
+def _annotation_fields(
+    bars: list[dict[str, Any]],
+    live_row: dict[str, Any] | None,
+    *,
+    status: str,
+    volume_ratio: float | None,
+    squeeze: bool | None,
+    is_bull_trap: bool,
+) -> dict[str, Any]:
+    volume = _current_volume(bars, live_row)
+    ratio = None if volume_ratio is None else round(volume_ratio, 4)
+    return {
+        "volume": _volume_text(volume),
+        "volume_ratio_20d": ratio,
+        "liquidity_text": _liquidity_text(volume_ratio),
+        "momentum_text": _momentum_text(bars),
+        "range_text": _range_text(bars, squeeze),
+        "note": _note(status=status, bars=bars, squeeze=squeeze, is_bull_trap=is_bull_trap),
+    }
+
+
+def _scan_stamp() -> tuple[str, str, str]:
+    scanned = now_riyadh()
+    phase = session_phase(scanned)
+    session_day = scanned.date() if phase in {"preopen", "open", "auction"} else latest_completed_session(scanned)
+    return scanned.isoformat(timespec="seconds"), session_day.isoformat(), phase
+
+
 def _complete_bars(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [bar for bar in bars if bar.get("complete")]
 
@@ -342,14 +518,30 @@ def evaluate_pre_spike(
     history_bars = _current_basis_bars(series)
     live_price = _positive(live.get("last_price") or live.get("close"))
     if _basis_blocked(history_bars, live):
-        return {
+        bars = _series_with_live(history_bars, live)
+        volume_ratio = _volume_ratio_20d(bars)
+        squeeze = _squeeze_ok(bars)
+        payload = {
             "symbol": ticker,
             "status": STATUS_BLOCKED,
             "score": 0,
+            "score_max": 5,
             "is_bull_trap": False,
             "last_price": _px(live_price) if live_price is not None else None,
+            "change_pct": None,
             **_masked_levels(),
         }
+        payload.update(
+            _annotation_fields(
+                bars,
+                live,
+                status=STATUS_BLOCKED,
+                volume_ratio=volume_ratio,
+                squeeze=squeeze,
+                is_bull_trap=False,
+            )
+        )
+        return payload
     bars = _series_with_live(history_bars, live)
     if len(bars) < MIN_BARS:
         return None
@@ -406,6 +598,16 @@ def evaluate_pre_spike(
     if is_bull_trap:
         payload["status"] = STATUS_TRAP
         payload.update(_masked_levels())
+        payload.update(
+            _annotation_fields(
+                bars,
+                live,
+                status=STATUS_TRAP,
+                volume_ratio=volume_ratio,
+                squeeze=squeeze,
+                is_bull_trap=True,
+            )
+        )
         return payload
     if ratio >= READY_RATIO:
         payload["status"] = STATUS_READY
@@ -414,6 +616,16 @@ def evaluate_pre_spike(
     else:
         return None
     payload.update(_levels(close, high, hard_stop))
+    payload.update(
+        _annotation_fields(
+            bars,
+            live,
+            status=str(payload["status"]),
+            volume_ratio=volume_ratio,
+            squeeze=squeeze,
+            is_bull_trap=False,
+        )
+    )
     return payload
 
 
@@ -430,35 +642,53 @@ def scan_pre_spike_radar(
     *,
     snapshots: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    raw = snapshots if snapshots is not None else _snapshots(feed)
-    data: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for item in raw or []:
-        if not isinstance(item, dict):
-            continue
-        symbol = str(item.get("symbol") or "").strip().upper()
-        listed = company_name_for(symbol)
-        name = str(item.get("name") or listed or symbol)
-        sector = str(item.get("sector") or sector_for(symbol) or "")
-        if _blocked(symbol, name, sector) or _blocked(symbol, listed, sector):
-            continue
-        reading = evaluate_pre_spike(symbol, item.get("history"), item)
-        if reading is None or symbol in seen:
-            continue
-        seen.add(symbol)
-        data.append({"symbol": symbol, "name": name, "sector": sector, **reading})
-    data.sort(key=_row_rank)
-    return {
-        "success": True,
-        "hint": (
-            "رادار التجميع قبل الانفجار وحارس المصيدة: تجميع هادئ بمدى ضيق وحجم معتدل "
-            "قبل قفزة سعرية. تحذير المصيدة عند ارتفاع قريب من الحد ثم إغلاق متراجع. "
-            "تُحجب المستويات عند اختلاف أساس السعر."
-        ),
-        "scanned_at": now_riyadh().isoformat(timespec="seconds"),
-        "count": len(data),
-        "data": data[:MAX_ROWS],
-    }
+    scanned_at, session_date, phase = _scan_stamp()
+    hint = (
+        "رادار التجميع قبل الانفجار وحارس المصيدة: تجميع هادئ بمدى ضيق وحجم معتدل "
+        "قبل قفزة سعرية. تحذير المصيدة عند ارتفاع قريب من الحد ثم إغلاق متراجع. "
+        "تُحجب المستويات عند اختلاف أساس السعر."
+    )
+    try:
+        raw = snapshots if snapshots is not None else _snapshots(feed)
+        data: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in raw or []:
+            if not isinstance(item, dict):
+                continue
+            symbol = str(item.get("symbol") or "").strip().upper()
+            listed = company_name_for(symbol)
+            name = str(item.get("name") or listed or symbol)
+            sector = str(item.get("sector") or sector_for(symbol) or "")
+            if _blocked(symbol, name, sector) or _blocked(symbol, listed, sector):
+                continue
+            try:
+                reading = evaluate_pre_spike(symbol, item.get("history"), item)
+            except Exception:
+                continue
+            if reading is None or symbol in seen:
+                continue
+            seen.add(symbol)
+            data.append({"symbol": symbol, "name": name, "sector": sector, **reading})
+        data.sort(key=_row_rank)
+        return {
+            "success": True,
+            "hint": hint,
+            "scanned_at": scanned_at,
+            "session_date": session_date,
+            "session_phase": phase,
+            "count": len(data),
+            "data": data[:MAX_ROWS],
+        }
+    except Exception:
+        return {
+            "success": False,
+            "hint": hint,
+            "scanned_at": scanned_at,
+            "session_date": session_date,
+            "session_phase": phase,
+            "count": 0,
+            "data": [],
+        }
 
 
 def _snapshots(feed: Any) -> list[dict[str, Any]]:
