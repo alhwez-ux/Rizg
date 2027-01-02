@@ -395,6 +395,16 @@ def _note(
     return None
 
 
+def _annotation_bars(
+    history_bars: list[dict[str, Any]],
+    live_row: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    daily = (live_row or {}).get("daily_history")
+    daily_bars = _current_basis_bars(daily) if daily else []
+    source = daily_bars if len(daily_bars) >= MIN_BARS else history_bars
+    return _series_with_live(source, live_row)
+
+
 def _annotation_fields(
     bars: list[dict[str, Any]],
     live_row: dict[str, Any] | None,
@@ -404,15 +414,22 @@ def _annotation_fields(
     squeeze: bool | None,
     is_bull_trap: bool,
 ) -> dict[str, Any]:
-    volume = _current_volume(bars, live_row)
-    ratio = None if volume_ratio is None else round(volume_ratio, 4)
+    display_bars = _annotation_bars(bars, live_row) if live_row is not None else bars
+    display_ratio = _volume_ratio_20d(display_bars)
+    if display_ratio is None:
+        display_ratio = volume_ratio
+    display_squeeze = _squeeze_ok(display_bars)
+    if display_squeeze is None:
+        display_squeeze = squeeze
+    volume = _current_volume(display_bars, live_row)
+    ratio = None if display_ratio is None else round(display_ratio, 4)
     return {
         "volume": _volume_text(volume),
         "volume_ratio_20d": ratio,
-        "liquidity_text": _liquidity_text(volume_ratio),
-        "momentum_text": _momentum_text(bars),
-        "range_text": _range_text(bars, squeeze),
-        "note": _note(status=status, bars=bars, squeeze=squeeze, is_bull_trap=is_bull_trap),
+        "liquidity_text": _liquidity_text(display_ratio),
+        "momentum_text": _momentum_text(display_bars),
+        "range_text": _range_text(display_bars, display_squeeze),
+        "note": _note(status=status, bars=display_bars, squeeze=display_squeeze, is_bull_trap=is_bull_trap),
     }
 
 
@@ -700,11 +717,20 @@ def _snapshots(feed: Any) -> list[dict[str, Any]]:
         return []
     rows: list[dict[str, Any]] = []
     get_fn = getattr(quotes, "get", None)
+    daily_reader = getattr(feed, "daily_closes", None)
     for symbol in universe() or []:
         ticker = str(symbol or "").strip().upper()
         stored = get_fn(ticker) if callable(get_fn) else {}
         stored = stored if isinstance(stored, dict) else {}
         live = _tape(feed, ticker)
+        daily_history: list[Any] = []
+        if callable(daily_reader):
+            try:
+                loaded = daily_reader(ticker)
+            except Exception:
+                loaded = []
+            if isinstance(loaded, list):
+                daily_history = loaded
         rows.append(
             {
                 "symbol": ticker,
@@ -719,6 +745,7 @@ def _snapshots(feed: Any) -> list[dict[str, Any]]:
                 "prev_close": live.get("prev_close") or stored.get("prev_close"),
                 "session_date": live.get("session_date") or stored.get("session_date"),
                 "history": quotes.close_history(ticker),
+                "daily_history": daily_history,
             }
         )
     return rows
